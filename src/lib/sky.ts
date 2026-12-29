@@ -52,6 +52,23 @@ const SKIES: Record<TimeOfDay, Record<Weather, Sky>> = {
   },
 };
 
+type ChipColors = { stops: string[]; text: string };
+
+/** 목록의 날씨 칩. 낮에는 날씨의 색, 노을과 밤에는 때의 색. 글자가 4.5:1이 되게 목업보다 진하게 했다. */
+const DAY_CHIPS: Record<Weather, ChipColors> = {
+  clear: { stops: ["#1a66c0", "#2676c4"], text: "#fff" },
+  partly: { stops: ["#2f6aa8", "#4577a5"], text: "#fff" },
+  cloudy: { stops: ["#55677d", "#66788d"], text: "#fff" },
+  rain: { stops: ["#40546e", "#5a6e87"], text: "#fff" },
+  snow: { stops: ["#9fb4c9", "#d5e0ea"], text: "#1d3552" },
+};
+const SUNSET_CHIP: ChipColors = { stops: ["#6a4a98", "#b04a3c", "#965416"], text: "#fff" };
+const NIGHT_CHIP: ChipColors = { stops: ["#0d1533", "#34427a"], text: "#fff" };
+
+export function chipOf({ weather, time }: SkyKey): ChipColors {
+  return time === "day" ? DAY_CHIPS[weather] : time === "sunset" ? SUNSET_CHIP : NIGHT_CHIP;
+}
+
 /** 겹마다의 세기. 0이면 그 하늘에는 없는 겹이다. */
 type Layers = Record<"sun" | "glow" | "moon" | "stars" | "clouds" | "rain" | "snow" | "fog", number>;
 

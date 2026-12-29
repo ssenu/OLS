@@ -439,3 +439,13 @@
   max-width: 56px;
   max-height: 56px;
 }
+
+/* 화면에는 없고 읽어 주기만 하는 글 */
+.ols-sr {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}

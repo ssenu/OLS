@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { skyOf, skyVars, type SkyKey } from "../../src/lib/sky";
+import { chipOf, skyOf, skyVars, type SkyKey } from "../../src/lib/sky";
 import { TIMES, WEATHERS } from "../../src/lib/types";
 
 type Rgba = [r: number, g: number, b: number, a: number];
@@ -84,6 +84,18 @@ for (const weather of WEATHERS)
         expect(lowest).toBeGreaterThanOrEqual(4.5);
       });
 
+      // 목록의 칩은 그라데이션 위의 글자라서, 색 사이의 모든 자리를 본다.
+      test("목록의 날씨 칩 글자가 읽힌다", () => {
+        const { stops, text } = chipOf({ weather, time });
+        expect(stops.length).toBeGreaterThanOrEqual(2);
+        for (let i = 1; i < stops.length; i++)
+          for (let step = 0; step <= 20; step++) {
+            const [r, g, b] = parse(stops[i]!);
+            const between = over([r, g, b, step / 20], parse(stops[i - 1]!));
+            expect(contrast(parse(text), between)).toBeGreaterThanOrEqual(4.5);
+          }
+      });
+
       // 닫기 단추처럼 글 위에 떠 있는 유리는 밑으로 어떤 사진이 지나갈지 모른다.
       test("떠 있는 단추는 흰 사진과 검은 사진 위에서도 읽힌다", () => {
         for (const photo of ["#fff", "#000"]) {
@@ -110,4 +122,9 @@ test("sky.css는 변수만 본다. 바깥 하늘의 이름으로 고르면 그 �
 test("sky.css에는 색 값이 없다", () => {
   const css = readFileSync(new URL("../../src/components/sky.css", import.meta.url), "utf8");
   expect(css.match(/#[0-9a-f]{3,8}\b|\b(rgb|hsl)a?\(|\b(white|black)\b(?!-)/gi)).toBeNull();
+});
+
+test("칩은 낮에는 날씨마다, 노을과 밤에는 때마다 색이 다르다", () => {
+  const looks = new Set(WEATHERS.flatMap((weather) => TIMES.map((time) => chipOf({ weather, time }).stops.join())));
+  expect(looks.size).toBe(7);
 });
