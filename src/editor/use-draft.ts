@@ -4,12 +4,21 @@ import { isBlank, toDraft, type PostState } from "./post-state";
 
 const PAUSE_MS = 1000;
 
+type Options = {
+  /** 불러온 보관본의 것. 없었으면 null */
+  savedAt: string | null;
+  /** 뒤로 가기로 되살아난 화면이 보관본을 다시 읽은 것이다 */
+  revived: boolean;
+  /** 되살아난 화면의 글이 옛것이다. 보관본을 다시 읽어야 한다. */
+  onOutdated: () => void;
+};
+
 /**
  * 글을 이 기기에 보관한다. 마지막으로 바뀌고 1초 뒤에, 그리고 화면이 가려지거나 떠날 때는 바로.
- * savedAt: 불러온 보관본의 것. onOutdated: 이 화면의 글이 옛것이 되었으니 보관본을 다시 읽어야 한다.
+ * 보관하지 못한 글이 있으면 떠나기 전에 브라우저가 묻는다.
  * failed: 지금 글을 보관하지 못했다. discard: 보관본을 지우고, 이 화면의 글은 더 보관하지 않는다.
  */
-export function useDraft(key: string, post: PostState, savedAt: string | null, onOutdated: () => void): { failed: boolean; discard: () => void } {
+export function useDraft(key: string, post: PostState, { savedAt, revived, onOutdated }: Options): { failed: boolean; discard: () => void } {
   const [failed, setFailed] = useState(false);
   const [keeper] = useState(() => draftKeeper(key, savedAt));
   const latest = useRef(post);
@@ -33,24 +42,46 @@ export function useDraft(key: string, post: PostState, savedAt: string | null, o
 
   useEffect(() => {
     const onVisibility = () => document.visibilityState === "hidden" && save();
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      save();
+      if (kept.current !== latest.current) event.preventDefault();
+    };
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("beforeunload", onBeforeUnload);
     window.addEventListener("pagehide", save);
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("beforeunload", onBeforeUnload);
       window.removeEventListener("pagehide", save);
       save();
     };
   }, [save]);
 
+  /** 되살아났을 때의 글. 지금 글과 다르면 고치기 시작한 것이다. 되살아난 적이 없으면 null */
+  const untouched = useRef(revived ? post : null);
+
   // 브라우저가 뒤로 가기로 되살린 화면은 떠날 때의 글을 보여준다. 그 사이에 다른 화면에서 더 썼거나 올렸을 수 있다.
   useEffect(() => {
-    const onPageShow = (event: PageTransitionEvent) => {
-      if (!event.persisted || !keeper.outdated()) return;
+    const check = () => {
+      if (untouched.current !== latest.current || !keeper.outdated()) return;
+      untouched.current = null;
       keeper.stop();
       onOutdated();
     };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      untouched.current = latest.current;
+      check();
+    };
+    // 방금 떠난 화면은 이 화면이 되살아난 뒤에야 마지막 글을 보관하기도 한다. 그래서 고치기 전까지는 소식을 더 듣는다.
     window.addEventListener("pageshow", onPageShow);
-    return () => window.removeEventListener("pageshow", onPageShow);
+    window.addEventListener("storage", check);
+    // 보관본을 다시 읽고 나서 여기까지 오는 사이에 온 소식
+    check();
+    return () => {
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("storage", check);
+    };
   }, [keeper, onOutdated]);
 
   return { failed, discard: keeper.discard };

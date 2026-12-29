@@ -22,11 +22,11 @@ type Props = {
 /** 글쓰기 화면. 새 글과 고치는 글에 함께 쓴다. */
 export function Editor({ initial, boards }: Props) {
   const draftKey = initial?.id ?? "new";
-  const [start, setStart] = useState<{ post: PostState; savedAt: string | null; round: number } | null>(null);
+  const [start, setStart] = useState<{ post: PostState; savedAt: string | null; round: number; revived: boolean } | null>(null);
 
-  const begin = (round: number) => {
+  const begin = (round: number, revived = false) => {
     const draft = loadDraft(draftKey);
-    setStart({ post: startPost({ initial, draft, boards, today: today() }), savedAt: draft?.savedAt ?? null, round });
+    setStart({ post: startPost({ initial, draft, boards, today: today() }), savedAt: draft?.savedAt ?? null, round, revived });
   };
   // 보관본은 브라우저에만 있다. 서버는 빈 종이만 그리고, 입력 칸은 이어 쓸 글을 읽은 뒤에 나온다.
   useEffect(() => begin(0), []);
@@ -44,10 +44,12 @@ export function Editor({ initial, boards }: Props) {
       key={start.round}
       start={start.post}
       savedAt={start.savedAt}
+      revived={start.revived}
       restarted={start.round > 0}
       draftKey={draftKey}
       editing={initial !== null}
       onRestart={() => begin(start.round + 1)}
+      onOutdated={() => begin(start.round + 1, true)}
     />
   );
 }
@@ -66,10 +68,19 @@ function Frame({ sky, children }: { sky: SkyKey; children: ReactNode }) {
   );
 }
 
-/** savedAt: 이어 쓰는 보관본의 것. 새로 시작했으면 null. onRestart: 보관본을 다시 읽어서 시작한다. */
-type DeskProps = { start: PostState; savedAt: string | null; restarted: boolean; draftKey: string; editing: boolean; onRestart: () => void };
+/** savedAt: 이어 쓰는 보관본의 것. 새로 시작했으면 null. revived, onOutdated: useDraft에 있다. */
+type DeskProps = {
+  start: PostState;
+  savedAt: string | null;
+  revived: boolean;
+  restarted: boolean;
+  draftKey: string;
+  editing: boolean;
+  onRestart: () => void;
+  onOutdated: () => void;
+};
 
-function Desk({ start, savedAt, restarted, draftKey, editing, onRestart }: DeskProps) {
+function Desk({ start, savedAt, revived, restarted, draftKey, editing, onRestart, onOutdated }: DeskProps) {
   const resumed = savedAt !== null;
   // 쓰는 중인 글은 여기 한 곳에만 있다.
   const [post, setPost] = useState(start);
@@ -94,10 +105,10 @@ function Desk({ start, savedAt, restarted, draftKey, editing, onRestart }: DeskP
   const [missing, setMissing] = useState<ReadonlySet<string>>(new Set());
   const reportMissing = useCallback((photoId: string) => setMissing((known) => new Set(known).add(photoId)), []);
 
-  const { failed: notKept, discard } = useDraft(draftKey, post, savedAt, onRestart);
+  const { failed: notKept, discard } = useDraft(draftKey, post, { savedAt, revived, onOutdated });
   // 떠나면 잃는 사진. 사파리는 "뒤로"에서 묻기도 전에 보내던 것을 멈추므로, 다시 보낼 수 있는 사진까지 센다.
   const unsent = [...uploads.values()].some(({ status, error }) => status !== "done" && error?.kind !== "refused");
-  useLeaveGuard(unsent || notKept);
+  useLeaveGuard(unsent);
   useDropGuard();
 
   const [asking, setAsking] = useState(false);

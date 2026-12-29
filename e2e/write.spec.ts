@@ -87,6 +87,26 @@ const keptRuns = async (page: Page): Promise<Run[]> => {
   return first?.type === "text" ? first.runs : [];
 };
 
+/** 다른 탭에서 글을 써서 보관하고, page가 그 소식(storage)을 듣고 다시 그릴 때까지 기다린다. */
+async function saveInAnotherTab(page: Page, written: string) {
+  const heard = page.evaluate(
+    (last) =>
+      new Promise<void>((resolve) => {
+        addEventListener("storage", (event) => {
+          if (event.newValue?.includes(last)) requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        });
+      }),
+    written,
+  );
+  const tab = await page.context().newPage();
+  await tab.goto("/write");
+  await text(tab).fill(written);
+  await expect.poll(() => keptRuns(tab)).toEqual([{ text: written }]);
+  await page.bringToFront();
+  await heard;
+  await tab.close();
+}
+
 /** 화면을 열기 전에 보관본을 넣어 둔다. 새로고침에는 다시 넣지 않는다. */
 async function plantDraft(page: Page, value: string) {
   await page.addInitScript((draft) => {
@@ -1085,6 +1105,50 @@ test.describe("이어 쓰기", () => {
     await expect(text(page)).toHaveText("보관되지 않는 글");
   });
 
+  test("보관해 보기도 전에 떠나려 하면 그때 보관하고, 안 되면 묻는다", async ({ page }) => {
+    await open(page);
+    await page.evaluate(() => {
+      const { setItem } = Storage.prototype;
+      Storage.prototype.setItem = () => {
+        throw new DOMException("full", "QuotaExceededError");
+      };
+      Object.assign(window, { makeRoom: () => (Storage.prototype.setItem = setItem) });
+    });
+    await text(page).click();
+    // 쓰고 1초가 지나기 전에 새로고침한다.
+    const writeAndReload = (more: string) =>
+      page.evaluate(async (words) => {
+        document.execCommand("insertText", false, words);
+        await new Promise(requestAnimationFrame);
+        setTimeout(() => location.reload());
+      }, more);
+    const asked = page.waitForEvent("dialog");
+    await writeAndReload("방금 쓴 글");
+    const dialog = await asked;
+    expect(dialog.type()).toBe("beforeunload");
+    await dialog.dismiss();
+    await expect(text(page)).toHaveText("방금 쓴 글");
+    await expect(page.getByText("이 기기에 글을 보관하지 못하고 있어요")).toBeVisible();
+
+    // 자리가 생겼으면 떠날 때 보관하고, 묻지 않는다.
+    page.once("dialog", (unexpected) => {
+      pageErrors.push(new Error(`묻지 않아야 한다: ${unexpected.type()}`));
+      void unexpected.accept();
+    });
+    await page.evaluate(() => (window as unknown as { makeRoom(): void }).makeRoom());
+    await writeAndReload(" 하나 더");
+    await expect(page.getByText("쓰던 글을 이어서 쓰고 있어요")).toBeVisible();
+    await expect(text(page)).toHaveText("방금 쓴 글 하나 더");
+  });
+
+  test("두 탭을 열어 두면 서로를 바꾸지 않고, 나중에 보관한 쪽이 남는다", async ({ page }) => {
+    await open(page);
+    await saveInAnotherTab(page, "다른 탭의 글");
+    await expect(text(page)).toHaveText("");
+    await writeTexts(page, "이 탭의 글");
+    await expect.poll(() => keptRuns(page)).toEqual([{ text: "이 탭의 글" }]);
+  });
+
   test("보관하지 못한다는 알림은 긴 글의 끝을 쓸 때도 보이고, 쓰는 조각을 가리지 않는다", async ({ page }) => {
     const many = Array.from({ length: 25 }, (_, n): Block => ({ id: String(n), type: "text", runs: [{ text: `${n + 1}번째 글` }] }));
     await plantDraft(page, JSON.stringify(draftOf({ title: "긴 글", blocks: many })));
@@ -1148,7 +1212,7 @@ test.describe("뒤로 가기로 되살아난 화면", () => {
     test.skip(browserName !== "chromium", "화면을 되살리게 할 수 있는 시험용 브라우저는 Chromium뿐이다");
     // Playwright는 이 기능을 꺼 두고 띄우고, 평소에 쓰는 작은 Chromium(headless shell)에는 이 기능이 없다.
     cached = await playwright.chromium.launch({ channel: "chromium", ignoreDefaultArgs: ["--disable-back-forward-cache"] });
-    page = await cached.newPage({ baseURL, locale: "ko-KR" });
+    page = await (await cached.newContext({ baseURL, locale: "ko-KR" })).newPage();
     page.on("pageerror", (error) => pageErrors.push(error));
     page.on("dialog", (dialog) => void dialog.accept());
     await mockBrowserServices(page);
@@ -1171,7 +1235,7 @@ test.describe("뒤로 가기로 되살아난 화면", () => {
     await page.evaluate(() => void setTimeout(() => history.back()));
     await expect(page).toHaveURL(path);
   };
-  const expectRevived = () => expect.poll(() => page.evaluate(() => (window as { revived?: boolean }).revived)).toBe(true);
+  const expectRevived = () => page.waitForFunction(() => (window as { revived?: boolean }).revived);
   const append = async (more: string) => {
     await text(page).click();
     await page.keyboard.press("Control+End");
@@ -1191,6 +1255,43 @@ test.describe("뒤로 가기로 되살아난 화면", () => {
     await expect(text(page)).toHaveText("처음에 쓴 글, 나중에 더 쓴 글");
     await append("!");
     await expect.poll(() => keptRuns(page)).toEqual([{ text: "처음에 쓴 글, 나중에 더 쓴 글!" }]);
+  });
+
+  // 목록을 거치지 않으면, 떠나는 화면이 마지막 글을 보관하기 조금 전에 이 화면이 되살아나기도 한다.
+  for (const [name, rested] of [
+    ["쉬지 않고 쓰다가", false],
+    ["일부가 보관된 뒤에 더 쓰다가", true],
+  ] as const)
+    test(`${name} 두 화면 뒤로 바로 가도, 마지막 글자까지 이어 쓴다`, async () => {
+      // beforeunload를 보내지 않는 브라우저도 있다. 그러면 떠나는 화면은 pagehide에서야 보관한다.
+      await page.addInitScript(() => addEventListener("beforeunload", (event) => event.stopImmediatePropagation(), true));
+      await enter();
+      await append("처음에 쓴 글");
+      await leave();
+      await enter();
+      let written = "처음에 쓴 글, 나중에 더 쓴 글";
+      await append(", 나중에 더 쓴 글");
+      if (rested) {
+        await expect.poll(() => keptRuns(page)).toEqual([{ text: written }]);
+        await page.keyboard.type(", 그리고 마지막 말");
+        written += ", 그리고 마지막 말";
+      }
+      await page.evaluate(() => void setTimeout(() => history.go(-2)));
+      await expectRevived();
+      await expect(text(page)).toHaveText(written);
+      await append("!");
+      await expect.poll(() => keptRuns(page)).toEqual([{ text: `${written}!` }]);
+    });
+
+  test("되살아난 뒤에 고치기 시작했으면, 다른 탭이 보관해도 쓰던 글을 바꾸지 않는다", async () => {
+    await enter();
+    await append("쓰던 글");
+    await leave();
+    await back("/write");
+    await expectRevived();
+    await append("에 이어서");
+    await saveInAnotherTab(page, "다른 탭의 글");
+    await expect(text(page)).toHaveText("쓰던 글에 이어서");
   });
 
   test("그 사이에 보관본이 없어졌으면 빈 글로 시작하고, 지운 글을 되살리지 않는다", async () => {
