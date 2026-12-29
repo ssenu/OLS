@@ -1,10 +1,15 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { createUploader, UploadError, type SentPhoto } from "../../src/editor/upload";
 
 const file = (name: string) => new File([name], name);
 const photo = (id: string): SentPhoto => ({ id, width: 4, height: 3 });
 /** 기다리던 약속들이 모두 이어질 때까지 */
 const settle = () => new Promise((done) => setImmediate(done));
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 /** 시험이 끝낼 때까지 끝나지 않는 전송 */
 function setup() {
@@ -126,4 +131,79 @@ test("바뀔 때마다 알리고, 그때마다 새 목록을 준다", async () =
   expect(seen).toEqual(["sending 0", "sending 0.5", "done 1"]);
   // 바뀐 것이 없으면 같은 목록이다.
   expect(uploader.uploads()).toBe(uploader.uploads());
+});
+
+describe("얼마나 보냈는지", () => {
+  /** 사진 한 장을 보내기 시작하고, 그 뒤로 알린 것을 모은다. */
+  function sendOne() {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { uploader, sent } = setup();
+    const [key] = uploader.add([file("1")]);
+    const told: string[] = [];
+    const state = () => {
+      const { status, progress } = uploader.uploads().get(key!)!;
+      return `${status} ${progress}`;
+    };
+    uploader.subscribe(() => told.push(state()));
+    return { uploader, sent, told, state, key: key! };
+  }
+
+  test("쉴 새 없이 와도 0.1초에 한 번만 알리고, 마지막 것은 꼭 알린다", () => {
+    const { sent, told } = sendOne();
+    // 사파리는 1밀리초에 한 번보다 자주 알리기도 한다.
+    for (let n = 1; n <= 500; n++) {
+      sent[0]!.progress(n / 1000);
+      vi.advanceTimersByTime(1);
+    }
+    expect(told[0]).toBe("sending 0.001");
+    expect(told.length).toBeGreaterThanOrEqual(5);
+    expect(told.length).toBeLessThanOrEqual(6);
+    sent[0]!.progress(1);
+    vi.advanceTimersByTime(100);
+    expect(told.at(-1)).toBe("sending 1");
+    // 새 소식이 없으면 조용하다.
+    const count = told.length;
+    vi.advanceTimersByTime(1000);
+    expect(told).toHaveLength(count);
+    // 쉬었다가 온 소식은 바로 알린다.
+    sent[0]!.progress(0.7);
+    expect(told.at(-1)).toBe("sending 0.7");
+  });
+
+  test("알리지 못하고 남은 소식이, 끝난 사진이나 다시 보내는 사진을 되돌리지 않는다", async () => {
+    const { uploader, sent, told, state, key } = sendOne();
+    sent[0]!.progress(0.1);
+    sent[0]!.progress(0.2);
+    await sent[0]!.fail(new UploadError("retry", "문제가 생겼어요"));
+    uploader.retry(key);
+    vi.advanceTimersByTime(1000);
+    expect(state()).toBe("sending 0");
+    sent[1]!.progress(0.3);
+    sent[1]!.progress(0.4);
+    await sent[1]!.done();
+    vi.advanceTimersByTime(1000);
+    expect(told).toEqual(["sending 0.1", "failed 0.1", "sending 0", "sending 0.3", "done 1"]);
+  });
+});
+
+test("듣는 쪽 하나가 오류를 내도, 나머지는 모두 듣고 사진은 계속 나간다", async () => {
+  const report = vi.fn();
+  vi.stubGlobal("reportError", report);
+  const { uploader, sent, names, states } = setup();
+  const error = new Error("그리다가 난 오류");
+  let heard = 0;
+  uploader.subscribe(() => {
+    throw error;
+  });
+  uploader.subscribe(() => void heard++);
+  expect(uploader.add(["1", "2", "3"].map(file))).toHaveLength(3);
+  expect(heard).toBe(1);
+  expect(names()).toEqual(["1", "2"]);
+  await sent[0]!.done();
+  await sent[1]!.done();
+  await sent[2]!.done();
+  expect(states()).toEqual(["1 done", "2 done", "3 done"]);
+  // 숨기지 않는다.
+  expect(report).toHaveBeenCalledTimes(heard);
+  expect(report).toHaveBeenCalledWith(error);
 });

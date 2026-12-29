@@ -36,6 +36,28 @@ export type Uploader = {
 
 type Send = (file: File, onProgress: (progress: number) => void, signal: AbortSignal) => Promise<SentPhoto>;
 
+/** 막대가 매끄럽게 움직이는 만큼만. 사파리는 1밀리초에 한 번보다 자주 알리기도 한다. */
+const PROGRESS_MS = 100;
+
+/** 잦은 소식을 PROGRESS_MS에 한 번만 전한다. 처음 것은 바로, 마지막 것은 늦더라도 꼭 전한다. */
+function thinned(tell: (progress: number) => void): (progress: number) => void {
+  let next: number | null = null;
+  let resting = false;
+  function pass() {
+    const progress = next;
+    next = null;
+    // 쉬는 동안 온 것이 없으면, 다음 소식은 바로 전한다.
+    resting = progress !== null;
+    if (progress === null) return;
+    setTimeout(pass, PROGRESS_MS);
+    tell(progress);
+  }
+  return (progress) => {
+    next = progress;
+    if (!resting) pass();
+  };
+}
+
 /** 사진을 정해진 수만큼씩, 요청 하나에 한 장씩 보낸다. */
 export function createUploader({ concurrency, send }: { concurrency: number; send: Send }): Uploader {
   let uploads: ReadonlyMap<string, Upload> = new Map();
@@ -54,7 +76,14 @@ export function createUploader({ concurrency, send }: { concurrency: number; sen
       sending.set(key, new AbortController());
     }
     uploads = next;
-    for (const listener of listeners) listener();
+    for (const listener of listeners) {
+      try {
+        listener();
+      } catch (error) {
+        // 여기서 멈추면 아래의 사진은 "보내는 중"인 채로 영영 나가지 않는다.
+        reportError(error);
+      }
+    }
     for (const [key, { file }] of starting) void sendOne(key, file, sending.get(key)!);
   }
 
@@ -63,7 +92,7 @@ export function createUploader({ concurrency, send }: { concurrency: number; sen
     const wanted = () => sending.get(key) === controller;
     let result: Partial<Upload>;
     try {
-      const photo = await send(file, (progress) => wanted() && advance(patched(key, { progress })), controller.signal);
+      const photo = await send(file, thinned((progress) => wanted() && advance(patched(key, { progress }))), controller.signal);
       result = { status: "done", progress: 1, photo };
     } catch (error) {
       result = { status: "failed", error: error instanceof UploadError ? error : new UploadError("retry", FAILED) };

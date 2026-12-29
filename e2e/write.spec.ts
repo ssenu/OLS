@@ -133,6 +133,14 @@ async function draw(name: string, width: number, background = "#468"): Promise<P
   return { name, mimeType: "image/jpeg", buffer };
 }
 
+/** 폰으로 찍은 것만큼 큰 사진. 잡음은 JPEG로 줄어들지 않는다. */
+async function drawLarge(name: string, width: number, height: number): Promise<Picture> {
+  const noise = { type: "gaussian", mean: 128, sigma: 40 } as const;
+  const buffer = await sharp({ create: { width, height, channels: 3, background: "#888", noise } }).jpeg({ quality: 100 }).toBuffer();
+  expect(buffer.length).toBeGreaterThan(3_000_000);
+  return { name, mimeType: "image/jpeg", buffer };
+}
+
 async function choose(page: Page, press: () => Promise<void>, pictures: Picture[]) {
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), press()]);
   await chooser.setFiles(pictures);
@@ -753,6 +761,36 @@ test.describe("사진", () => {
     await caption(block(page, 2)).fill("창가 자리에서");
     await expect.poll(async () => (await keptBlocks(page)).map((kept) => (kept.type === "photo" ? kept.caption : kept.type))).toEqual(["text", "창가 자리에서", "", "", "text"]);
     for (const kept of await keptBlocks(page)) if (kept.type === "photo") expect(kept.photoId).toMatch(/^[A-Za-z0-9]{22}$/);
+  });
+
+  test("큰 사진 여러 장을 한꺼번에 골라도 화면이 버티고, 고른 순서대로 모두 올라간다", async ({ page, browserName }) => {
+    test.slow();
+    // 서버가 줄여도 어느 사진인지 알 수 있게, 가로와 세로의 비를 서로 다르게 그린다.
+    const heights = [1300, 1400, 1500, 1600, 1700, 1800];
+    const pictures = await Promise.all(heights.map((height) => drawLarge(`${height}.jpg`, 2000, height)));
+    if (browserName === "chromium") {
+      // Chromium은 얼마나 보냈는지를 드물게 알려서, 천천히 보내야 막대가 움직인다. WebKit은 1초에도 수백 번 알린다.
+      const devtools = await page.context().newCDPSession(page);
+      await devtools.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: 8_000_000 });
+    }
+    await page.evaluate(() => {
+      const shown: number[] = [];
+      Object.assign(window, { shown });
+      new MutationObserver((changes) => {
+        for (const { target } of changes) shown.push(Number((target as Element).getAttribute("aria-valuenow")));
+      }).observe(document.body, { subtree: true, attributeFilter: ["aria-valuenow"] });
+    });
+    await choose(page, () => tool(page, "사진").click(), pictures);
+    await expect(blocks(page)).toHaveCount(1 + heights.length);
+
+    const sent = page.locator('.write-slot img[src^="/photos/"]');
+    const ratios = () => sent.evaluateAll((list: HTMLImageElement[]) => list.map((img) => (img.naturalHeight / img.naturalWidth).toFixed(2)));
+    await expect.poll(ratios, { timeout: 60_000 }).toEqual(heights.map((height) => (height / 2000).toFixed(2)));
+    await expect(page.locator('img[src^="blob:"]')).toHaveCount(0);
+    await expect(publish(page)).toBeEnabled();
+    const shown = await page.evaluate(() => (window as unknown as { shown: number[] }).shown);
+    expect(shown.filter((percent) => percent > 0 && percent < 100)).not.toEqual([]);
+    expect(pageErrors).toEqual([]);
   });
 
   test("전송이 실패한 사진에 '다시 시도'가 나오고, 다 올라가기 전에는 올리기를 누를 수 없다", async ({ page }) => {

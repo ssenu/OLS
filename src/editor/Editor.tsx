@@ -100,12 +100,12 @@ function Desk({ start, savedAt, revived, restarted, draftKey, editingId, boards,
 
   const [uploader] = useState(() => createUploader({ concurrency: 2, send: sendPhoto }));
   const uploads = useSyncExternalStore(uploader.subscribe, uploader.uploads);
+  // 넣을 사진이 있을 때만 change를 부른다. 보내는 동안 uploads가 바뀔 때마다 부르면, 바꿀 것이 없어도 React에는 할 일이 남는다.
+  // 그것을 할 틈도 없이 다음 소식이 50번 넘게 이어지면 React는 끝나지 않는 고리로 보고 오류(185)를 낸다.
   useEffect(() => {
-    change((current) => {
-      const blocks = attachPhotos(current.blocks, uploads);
-      return blocks === current.blocks ? current : { blocks };
-    });
-  }, [uploads, change]);
+    if (attachPhotos(post.blocks, uploads) === post.blocks) return;
+    change((current) => ({ blocks: attachPhotos(current.blocks, uploads) }));
+  }, [post.blocks, uploads, change]);
   useEffect(() => () => [...uploader.uploads().keys()].forEach(uploader.remove), [uploader]);
 
   /** 서버에서 찾을 수 없던 사진 */
