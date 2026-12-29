@@ -145,6 +145,8 @@ async function expectAsksBeforeLeaving(page: Page) {
 }
 
 const SAFE = "이미 올라갔을 수 있는데, 다시 눌러도 두 번 올라가지 않아요.";
+/** 조금 고친 같은 글이어도, 아주 다른 글이어도 맞는 말 */
+const ALREADY = "여기서 쓴 글이 이미 올라가 있는데, 지금 내용과 달라요. 쓴 것은 그대로 있어요.";
 
 /* ---------- 유튜브 ---------- */
 
@@ -1057,7 +1059,7 @@ test.describe("올리기", () => {
     await title(page).fill("집에서 보낸 긴 날");
     await publish(page).click();
     const alert = info(page).getByRole("alert");
-    await expect(alert).toContainText("이 글은 이미 올라가 있어요. 쓴 것은 그대로 있어요.");
+    await expect(alert).toContainText(ALREADY);
     await expect(title(page)).toHaveValue("집에서 보낸 긴 날");
     const [{ id }] = (await saved(page)) as [PostSummary];
     await expect(alert.getByRole("link", { name: "올라간 글 보기" })).toHaveAttribute("href", `/post/${id}`);
@@ -1069,6 +1071,90 @@ test.describe("올리기", () => {
     await expect(post(page).getByRole("heading", { level: 1 })).toHaveText("집에서 보낸 긴 날");
     expect(await saved(page)).toHaveLength(1);
     expect(await readDraft(page)).toBeNull();
+  });
+
+  test("답을 잃은 뒤에 다른 글을 썼으면 새 글로 올린다. 그 답까지 잃어도 글은 둘이다", async ({ page }) => {
+    await openDaily(page);
+    await loseFirstAnswer(page);
+    await publish(page).click();
+    await expect(info(page).getByRole("alert")).toContainText(SAFE);
+    await title(page).fill("");
+    await title(page).fill("다음 날 쓴 다른 글");
+    await publish(page).click();
+    const alert = info(page).getByRole("alert");
+    await expect(alert).toContainText(ALREADY);
+    const first = (await readDraft(page))!.postId!;
+
+    // 새 id는 보내기 전에 보관한다.
+    const keptWhenSent = new Promise<string | undefined>((resolve) => {
+      void page.route("**/api/posts", async (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        resolve((await readDraft(page))?.postId);
+        await route.fetch();
+        await route.abort("connectionreset");
+      }, { times: 1 });
+    });
+    await alert.getByRole("button", { name: "새 글로 올리기" }).click();
+    await expect(alert).toContainText(SAFE);
+    const second = await keptWhenSent;
+    expect(second).toMatch(/^[0-9A-Za-z]{10}$/);
+    expect(second).not.toBe(first);
+
+    await page.reload();
+    await expect(title(page)).toHaveValue("다음 날 쓴 다른 글");
+    await publish(page).click();
+    await expect(page).toHaveURL(`/post/${second}`);
+    expect((await saved(page)).map((each) => [each.id, each.title])).toEqual([
+      [second, "다음 날 쓴 다른 글"],
+      [first, "집에서 보낸 날"],
+    ]);
+    expect(await readDraft(page)).toBeNull();
+  });
+
+  test("'새 글로 올리기'도 '올리기'와 같은 까닭으로 막는다", async ({ page }) => {
+    await openDaily(page);
+    await page.route("**/api/posts", (route) => route.fulfill({ status: 409, json: { error: "이 글은 이미 올라가 있어요", updatedAt: "나중" } }));
+    await publish(page).click();
+    const asNew = info(page).getByRole("alert").getByRole("button", { name: "새 글로 올리기" });
+    await expect(asNew).toBeEnabled();
+    const sent = countRequests(page, "/api/posts");
+    const { postId } = (await readDraft(page))!;
+
+    await title(page).fill("");
+    await asNew.click();
+    await expect(title(page)).toBeFocused();
+    await expect(page.getByText("제목을 적어 주세요")).toBeVisible();
+    await title(page).fill("다른 글");
+    await expect.poll(async () => (await readDraft(page))?.input.title).toBe("다른 글");
+    expect((await readDraft(page))!.postId).toBe(postId);
+
+    const weather = await hold(page, "**/api/weather*");
+    await choosePlace(page);
+    await expect(asNew).toBeDisabled();
+    await weather.reply(0, { weather: "rain", temp: 7 });
+    await expect(asNew).toBeEnabled();
+    expect(sent).toHaveLength(0);
+    await page.unroute("**/api/posts");
+    await asNew.click();
+    await expectPublished(page, "다른 글");
+  });
+
+  test("바꾸려던 글이 그 사이 지워졌으면, 놀라게 하지 않고 다시 올리게 한다", async ({ page }) => {
+    await openDaily(page);
+    await loseFirstAnswer(page);
+    await publish(page).click();
+    await expect(info(page).getByRole("alert")).toContainText(SAFE);
+    await title(page).fill("집에서 보낸 긴 날");
+    await publish(page).click();
+    const alert = info(page).getByRole("alert");
+    await alert.getByRole("button", { name: "지금 내용으로 바꾸기" }).click();
+    const [{ id }] = (await saved(page)) as [PostSummary];
+    await page.request.delete(`/api/posts/${id}`, { headers: { origin: new URL(page.url()).origin } });
+    await page.getByRole("dialog").getByRole("button", { name: "지금 내용으로 바꾸기" }).click();
+    await expect(alert).toHaveText("올라가 있던 글이 그 사이 지워졌어요. 쓴 것은 그대로 있으니 ‘올리기’를 다시 눌러 주세요.");
+    await publish(page).click();
+    await expectPublished(page, "집에서 보낸 긴 날");
+    expect(await saved(page)).toHaveLength(1);
   });
 
   test("답이 끝내 오지 않으면 기다리다 알려주고, 보내는 동안 떠나려 하면 묻는다", async ({ page }) => {
@@ -1101,7 +1187,7 @@ test.describe("올리기", () => {
 
     // 두 탭은 같은 글을 쓰고 있었다. 말없이 덮지도, 글을 하나 더 만들지도 않는다.
     await publish(other).click();
-    await expect(info(other).getByRole("alert")).toContainText("이 글은 이미 올라가 있어요");
+    await expect(info(other).getByRole("alert")).toContainText(ALREADY);
     expect((await saved(page)).map((each) => each.title)).toEqual(["집에서 보낸 날"]);
     await other.close();
   });
@@ -1215,6 +1301,7 @@ test.describe("고치기", () => {
     await publish(page).click();
     const alert = info(page).getByRole("alert");
     await expect(alert).toContainText("그 사이 글이 바뀌었어요");
+    await expect(alert.getByRole("button")).toHaveText(["내 글로 저장하기"]);
     await expect(title(page)).toHaveValue("내가 고친 제목");
     expect((await saved(page))[0]!.title).toBe("그 사람이 고친 제목");
     const [other] = await Promise.all([page.waitForEvent("popup"), alert.getByRole("link", { name: "바뀐 글 보기" }).click()]);
@@ -1510,5 +1597,10 @@ test("글 정보도 360px에서 넘치지 않고, 글자는 16px, 누르는 곳�
   await expect(publish(page)).toBeEnabled();
   await publish(page).click();
   await expect(info(page).getByRole("alert")).toBeVisible();
+  await check();
+
+  await page.route("**/api/posts", (route) => route.fulfill({ status: 409, json: { error: "이 글은 이미 올라가 있어요", updatedAt: "나중" } }));
+  await publish(page).click();
+  await expect(info(page).getByRole("button", { name: "새 글로 올리기" })).toBeVisible();
   await check();
 });

@@ -119,7 +119,7 @@ function Desk({ start, savedAt, revived, restarted, draftKey, editingId, boards,
   if (song.checked?.status === "looking") waiting.push("노래를 확인하는 중이에요");
 
   const { failed: notKept, keep, discard, finish } = useDraft(draftKey, post, { savedAt, revived, onOutdated });
-  const { reasons, setTyping, sending, published, refused, ready, publish, overwrite } = usePublish({ post, boards, waiting, keep, finish });
+  const { reasons, setTyping, sending, published, refused, ready, publish, publishAsNew, overwrite } = usePublish({ post, change, boards, waiting, keep, finish });
   // 떠나면 잃는 사진. 사파리는 "뒤로"에서 묻기도 전에 보내던 것을 멈추므로, 다시 보낼 수 있는 사진까지 센다.
   const unsent = [...uploads.values()].some(({ status, error }) => status !== "done" && error?.kind !== "refused");
   useLeaveGuard((unsent || sending) && !published);
@@ -177,7 +177,7 @@ function Desk({ start, savedAt, revived, restarted, draftKey, editingId, boards,
       <aside className="write-info ols-card" aria-labelledby="write-info-heading">
         <h2 id="write-info-heading">글 정보</h2>
         <PostInfo post={post} change={change} boards={boards} missing={missing} weather={weather} song={song} reasons={reasons} onTyping={setTyping} locked={sending} />
-        <PublishBar waiting={waiting} sending={sending} refused={refused} notKept={notKept} postId={post.postId} editing={editing} ready={ready} onPublish={publish} onOverwrite={overwrite} />
+        <PublishBar waiting={waiting} sending={sending} refused={refused} notKept={notKept} postId={post.postId} editing={editing} ready={ready} onPublish={publish} onPublishAsNew={publishAsNew} onOverwrite={overwrite} />
       </aside>
 
       {asking && (

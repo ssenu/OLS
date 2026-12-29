@@ -1,8 +1,8 @@
 import type { PostInput } from "../lib/types";
 
-/** 올리기의 결과. conflict의 updatedAt은 지금 서버에 있는 글의 것이다. */
+/** 올리기의 결과. conflict의 updatedAt은 지금 서버에 있는 글의 것이다. gone: 그 위에 저장하려던 글이 지워지고 없다. */
 export type Outcome = { kind: "done"; id: string } | Refusal;
-export type Refusal = { kind: "login" } | { kind: "conflict"; updatedAt: string } | { kind: "failed"; message: string };
+export type Refusal = { kind: "login" } | { kind: "conflict"; updatedAt: string } | { kind: "gone" } | { kind: "failed"; message: string };
 
 /** 저장할 글. expectedUpdatedAt: 내가 보고 고친 글의 updatedAt. 새 글이면 null이고, id는 이 브라우저가 정한 것이다. */
 export type Target = { id: string; expectedUpdatedAt: string | null };
@@ -41,8 +41,7 @@ export async function sendPost(input: PostInput, { id, expectedUpdatedAt }: Targ
     if (res.ok && body?.id) return { kind: "done", id: body.id };
     if (res.status === 409 && body?.updatedAt) return { kind: "conflict", updatedAt: body.updatedAt };
     if (res.ok || !body?.error) return failed(UNREADABLE);
-    // 지워진 글의 고치는 화면은 다시 열 수 없다.
-    return failed(res.status === 404 ? `${body.error}. 이 화면을 닫기 전에 쓴 글을 복사해 두세요.` : body.error);
+    return res.status === 404 ? { kind: "gone" } : failed(body.error);
   } catch {
     return failed(tooLong ? SILENT : OFFLINE);
   } finally {

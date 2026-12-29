@@ -40,9 +40,9 @@ test.each([
   expect(await sendPost(input, fresh)).toEqual(outcome);
 });
 
-test("고치던 글이 지워졌으면, 화면을 닫기 전에 복사하라고 한다", async () => {
+test("그 위에 저장하려던 글이 지워지고 없음", async () => {
   answer(() => Response.json({ error: "없는 글이에요" }, { status: 404 }));
-  expect(await sendPost(input, old)).toEqual({ kind: "failed", message: "없는 글이에요. 이 화면을 닫기 전에 쓴 글을 복사해 두세요." });
+  expect(await sendPost(input, old)).toEqual({ kind: "gone" });
 });
 
 const SAFE = "이미 올라갔을 수 있는데, 다시 눌러도 두 번 올라가지 않아요.";

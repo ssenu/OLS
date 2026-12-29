@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { newId } from "../lib/id";
 import type { Board } from "../lib/types";
 import { goToField } from "./fields";
 import { infoProblems, shownReasons, type InfoField } from "./post-info";
 import { toPostInput, type PostState } from "./post-state";
 import { sendPost, type Refusal } from "./publish";
 import { today } from "./today";
+import type { ChangePost } from "./use-block-actions";
 
 type Options = {
   post: PostState;
+  change: ChangePost;
   boards: Board[];
   /** 사진, 날씨, 노래를 기다리느라 지금 올릴 수 없는 까닭 */
   waiting: string[];
@@ -22,7 +25,7 @@ type Options = {
 export type Refused = Refusal & { kept: boolean };
 
 /** 올리기. 빠지거나 틀린 칸을 찾아 주고, 글을 보내고, 올라가면 그 글로 간다. */
-export function usePublish({ post, boards, waiting, keep, finish }: Options) {
+export function usePublish({ post, change, boards, waiting, keep, finish }: Options) {
   const [tried, setTried] = useState(false);
   const [typing, setTyping] = useState<InfoField | null>(null);
   const [sending, setSending] = useState(false);
@@ -47,12 +50,17 @@ export function usePublish({ post, boards, waiting, keep, finish }: Options) {
   }
 
   /** expectedUpdatedAt: 내가 보고 고친 글의 updatedAt. 새 글이면 null */
-  async function send(expectedUpdatedAt: string | null) {
+  async function send(expectedUpdatedAt: string | null, id = post.postId) {
     if (busy.current || waiting.length > 0 || !ready()) return;
     busy.current = true;
     setSending(true);
     setRefused(null);
-    const outcome = await sendPost(toPostInput(post), { id: post.postId, expectedUpdatedAt });
+    if (id !== post.postId) {
+      // 새 id를 보내기 전에 보관해 두면, 이 답을 잃고 다시 보내도 글이 또 생기지 않는다.
+      flushSync(() => change({ postId: id }));
+      keep();
+    }
+    const outcome = await sendPost(toPostInput(post), { id, expectedUpdatedAt });
     if (outcome.kind === "done") {
       // 누를 수 없는 채로 둔다.
       finish();
@@ -73,6 +81,8 @@ export function usePublish({ post, boards, waiting, keep, finish }: Options) {
     refused,
     ready,
     publish: () => void send(post.baseUpdatedAt),
+    /** 이미 올라간 글은 그대로 두고, 지금 글을 따로 올린다. */
+    publishAsNew: () => void send(null, newId()),
     /** 서버에 있는 다른 내용의 글을 알고도, 그 위에 저장한다. */
     overwrite: () => void (refused?.kind === "conflict" && send(refused.updatedAt)),
   };

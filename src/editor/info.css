@@ -402,6 +402,18 @@
   margin-bottom: 10px;
 }
 
+/* 두 칸에 하나씩, 되돌릴 수 없는 마지막 것은 한 줄을 다 쓴다. */
+.info-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.info-choices > :last-child {
+  grid-column: 1 / -1;
+}
+
 /* 칸들이 여기 밑으로 스크롤된다. */
 @media (min-width: 801px) {
   .write-publish {
