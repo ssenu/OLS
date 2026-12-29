@@ -25,6 +25,17 @@ export function resetData(dataDir = e2eData) {
   }
 }
 
+/** playwright.config.ts에 적은 시험용 계정 중 첫 번째. */
+export const e2eAccount = { id: "e2e-one", password: "e2e-password-one" };
+
+/** 화면을 거치지 않고 로그인해서, 이 page가 로그인한 상태로 시작하게 한다. */
+export async function login(page: Page) {
+  // 앱 주소는 설정의 baseURL을 따른다. 서버가 Origin을 확인하므로 직접 붙인다.
+  const origin = new URL((await page.request.get("/api/health")).url()).origin;
+  const res = await page.request.post("/api/login", { data: e2eAccount, headers: { origin } });
+  if (!res.ok()) throw new Error(`시험 로그인에 실패했어요: ${res.status()}`);
+}
+
 /** 브라우저가 직접 받는 바깥 자원(지도 스타일, 유튜브)을 가짜로 바꾼다. 화면을 열기 전에 부른다. */
 export async function mockBrowserServices(page: Page) {
   await page.route("https://tiles.openfreemap.org/styles/**", (route) =>

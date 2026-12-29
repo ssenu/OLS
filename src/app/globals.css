@@ -10,3 +10,39 @@ body {
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
+
+.login-link {
+  padding: 8px 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  font-size: 11px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.login {
+  max-width: 320px;
+  margin: 0 auto;
+  padding: 48px 20px;
+}
+
+.login form,
+.login label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.login form {
+  gap: 16px;
+}
+
+/* 16px보다 작으면 iOS가 입력할 때 화면을 확대한다. */
+.login input,
+.login button {
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 16px;
+}
