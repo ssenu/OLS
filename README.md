@@ -1,0 +1,84 @@
+# OLS (Our Love Story)
+
+두 사람의 데이트를 기록하는 블로그예요. 글과 사진에 그날의 장소, 날씨, 노래를 함께 남기고, 다녀온 곳이 첫 화면의 지도에 쌓여요. 누구나 읽을 수 있고, 쓰는 것은 정해 둔 두 계정만 할 수 있어요.
+
+![노을 지는 바다에 다녀온 날의 글. 글과 사진은 모두 지어낸 예시예요.](docs/screenshot.jpg)
+
+## 할 수 있는 것
+
+- **지도**: 첫 화면이 다녀온 곳을 하나씩 둘러봐요. 건드리면 멈추고, 핀을 누르면 글이 열려요.
+- **글**: 날씨와 시간대에 맞는 하늘이 배경으로 깔리고, 그날의 노래가 서서히 커져요.
+- **글쓰기**: 폰에서도 PC에서도 글과 사진 조각을 쌓아서 써요. 장소를 찾아 고르면 그날의 날씨는 저절로 채워지고, 노래는 유튜브 링크에서 들려줄 구간을 정해요.
+- **사진**: JPEG, PNG, WebP, HEIC를 올릴 수 있어요. 촬영 위치 같은 숨은 정보는 지우고 저장해요. **긴 쪽 2560px로 줄여서 저장하고 원본은 보관하지 않으니, 원본은 따로 간직해 주세요.**
+- **관리**: 게시판을 만들고 순서와 지도 표시를 바꾸고, 첫 화면의 소개 글을 고쳐요. 지도 표시를 끈 게시판의 글은 장소의 이름만 보이고 정확한 위치는 나가지 않아요.
+
+## 내 컴퓨터에서 켜기
+
+Node.js 26 이상이 필요해요.
+
+```sh
+npm ci
+cp .env.example .env
+```
+
+`.env`를 열어 두 계정의 아이디와 비밀번호, `SITE_URL=http://localhost:3000`을 적어요. `SESSION_SECRET`에는 이 명령으로 만든 값을 넣어요.
+
+```sh
+node -e "console.log(crypto.randomBytes(32).toString('hex'))"
+```
+
+그다음 하나를 골라 켜고 http://localhost:3000 을 열어요.
+
+```sh
+npm run dev                  # 고치면서 볼 때
+npm run build && npm start   # 빌드해서 쓸 때
+```
+
+- 빠지거나 잘못된 설정이 있으면 까닭을 알려 주고 켜지지 않아요.
+- `SITE_URL`은 브라우저에 치는 주소와 같아야 해요. 다르면 로그인할 수 없어요.
+- `npm start`가 `"next start" does not work with "output: standalone"`이라고 알려도 이 컴퓨터에서 쓰는 데는 문제가 없어요.
+- `.env`는 비밀번호가 든 파일이라 절대 커밋하지 않아요.
+
+## 시험
+
+```sh
+npm test                                  # 단위 시험
+npm run typecheck
+npx playwright install chromium webkit    # 처음 한 번
+npm run e2e                               # 브라우저 시험 (PC와 폰)
+```
+
+브라우저 시험은 바깥 서비스 대신 가짜를 쓰고, 데이터도 `data/`가 아니라 `.e2e-data/`에 둬요.
+
+## 백업과 되살리기
+
+글과 사진은 모두 `data/` 폴더에 있어요. 데이터베이스(`ols.db`와, 옆에 있으면 `ols.db-wal`, `ols.db-shm`)와 사진(`photos/`)은 한 벌이라서 늘 함께 백업하고 함께 되살려야 해요.
+
+- **백업**: 서버를 끄고 `data/`를 통째로 복사해요.
+- **켜 둔 채로 백업**: `ols.db`를 그냥 복사하면 최근 글이 빠지거나 깨질 수 있어요. 새 폴더 `backup/`을 만들고 아래 명령으로 데이터베이스를 먼저 담은 뒤, `data/photos/`를 `backup/photos/`로 복사해요.
+
+  ```sh
+  node -e "new (require('node:sqlite').DatabaseSync)('data/ols.db').prepare('VACUUM INTO ?').run('backup/ols.db')"
+  ```
+
+- **되살리기**: 서버를 끄고 `data/`를 백업한 폴더로 **통째로 바꿔요**. 옛 파일 위에 덮어쓰면 안 돼요.
+- 백업은 다른 디스크에도 옮겨 두세요. 계정과 비밀 값이 든 `.env`는 안전한 곳에 따로 보관해요.
+
+`data/leftover-photos/`가 생길 수 있어요. 데이터베이스가 모르는 사진 파일을 지우지 않고 옮겨 두는 곳이에요. 사이트에는 보이지 않지만 저절로 비워지지도 않아요. 데이터베이스 없이 사진만 되살렸을 때의 사진이 여기 있을 수 있고, 지우려다 실패한 사진이 남아 있을 수도 있어요. 살펴보고 필요 없는 것은 직접 지워 주세요.
+
+## 바깥 서비스
+
+모두 키 없이 써요. 한 곳이 멈춰도 글은 읽을 수 있고, 장소와 날씨는 직접 정해서 쓸 수 있어요.
+
+| 서비스 | 언제, 무엇이 가나요 | 조건 |
+| --- | --- | --- |
+| [OpenFreeMap](https://openfreemap.org/tos/) (지도) | 지도를 볼 때, 보는 사람의 브라우저가 보고 있는 곳의 지도 조각을 받아요 | 무료, 보증 없음, 출처 표시 |
+| [Nominatim](https://operations.osmfoundation.org/policies/nominatim/) (장소 찾기) | 글쓴이가 장소를 찾을 때, 서버가 검색어와 사이트 주소를 보내요 | 초당 1회까지, 자동완성 금지, 출처 표시 |
+| [Open-Meteo](https://open-meteo.com/en/terms) (날씨) | 글을 쓸 때, 서버가 장소의 대략적인 좌표(소수점 둘째 자리까지)와 날짜, 사이트 주소를 보내요 | 비상업용 무료, 하루 10,000회까지, 출처 표시(CC BY 4.0) |
+| [YouTube](https://developers.google.com/youtube/terms/required-minimum-functionality) (노래) | 노래가 있는 글을 열거나 쓸 때 브라우저가 플레이어를 받고, 글을 쓸 때 서버가 영상의 제목을 물어봐요 | 플레이어는 200×200px 이상, 가리지 않기 |
+
+## 출처
+
+- 지도: [OpenFreeMap](https://openfreemap.org/) [© OpenMapTiles](https://openmaptiles.org/) Data from [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL)
+- 장소: © OpenStreetMap 기여자 (ODbL) · 날씨: [Open-Meteo](https://open-meteo.com/)
+- 글꼴: [Pretendard](https://github.com/orioncactus/pretendard), [Outfit](https://github.com/Outfitio/Outfit-Fonts) (SIL Open Font License 1.1)
