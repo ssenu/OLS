@@ -4,8 +4,10 @@
 //
 // 진짜 API처럼 onReady 전과 destroy() 뒤에는 재생, 음량 메서드가 없다. 부르면 TypeError를 던지고
 // window.__yt.errors에도 남긴다. destroy() 뒤에는 이벤트도 오지 않는다.
-// 자동 재생 막힘: window.__yt.blockAutoplay = true면 loadVideoById가 onAutoplayBlocked만 보내고 시작하지 않는다.
-// 그다음의 playVideo()는 사용자가 누른 것으로 쳐서 재생한다.
+// 자동 재생 막힘: window.__yt.blockAutoplay = true면 Chrome처럼 군다. 방문자가 화면을 한 번 누르기 전까지
+// - 소리가 있는 채로 loadVideoById, playVideo를 부르면 onAutoplayBlocked만 보내고 시작하지 않는다.
+// - 음량이 0이거나 음소거면 시작하지만, 음량을 올리거나 음소거를 풀어 소리가 나는 순간 멈춘다(PAUSED).
+// 누른 것은 이 스크립트가 온 뒤의 진짜 입력(isTrusted)만 센다.
 //
 // 흉내 내지 않는 것: PLAYING 앞의 UNSTARTED, BUFFERING 이벤트는 보내지 않는다. endSeconds에 닿아도
 // ENDED가 저절로 오지 않으므로 시험에서 player.emit("onStateChange", 0)으로 보내야 한다.
@@ -16,6 +18,10 @@
     players: [],
     blockAutoplay: window.__yt?.blockAutoplay ?? false,
   });
+  let tapped = false;
+  for (const name of ["mousedown", "pointerup", "keydown"]) {
+    window.addEventListener(name, (event) => (tapped ||= event.isTrusted), true);
+  }
   const State = { UNSTARTED: -1, ENDED: 0, PLAYING: 1, PAUSED: 2, BUFFERING: 3, CUED: 5 };
 
   class Player {
@@ -74,6 +80,21 @@
       setTimeout(() => this.deliver("onStateChange", state));
     }
 
+    /** 방문자가 누르지 않아서, 브라우저가 소리를 내지 못하게 할 때인지 */
+    isBarred() {
+      return log.blockAutoplay && !tapped && !this.muted && this.volume > 0;
+    }
+
+    start() {
+      if (this.isBarred()) setTimeout(() => this.deliver("onAutoplayBlocked"));
+      else this.change(State.PLAYING);
+    }
+
+    /** 음량이나 음소거가 바뀐 뒤. 소리 없이 시작했던 것이 들리게 됐으면 멈춘다. */
+    heard() {
+      if (this.state === State.PLAYING && this.isBarred()) this.change(State.PAUSED);
+    }
+
     select(video, start) {
       this.videoId = typeof video === "string" ? video : video.videoId;
       this.time = (typeof video === "string" ? start : video.startSeconds) ?? 0;
@@ -82,9 +103,8 @@
     loadVideoById(video, start) {
       this.record("loadVideoById", [video, start]);
       this.select(video, start);
-      if (!log.blockAutoplay) return this.change(State.PLAYING);
       this.state = State.UNSTARTED;
-      setTimeout(() => this.deliver("onAutoplayBlocked"));
+      this.start();
     }
 
     cueVideoById(video, start) {
@@ -95,7 +115,7 @@
 
     playVideo() {
       this.record("playVideo", []);
-      this.change(State.PLAYING);
+      this.start();
     }
 
     pauseVideo() {
@@ -116,6 +136,7 @@
     setVolume(volume) {
       this.record("setVolume", [volume]);
       this.volume = volume;
+      this.heard();
     }
 
     mute() {
@@ -126,6 +147,7 @@
     unMute() {
       this.record("unMute", []);
       this.muted = false;
+      this.heard();
     }
 
     getVolume() {

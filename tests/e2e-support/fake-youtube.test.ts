@@ -5,11 +5,13 @@ import { describe, expect, test } from "vitest";
 
 const source = readFileSync(new URL("../../e2e/fake-youtube.js", import.meta.url), "utf8");
 
-/** 스크립트를 가짜 window에서 돌리고 플레이어를 하나 만든다. 미뤄 둔 일은 flush()에서 실행된다. */
+/** 스크립트를 가짜 window에서 돌리고 플레이어를 하나 만든다. 미뤄 둔 일은 flush()에서 실행된다. tap()은 방문자가 화면을 누른 것. */
 function load(before: { blockAutoplay?: boolean } | undefined = undefined) {
   const queue: (() => void)[] = [];
   const element = () => ({ id: "p", className: "", style: {}, replaceWith() {}, remove() {} });
-  const window: any = { __yt: before };
+  const listeners: ((event: { isTrusted: boolean }) => void)[] = [];
+  const window: any = { __yt: before, addEventListener: (_: string, listener: (typeof listeners)[number]) => listeners.push(listener) };
+  const tap = (isTrusted = true) => listeners.forEach((listener) => listener({ isTrusted }));
   runInNewContext(source, {
     window,
     document: { getElementById: element, createElement: element },
@@ -23,7 +25,7 @@ function load(before: { blockAutoplay?: boolean } | undefined = undefined) {
   const player = new window.YT.Player("p", {
     events: Object.fromEntries(names.map((name) => [name, (e: { data: unknown }) => events.push([name, e.data])])),
   });
-  return { yt: window.__yt, State: window.YT.PlayerState, player, events, flush };
+  return { yt: window.__yt, State: window.YT.PlayerState, player, events, flush, tap };
 }
 
 const calls: [string, unknown[]][] = [
@@ -110,27 +112,80 @@ describe("미뤄 둔 이벤트", () => {
 });
 
 describe("자동 재생 막힘", () => {
-  test("켜면 onAutoplayBlocked만 오고 시작하지 않는다. playVideo()는 누른 것으로 쳐서 재생한다", () => {
-    const { yt, State, player, events, flush } = load();
-    flush();
-    yt.blockAutoplay = true;
+  /** 막힌 채 준비된 플레이어 */
+  function blocked() {
+    const loaded = load({ blockAutoplay: true });
+    loaded.flush();
+    loaded.events.length = 0;
+    return loaded;
+  }
+
+  test("소리가 있는 채로 부르면 onAutoplayBlocked만 오고 시작하지 않는다. playVideo()도 같다", () => {
+    const { State, player, events, flush } = blocked();
+    player.setVolume(1);
     player.loadVideoById("vid", 65);
     flush();
-    expect(events.map(([name]) => name)).toEqual(["onReady", "onAutoplayBlocked"]);
+    expect(events).toEqual([["onAutoplayBlocked", undefined]]);
     expect(player.getPlayerState()).toBe(State.UNSTARTED);
     expect(player.getCurrentTime()).toBe(65);
 
+    player.cueVideoById("vid", 65);
     player.playVideo();
+    flush();
+    expect(events.map(([name, data]) => data ?? name)).toEqual(["onAutoplayBlocked", State.CUED, "onAutoplayBlocked"]);
+  });
+
+  test.each([
+    ["음량 0", (player: any) => player.setVolume(0), (player: any) => player.setVolume(1)],
+    ["음소거", (player: any) => player.mute(), (player: any) => player.unMute()],
+  ])("소리 없이 부르면(%s) 시작하지만, 소리가 나는 순간 멈춘다", (_, silence, sound) => {
+    const { State, player, events, flush } = blocked();
+    silence(player);
+    player.loadVideoById("vid");
+    flush();
+    expect(events).toEqual([["onStateChange", State.PLAYING]]);
+    sound(player);
+    flush();
+    expect(events.slice(1)).toEqual([["onStateChange", State.PAUSED]]);
+    expect(player.getPlayerState()).toBe(State.PAUSED);
+    // 이미 멈췄으니 더 커져도 다시 알리지 않는다.
+    player.setVolume(50);
+    flush();
+    expect(events).toHaveLength(2);
+  });
+
+  test("음소거인 채로 음량만 커지는 것은 소리가 아니다", () => {
+    const { State, player, events, flush } = blocked();
+    player.mute();
+    player.setVolume(0);
+    player.loadVideoById("vid");
+    player.setVolume(60);
+    flush();
+    expect(events).toEqual([["onStateChange", State.PLAYING]]);
+  });
+
+  test("방문자가 화면을 한 번 누른 뒤로는 막지 않는다. 스크립트가 만든 이벤트는 누른 것이 아니다", () => {
+    const { State, player, events, flush, tap } = blocked();
+    tap(false);
+    player.playVideo();
+    flush();
+    expect(events).toEqual([["onAutoplayBlocked", undefined]]);
+
+    tap();
+    player.playVideo();
+    flush();
+    expect(events.at(-1)).toEqual(["onStateChange", State.PLAYING]);
+    player.loadVideoById("next");
+    player.setVolume(60);
     flush();
     expect(events.at(-1)).toEqual(["onStateChange", State.PLAYING]);
   });
 
-  test("스크립트를 받기 전에 켜 둔 것도 지켜진다", () => {
-    const { yt, player, events, flush } = load({ blockAutoplay: true });
+  test("막지 않으면 누르지 않아도 재생한다", () => {
+    const { State, player, events, flush } = load();
     flush();
-    expect(yt.blockAutoplay).toBe(true);
     player.loadVideoById("vid");
     flush();
-    expect(events.map(([name]) => name)).toEqual(["onReady", "onAutoplayBlocked"]);
+    expect(events.at(-1)).toEqual(["onStateChange", State.PLAYING]);
   });
 });

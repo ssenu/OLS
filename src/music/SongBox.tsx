@@ -15,6 +15,8 @@ export function SongBox({ song }: { song: Song }) {
     music.open(song);
     return () => music.close();
   }, [music, videoId, start, end]);
+  // 작은 조작 바의 글자는 music이 가진 노래에서 온다.
+  useLayoutEffect(() => music.rename(title, artist), [music, title, artist]);
 
   if (status === "error") {
     const at = start ? `&t=${start}s` : "";

@@ -68,15 +68,15 @@ test("만들기만 해서는 플레이어를 건드리지 않는다", () => {
 });
 
 describe("커지고 작아지기", () => {
-  test("재생이 시작되면 3초에 걸쳐 0에서 60으로", () => {
+  test("재생이 시작되면 3초에 걸쳐 들릴 듯 말 듯한 소리에서 60으로", () => {
     m.open(song);
     expect(status()).toBe("loading");
-    // 시작하기 전에 0으로 두지 않으면 첫 순간이 크게 들린다.
-    expect(vol()).toBe(0);
+    // 시작하기 전에 줄여 두지 않으면 첫 순간이 크게 들린다. 0이면 브라우저가 소리 없는 영상으로 보고 막지 않다가, 커질 때 멈춘다.
+    expect(vol()).toBe(1);
     expect(p.setVolume.mock.invocationCallOrder[0]).toBeLessThan(p.load.mock.invocationCallOrder[0]!);
     p.emit("playing");
     expect(status()).toBe("playing");
-    expect(vol()).toBe(0);
+    expect(vol()).toBe(1);
     tick(1500);
     expect(vol()).toBeCloseTo(30, -1);
     tick(1500);
@@ -124,7 +124,7 @@ describe("커지고 작아지기", () => {
     m.close();
     tick(FADE_OUT_MS);
     const volumes = p.setVolume.mock.calls.map(([volume]) => volume);
-    expect(Math.max(...volumes)).toBeLessThanOrEqual(30);
+    expect(Math.max(...volumes)).toBeLessThanOrEqual(31);
     expect(volumes).toEqual([...volumes].sort((a, b) => b - a));
     expect(vol()).toBe(0);
     expect(p.pause).toHaveBeenCalledTimes(1);
@@ -212,10 +212,74 @@ describe("구간", () => {
     p.emit("ended");
     expect(p.seek).toHaveBeenCalledWith(65);
     expect(p.play).toHaveBeenCalled();
-    expect(vol()).toBe(0);
+    expect(vol()).toBe(1);
     p.emit("playing");
     tick(3000);
     expect(vol()).toBe(60);
+  });
+
+  test("멈춰 둔 채 끝까지 끌어다 놓았으면, 켤 때 시작 지점부터", () => {
+    playing({ start: 65, end: null });
+    m.toggle();
+    p.emit("paused");
+    p.time = 240;
+    p.emit("ended");
+    expect(status()).toBe("paused");
+    expect(p.seek).not.toHaveBeenCalled();
+
+    m.toggle();
+    expect(p.seek).toHaveBeenCalledWith(65);
+    // 유튜브는 끝난 곡을 옮기면 바로 재생하므로, 소리부터 줄여 둔다.
+    expect(vol()).toBe(1);
+    expect(p.setVolume.mock.invocationCallOrder.at(-1)).toBeLessThan(p.seek.mock.invocationCallOrder[0]!);
+    expect(p.seek.mock.invocationCallOrder[0]).toBeLessThan(p.play.mock.invocationCallOrder[0]!);
+    p.time = 65;
+    p.emit("playing");
+    tick(3000);
+    expect(vol()).toBe(60);
+
+    // 다음에 멈췄다 켜는 것은 평소대로 그 자리에서.
+    m.toggle();
+    m.toggle();
+    expect(p.seek).toHaveBeenCalledTimes(1);
+
+    // 끝에 둔 채 글을 넘겼으면 다음 곡과는 상관없다.
+    m.toggle();
+    p.emit("ended");
+    m.open(B);
+    m.toggle();
+    expect(p.seek).toHaveBeenCalledTimes(1);
+  });
+
+  test("끝에서 유튜브의 다시 재생을 눌러도 시작 지점부터. 가운데로 끌어 온 것은 그대로", () => {
+    playing({ start: 65, end: null });
+    p.emit("paused");
+    p.emit("ended");
+    p.time = 0;
+    p.emit("playing");
+    expect(status()).toBe("playing");
+    expect(p.seek).toHaveBeenCalledWith(65);
+    p.time = 65;
+    tick(3000);
+    expect(vol()).toBe(60);
+
+    p.emit("paused");
+    p.emit("ended");
+    p.time = 120;
+    p.emit("playing");
+    tick(1000);
+    m.toggle();
+    m.toggle();
+    expect(p.seek).toHaveBeenCalledTimes(1);
+  });
+
+  test("끝나는 순간 화면이 가려졌으면, 돌아왔을 때 시작 지점부터", () => {
+    playing({ start: 65, end: null });
+    m.setPageHidden(true);
+    p.emit("ended");
+    m.setPageHidden(false);
+    expect(p.seek).toHaveBeenCalledWith(65);
+    expect(p.play).toHaveBeenCalledTimes(1);
   });
 
   test("구간이 돌아가는 중에 닫아도 1.5초 뒤에 멈춘다", () => {
@@ -239,7 +303,8 @@ describe("글 넘기기", () => {
     expect(p.load).toHaveBeenCalledTimes(1);
     tick(1500);
     expect(p.load).toHaveBeenLastCalledWith("B", 0, true);
-    expect(vol()).toBe(0);
+    // 다 줄어든 뒤에, 다시 들릴 듯 말 듯한 소리로 부른다.
+    expect(p.setVolume.mock.calls.slice(-2)).toEqual([[0], [1]]);
     p.emit("playing");
     tick(3000);
     expect(vol()).toBe(60);
@@ -355,7 +420,7 @@ describe("방문자의 선택", () => {
     m.toggle();
     expect(p.play).toHaveBeenCalledTimes(1);
     p.emit("playing");
-    expect(vol()).toBe(0);
+    expect(vol()).toBe(1);
     tick(3000);
     expect(vol()).toBe(60);
     // 다시 켰으니 그다음 글은 저절로 켜진다.
@@ -555,17 +620,31 @@ describe("다른 탭, 화면 끄기", () => {
     m.setPageHidden(false);
     expect(p.play).toHaveBeenCalledTimes(1);
     p.emit("playing");
-    expect(vol()).toBe(0);
+    expect(vol()).toBe(1);
     tick(3000);
     expect(vol()).toBe(60);
   });
 
-  test("가려진 탭에서 열린 글은 보일 때 켜진다", () => {
+  test("가려진 탭에서 열린 글은 보일 때 켜진다. 누른 것이 없으니 이때도 0에서 시작하지 않는다", () => {
     m.setPageHidden(true);
     m.open(A);
     expect(p.load).toHaveBeenCalledWith("A", 0, false);
     m.setPageHidden(false);
     expect(p.play).toHaveBeenCalledTimes(1);
+    expect(vol()).toBe(1);
+    p.emit("blocked");
+    expect(status()).toBe("blocked");
+  });
+
+  test("구간 끝에서 소리가 0일 때 가려졌어도, 돌아와서 0으로 켜지 않는다", () => {
+    playing({ start: 65, end: 108 });
+    p.time = 107.9;
+    tick(400);
+    expect(vol()).toBe(0);
+    m.setPageHidden(true);
+    m.setPageHidden(false);
+    expect(vol()).toBe(1);
+    expect(p.setVolume.mock.invocationCallOrder.at(-1)).toBeLessThan(p.play.mock.invocationCallOrder[0]!);
   });
 
   test("폰이 화면을 끄며 먼저 멈춘 것은 방문자의 선택이 아니다", () => {
@@ -637,11 +716,108 @@ describe("막힘과 오류", () => {
     expect(status()).toBe("blocked");
     p.emit("playing");
     expect(status()).toBe("playing");
-    expect(vol()).toBe(0);
+    expect(vol()).toBe(1);
     tick(3000);
     expect(vol()).toBe(60);
     tick(10_000);
     expect(status()).toBe("playing");
+  });
+
+  // 브라우저가 소리 없이 시작하게 해 준 뒤, 소리가 커지자마자 멈추는 일이 있다.
+  test("저절로 켜지자마자 멈추면 막힌 것이고, 방문자의 선택으로 남기지 않는다", () => {
+    m.open(A);
+    p.emit("playing");
+    tick(50);
+    p.emit("paused");
+    expect(status()).toBe("blocked");
+    p.setVolume.mockClear();
+    tick(5000);
+    expect(p.setVolume).not.toHaveBeenCalled();
+
+    // 다음 글로 넘기며 누른 것이 있으니 이제는 저절로 켜진다.
+    m.open(B);
+    expect(p.load).toHaveBeenLastCalledWith("B", 0, true);
+
+    // 새로고침해도 멈춘 채로 시작하지 않는다.
+    p = fakePlayer();
+    m = createMusic(p);
+    m.open(A);
+    expect(p.load).toHaveBeenCalledWith("A", 0, true);
+    p.emit("playing");
+    p.emit("paused");
+    m.toggle();
+    expect(p.play).toHaveBeenCalledTimes(1);
+    p.emit("playing");
+    expect(status()).toBe("playing");
+    tick(3000);
+    expect(vol()).toBe(60);
+  });
+
+  test("가려진 탭에서 열렸다가 보일 때 켜진 것도 같다", () => {
+    m.setPageHidden(true);
+    m.open(A);
+    tick(60_000);
+    m.setPageHidden(false);
+    p.emit("playing");
+    tick(100);
+    p.emit("paused");
+    expect(status()).toBe("blocked");
+    m.open(B);
+    expect(p.load).toHaveBeenLastCalledWith("B", 0, true);
+  });
+
+  test("켜지고 1초가 지나서 멈춘 것은 방문자의 선택이다", () => {
+    m.open(A);
+    p.emit("playing");
+    tick(900);
+    // 잠깐 끊겼다 이어져도 처음 켜진 때부터 센다.
+    p.emit("playing");
+    tick(100);
+    p.emit("paused");
+    expect(status()).toBe("paused");
+    m.open(B);
+    expect(p.load).toHaveBeenLastCalledWith("B", 0, false);
+  });
+
+  test("방문자가 눌러서 켠 것은 바로 멈춰도 방문자의 선택이다", () => {
+    m.open(A);
+    p.emit("blocked");
+    m.toggle();
+    p.emit("playing");
+    tick(100);
+    p.emit("paused");
+    expect(status()).toBe("paused");
+
+    // 멈춘 채 준비된 다음 곡을 유튜브 화면에서 켰다가 바로 멈춘 것도 같다.
+    m.open(B);
+    p.emit("playing");
+    tick(100);
+    p.emit("paused");
+    expect(status()).toBe("paused");
+    m.open(C);
+    expect(p.load).toHaveBeenLastCalledWith("C", 0, false);
+  });
+
+  test("저절로 켜진 것을 단추로 멈췄다 켠 뒤에는, 1초 안에 멈춰도 방문자의 선택이다", () => {
+    m.open(A);
+    p.emit("playing");
+    tick(100);
+    m.toggle();
+    m.toggle();
+    p.emit("playing");
+    tick(100);
+    p.emit("paused");
+    expect(status()).toBe("paused");
+  });
+
+  test("켜지자마자 글을 넘기는 사이에 멈춰도 다음 곡은 켜진다", () => {
+    m.open(A);
+    p.emit("playing");
+    tick(100);
+    m.open(B);
+    p.emit("paused");
+    expect(p.load).toHaveBeenLastCalledWith("B", 0, true);
+    expect(status()).toBe("loading");
   });
 
   test("막힌 글을 닫으면 바로 멈춘다", () => {
@@ -694,4 +870,24 @@ test("바뀔 때만 알리고, 바뀌지 않으면 같은 상태를 준다", () 
   stop();
   m.open(B);
   expect(seen).toHaveLength(3);
+});
+
+test("제목과 가수만 바꾸면 노래는 그대로 이어진다", () => {
+  playing();
+  p.load.mockClear();
+  const listener = vi.fn();
+  m.subscribe(listener);
+  m.rename("고친 제목", "고친 가수");
+  expect(m.getState().song).toEqual({ ...song, title: "고친 제목", artist: "고친 가수" });
+  expect(status()).toBe("playing");
+  // 같은 글자면 알리지 않는다.
+  m.rename("고친 제목", "고친 가수");
+  expect(listener).toHaveBeenCalledTimes(1);
+  tick(5000);
+  expect(p.load).not.toHaveBeenCalled();
+  expect(vol()).toBe(60);
+
+  m.close();
+  m.rename("닫힌 뒤", "");
+  expect(m.getState().song).toBeNull();
 });

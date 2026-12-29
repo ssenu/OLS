@@ -1,5 +1,7 @@
+import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import type { Block, Song } from "../src/lib/types";
+import { openDb } from "../src/server/db";
 import { mockBrowserServices, resetData, writer } from "./helpers";
 
 /** e2e/fake-youtube.js가 window에 두는 것 가운데 여기서 쓰는 것 */
@@ -62,6 +64,13 @@ async function expectFullVolume(page: Page) {
   await expect.poll(() => player(page, (p) => p.volume)).toBe(60);
 }
 
+/** 다른 탭으로 갔거나 돌아온 것처럼 만든다. */
+const setHidden = (page: Page, hidden: boolean) =>
+  page.evaluate((value) => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => value });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+
 /** 유튜브 화면이 비워 둔 자리와 같은 곳에 있는지. 다음 화면이 그려진 직후에 잰다. */
 async function expectInPlace(page: Page) {
   const [player, slot] = await page.evaluate(async () => {
@@ -91,11 +100,11 @@ test("글을 열면 정한 지점에서 시작해 서서히 커지고, 끝 지�
   await openFromHome(page, "노래 글");
   await expectPlaying(page);
   expect(await loads(page)).toEqual([["loadVideoById", A.videoId, 65]]);
-  // 소리를 0으로 둔 뒤에 부른다.
+  // 소리를 줄여 둔 뒤에 부른다.
   expect((await methods(page)).slice(0, 3)).toEqual(["unMute", "setVolume", "loadVideoById"]);
   await expectFullVolume(page);
   const volumes = (await calls(page)).filter(({ method }) => method === "setVolume").map(({ args }) => args[0] as number);
-  expect(volumes[0]).toBe(0);
+  expect(volumes[0]).toBe(1);
   expect(volumes).toEqual([...volumes].sort((a, b) => a - b));
   expect(volumes.length).toBeGreaterThan(20);
 
@@ -348,7 +357,8 @@ test("이전/다음을 연달아 누르면 앞 노래가 줄어든 뒤 마지막
   await expect.poll(async () => (await loads(page)).length).toBe(2);
   expect((await loads(page)).map(([, videoId]) => videoId)).toEqual([A.videoId, C.videoId]);
   const all = await calls(page);
-  expect(all[all.findIndex(({ args }) => args[0] === C.videoId) - 1]).toEqual({ method: "setVolume", args: [0] });
+  const load = all.findIndex(({ args }) => args[0] === C.videoId);
+  expect(all.slice(load - 2, load).map(({ method, args }) => [method, ...args])).toEqual([["setVolume", 0], ["setVolume", 1]]);
   await expectFullVolume(page);
 });
 
@@ -363,6 +373,24 @@ test("열린 글을 새로 고쳐 받아도 노래는 끊기지 않는다", asyn
   await (await refreshed).finished();
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done))));
   await expectPlaying(page);
+  expect(await calls(page)).toHaveLength(before);
+});
+
+test("노래의 제목과 가수만 바뀌었으면, 끊지 않고 작은 조작 바의 글자도 바꾼다", async ({ page }) => {
+  const { savePost } = await writer(page);
+  const id = await savePost({ title: "노래 글", song: A, blocks: LONG });
+  await page.goto(`/post/${id}`);
+  await expectFullVolume(page);
+  await scrollTo(page, 100_000);
+  await expect(miniBar(page)).toContainText("노래 A");
+  const before = (await calls(page)).length;
+
+  const database = openDb(fileURLToPath(new URL("../.e2e-data/ols.db", import.meta.url)));
+  database.prepare("UPDATE posts SET song = ? WHERE id = ?").run(JSON.stringify({ ...A, title: "고친 제목", artist: "고친 가수" }), id);
+  database.close();
+  await page.evaluate(() => (window as unknown as FakeWindow).next.router.refresh());
+  await expect(songBox(page)).toContainText("고친 제목");
+  await expect(miniBar(page).getByRole("button", { name: "고친 제목" })).toContainText("고친 가수");
   expect(await calls(page)).toHaveLength(before);
 });
 
@@ -402,7 +430,7 @@ test("일시정지와 음소거는 다음 글과 새로고침 뒤에도 이어�
 test("유튜브 화면에서 직접 멈추고 켜도 단추가 따라간다", async ({ page }) => {
   const { savePost } = await writer(page);
   await page.goto(`/post/${await savePost({ title: "노래 글", song: A })}`);
-  await expectPlaying(page);
+  await expectFullVolume(page);
   await emit(page, "onStateChange", 2);
   await expect(button(page, "재생")).toBeVisible();
   await emit(page, "onStateChange", 1);
@@ -416,14 +444,9 @@ test("다른 탭으로 가면 멈추고, 돌아오면 이어진다", async ({ pa
   const { savePost } = await writer(page);
   await page.goto(`/post/${await savePost({ title: "노래 글", song: A })}`);
   await expectPlaying(page);
-  const setHidden = (hidden: boolean) =>
-    page.evaluate((value) => {
-      Object.defineProperty(document, "hidden", { configurable: true, get: () => value });
-      document.dispatchEvent(new Event("visibilitychange"));
-    }, hidden);
-  await setHidden(true);
+  await setHidden(page, true);
   await expect.poll(async () => (await methods(page)).at(-1)).toBe("pauseVideo");
-  await setHidden(false);
+  await setHidden(page, false);
   await expectPlaying(page);
   await expectFullVolume(page);
   expect((await methods(page)).filter((method) => method === "playVideo")).toHaveLength(1);
@@ -447,6 +470,34 @@ test.describe("브라우저가 소리를 막으면", () => {
     await expectPlaying(page);
     await expect(button(page, "일시정지")).toBeFocused();
     await expectFullVolume(page);
+  });
+
+  test("공유 링크로 온 사람이 다음 글을 누르면 그 글의 노래는 저절로 켜진다", async ({ page }) => {
+    const { savePost } = await writer(page);
+    const id = await savePost({ title: "첫째 글", song: A });
+    await savePost({ title: "둘째 글", song: { ...B, start: 30 } });
+    await page.goto(`/post/${id}`);
+    await expect(button(page, "노래 켜기")).toBeVisible();
+    await shell(page).getByRole("link", { name: /^다음 글/ }).click();
+    await expect(songBox(page)).toContainText("노래 B");
+    await expectPlaying(page);
+    expect(await loads(page)).toEqual([["loadVideoById", A.videoId, 0], ["loadVideoById", B.videoId, 30]]);
+    await expectFullVolume(page);
+  });
+
+  test("가려진 탭에서 열린 글도, 보일 때 노래 켜기 단추가 나온다", async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(document, "hidden", { configurable: true, get: () => true }));
+    const { savePost } = await writer(page);
+    const id = await savePost({ title: "첫째 글", song: A });
+    await savePost({ title: "둘째 글", song: B });
+    await page.goto(`/post/${id}`);
+    await expect.poll(() => loads(page)).toEqual([["cueVideoById", A.videoId, 0]]);
+    await setHidden(page, false);
+    await expect(button(page, "노래 켜기")).toBeVisible();
+    expect((await methods(page)).at(-1)).toBe("playVideo");
+    await shell(page).getByRole("link", { name: /^다음 글/ }).click();
+    await expect(songBox(page)).toContainText("노래 B");
+    await expectPlaying(page);
   });
 
   test("작은 조작 바에서도 켤 수 있다. 제목이 길어도 넘치지 않는다", async ({ page }) => {
@@ -548,7 +599,7 @@ test.describe("유튜브 스크립트", () => {
     await expectPlaying(page);
     expect((await calls(page)).slice(0, 3)).toEqual([
       { method: "mute", args: [] },
-      { method: "setVolume", args: [0] },
+      { method: "setVolume", args: [1] },
       { method: "loadVideoById", args: [B.videoId, 30] },
     ]);
     expect(await loads(page)).toHaveLength(1);

@@ -8,6 +8,14 @@ export const TARGET_VOLUME = 60;
 /** 이 시간 안에 소리가 나지 않으면 브라우저가 막은 것으로 본다. */
 export const BLOCK_TIMEOUT_MS = 4000;
 
+/**
+ * 켤 때의 음량. 거의 들리지 않는다.
+ * 0이면 Chrome이 소리 없는 영상으로 보고 막지 않다가, 소리가 커지는 순간 멈춘다. 그러면 막혔다는 소식도 오지 않는다.
+ */
+const START_VOLUME = 1;
+/** 저절로 켜진 노래가 이 안에 멈추면 방문자가 아니라 브라우저가 멈춘 것으로 본다. */
+const BARRED_MS = 1000;
+
 /** 재생 위치를 확인하는 간격 */
 const POLL_MS = 200;
 /** 소리를 키우거나 줄일 때 음량을 바꾸는 간격 */
@@ -49,6 +57,8 @@ export type Music = {
   toggle(): void;
   toggleMute(): void;
   setPageHidden(hidden: boolean): void;
+  /** 열린 노래의 제목과 가수만 바꾼다. 노래는 끊기지 않는다. */
+  rename(title: string, artist: string): void;
   /** 바뀌기 전까지는 같은 객체를 준다. */
   getState(): MusicState;
   subscribe(listener: () => void): () => void;
@@ -87,6 +97,10 @@ export function createMusic(player: PlayerAdapter): Music {
 
   let rewoundAt = -Infinity;
   let pausedOutsideAt = -Infinity;
+  /** 저절로 켜진 노래가 처음 재생된 때. 아직이면 null, 방문자가 켜거나 끈 노래면 -Infinity. */
+  let startedAt: number | null = null;
+  /** 멈춰 있는데 곡의 끝에 가 있다. 그대로 켜면 정한 시작 지점이 아니라 0초부터 나온다. */
+  let atEnd = false;
 
   function set(change: Partial<MusicState>) {
     const next = { ...state, ...change };
@@ -142,10 +156,21 @@ export function createMusic(player: PlayerAdapter): Music {
     else goal = TARGET_VOLUME;
   }
 
-  function rewind() {
+  function quiet() {
+    volume = START_VOLUME;
+    player.setVolume(volume);
+  }
+
+  function seekToStart() {
+    atEnd = false;
     rewoundAt = performance.now();
+    // 끝난 곡은 옮기는 순간 재생되므로 소리부터 줄인다.
+    quiet();
     player.seek(state.song!.start ?? 0);
-    volume = 0;
+  }
+
+  function rewind() {
+    seekToStart();
     fade(TARGET_VOLUME, FADE_IN_MS);
   }
 
@@ -160,6 +185,8 @@ export function createMusic(player: PlayerAdapter): Music {
   function arrive() {
     halt();
     leaving = false;
+    atEnd = false;
+    startedAt = choice.paused ? -Infinity : null;
     const { song } = state;
     if (!song) return player.pause();
 
@@ -168,9 +195,8 @@ export function createMusic(player: PlayerAdapter): Music {
     else set({ status: "paused" });
     if (!muteSent) player.setMuted(choice.muted);
     muteSent = true;
-    // 재생이 시작됐다는 소식은 소리보다 늦게 올 수 있어서 미리 0으로 둔다.
-    volume = 0;
-    player.setVolume(0);
+    // 재생이 시작됐다는 소식은 소리보다 늦게 올 수 있어서 미리 줄여 둔다.
+    quiet();
     player.load(song.videoId, song.start ?? 0, autoplay);
   }
 
@@ -188,6 +214,8 @@ export function createMusic(player: PlayerAdapter): Music {
 
   function resume() {
     expectSound();
+    if (atEnd) seekToStart();
+    else if (volume < START_VOLUME) quiet();
     player.play();
   }
 
@@ -201,26 +229,34 @@ export function createMusic(player: PlayerAdapter): Music {
     }
     if (choice.paused) remember({ paused: false });
     clearTimeout(blockTimer);
+    startedAt ??= performance.now();
+    // 유튜브 화면의 다시 재생을 눌렀다. 끝에서 다른 곳으로 끌어 온 것이면 거기서 켠다.
+    if (atEnd && player.currentTime() < (state.song.start ?? 0)) seekToStart();
+    atEnd = false;
     set({ status: "playing" });
     pollTimer = setInterval(follow, POLL_MS);
     follow();
   }
 
-  /** 우리가 멈춘 것은 이 소식이 오기 전에 상태가 바뀌어 있다. 남는 것은 방문자가 유튜브 화면에서 멈춘 것이다. */
+  /** 우리가 멈춘 것은 이 소식이 오기 전에 상태가 바뀌어 있다. 남는 것은 방문자가 유튜브 화면에서 멈췄거나, 브라우저가 멈춘 것이다. */
   function onPaused() {
     if (pageHidden || (!leaving && state.status !== "playing")) return;
-    if (state.song) {
+    const barred = startedAt !== null && performance.now() - startedAt < BARRED_MS;
+    if (state.song && !barred) {
       remember({ paused: true });
       pausedOutsideAt = performance.now();
     }
     if (leaving) return arrive();
     halt();
-    set({ status: "paused" });
+    set({ status: barred ? "blocked" : "paused" });
   }
 
   function onEnded() {
     if (leaving) return arrive();
-    if (state.status !== "playing") return;
+    if (state.status !== "playing") {
+      atEnd = true;
+      return;
+    }
     rewind();
     player.play();
   }
@@ -247,6 +283,7 @@ export function createMusic(player: PlayerAdapter): Music {
 
     toggle() {
       const { status } = state;
+      startedAt = -Infinity;
       if (status === "playing" || status === "loading") {
         remember({ paused: true });
         if (leaving) return arrive();
@@ -280,6 +317,11 @@ export function createMusic(player: PlayerAdapter): Music {
       player.pause();
       // 막힌 것은 돌아와도 방문자가 눌러야 한다.
       if (status !== "blocked") set({ status: "paused" });
+    },
+
+    rename(title, artist) {
+      const { song } = state;
+      if (song && (song.title !== title || song.artist !== artist)) set({ song: { ...song, title, artist } });
     },
 
     getState: () => state,
