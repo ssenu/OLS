@@ -192,6 +192,23 @@ describe("GET /api/places", () => {
     expect((await get(`?q=%20${"가".repeat(100)}%20`)).status).toBe(200);
   });
 
+  test.each([
+    ["상태", () => new Response("busy", { status: 503 }), "장소 검색 실패: HTTP 503"],
+    ["모양", () => Response.json({ error: "x" }), "장소 검색 실패: 답이 예상한 모양이 아니에요"],
+    ["JSON", () => new Response("<html>서울숲"), "장소 검색 실패: 답이 JSON이 아니에요"],
+    [
+      "접속",
+      () => Promise.reject(new TypeError("fetch failed: ?q=서울숲", { cause: { code: "ECONNREFUSED" } })),
+      "장소 검색 실패: TypeError ECONNREFUSED",
+    ],
+    ["시간", () => Promise.reject(new DOMException("t", "TimeoutError")), "장소 검색 실패: 시간 안에 답이 없었어요"],
+  ])("실패는 검색어 없이 한 줄만 적는다: %s", async (_, reply, line) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    stubFetch(reply);
+    expect((await get("?q=서울숲")).status).toBe(502);
+    expect(log.mock.calls).toEqual([[line]]);
+  });
+
   test("검색에 실패하면 502", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     stubFetch(() => new Response("busy", { status: 503 }));

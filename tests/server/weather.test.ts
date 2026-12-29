@@ -180,3 +180,27 @@ describe("GET /api/weather", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 });
+
+describe("실패 기록", () => {
+  const spy = () => vi.spyOn(console, "error").mockImplementation(() => {});
+
+  test.each([
+    ["상태", () => new Response("no", { status: 500 }), "날씨 조회 실패: HTTP 500"],
+    ["모양", () => Response.json({ reason: "x" }), "날씨 조회 실패: 답이 예상한 모양이 아니에요"],
+    ["null", () => Response.json(null), "날씨 조회 실패: 답이 예상한 모양이 아니에요"],
+    ["JSON", () => new Response("<html>"), "날씨 조회 실패: 답이 JSON이 아니에요"],
+    ["접속", () => Promise.reject(new TypeError("fetch failed: latitude=37.5445")), "날씨 조회 실패: TypeError"],
+  ])("좌표 없이 한 줄만 적는다: %s", async (_, respond, line) => {
+    const log = spy();
+    stubFetch(respond);
+    expect(await lookupWeather(at)).toBeNull();
+    expect(log.mock.calls).toEqual([[line]]);
+  });
+
+  test("값이 아직 없는 날은 적지 않는다", async () => {
+    const log = spy();
+    answer({ code: null });
+    expect(await lookupWeather(at)).toBeNull();
+    expect(log).not.toHaveBeenCalled();
+  });
+});

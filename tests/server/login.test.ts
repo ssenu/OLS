@@ -99,6 +99,35 @@ describe("연달아 틀리기", () => {
     expect((await login("a", "correct-horse", { "cf-connecting-ip": "1.1.1.1" })).status).toBe(429);
     expect((await login("a", "correct-horse", { "cf-connecting-ip": "2.2.2.2" })).status).toBe(200);
   });
+  test("IPv6는 /64를 한 사람으로 센다", async () => {
+    app = await load({ TRUST_CLOUDFLARE_IP: "true" });
+    for (let i = 1; i <= 5; i++) await wrong(1, { "cf-connecting-ip": `2001:db8:1:2::${i}` });
+    expect((await login("a", "correct-horse", { "cf-connecting-ip": "2001:DB8:0001:0002:ffff::9" })).status).toBe(429);
+    expect((await login("a", "correct-horse", { "cf-connecting-ip": "2001:db8:1:3::1" })).status).toBe(200);
+  });
+  test.each([
+    ["1.2.3.4", "1.2.3.4"],
+    ["::ffff:1.2.3.4", "1.2.3.4"],
+    ["0:0:0:0:0:FFFF:0102:0304", "1.2.3.4"],
+    ["2001:db8:1:2::1", "2001:db8:1:2::/64"],
+    ["2001:0DB8:0001:0002:0000:0000:0000:0001", "2001:db8:1:2::/64"],
+    ["2001:db8:1:2:aaaa:bbbb:cccc:dddd", "2001:db8:1:2::/64"],
+    ["2001:db8::5", "2001:db8:0:0::/64"],
+    ["2001:db8:0:0:1::", "2001:db8:0:0::/64"],
+    ["::1", "0:0:0:0::/64"],
+    ["::", "0:0:0:0::/64"],
+    ["1::", "1:0:0:0::/64"],
+    ["64:ff9b::1.2.3.4", "64:ff9b:0:0::/64"],
+    ["fe80::1%eth0", "fe80:0:0:0::/64"],
+    ["", "everyone"],
+    ["unknown", "everyone"],
+    ["1.2.3.4, 5.6.7.8", "everyone"],
+    ["1.2.3.999", "everyone"],
+    ["[2001:db8::1]", "everyone"],
+    [null, "everyone"],
+  ])("제한의 키: %s → %s", (address, key) => {
+    expect(app.limiterKey(address)).toBe(key);
+  });
   test("지난 키는 지워서 메모리가 쌓이지 않는다", () => {
     const limiter = app.createLimiter({ max: 1, windowMs: 100 });
     for (let i = 0; i < 50; i++) limiter.hit(`k${i}`, i);

@@ -1,13 +1,13 @@
 import { env } from "../../../server/env";
 import { fail, forbidden, readJson, sameOrigin } from "../../../server/http";
-import { createLimiter } from "../../../server/rate-limit";
+import { createLimiter, limiterKey } from "../../../server/rate-limit";
 import { createSession, findUser, sessionCookie } from "../../../server/session";
 
 const limiter = createLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
 
 /** Cloudflare를 거칠 때만 방문자 IP를 믿는다. 아니면 모두를 한 곳으로 센다. */
 function clientKey(req: Request): string {
-  return (env().trustCloudflareIp && req.headers.get("cf-connecting-ip")) || "everyone";
+  return limiterKey(env().trustCloudflareIp ? req.headers.get("cf-connecting-ip") : null);
 }
 
 export async function POST(req: Request) {

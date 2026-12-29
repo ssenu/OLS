@@ -1,5 +1,5 @@
 import { env } from "./env";
-import { fetchOutside } from "./http";
+import { badShape, badStatus, fetchOutside } from "./http";
 
 type Place = { name: string; address: string; lat: number; lng: number };
 
@@ -18,7 +18,7 @@ function toPlace(item: unknown): Place {
   const coordinate = (value: unknown) => (typeof value === "string" && value.trim() ? Number(value) : NaN);
   const place = { lat: coordinate(lat), lng: coordinate(lon) };
   if (typeof display_name !== "string" || !Number.isFinite(place.lat) || !Number.isFinite(place.lng)) {
-    throw new Error("장소 검색의 답이 예상한 모양이 아니에요.");
+    throw badShape();
   }
   const short = typeof name === "string" && name ? name : display_name.split(",")[0]!.trim();
   return { name: short, address: display_name, ...place };
@@ -37,9 +37,9 @@ async function request(q: string): Promise<Place[]> {
     "accept-language": "ko",
     addressdetails: "1",
   });
-  if (!res.ok) throw new Error(`장소 검색이 ${res.status}로 답했어요.`);
+  if (!res.ok) throw badStatus(res.status);
   const body: unknown = await res.json();
-  if (!Array.isArray(body)) throw new Error("장소 검색의 답이 예상한 모양이 아니에요.");
+  if (!Array.isArray(body)) throw badShape();
   return body.map(toPlace);
 }
 

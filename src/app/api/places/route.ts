@@ -1,4 +1,4 @@
-import { fail, handle, noStore } from "../../../server/http";
+import { fail, handle, logOutsideFailure, noStore } from "../../../server/http";
 import { searchPlaces } from "../../../server/places";
 
 const MAX_QUERY = 100;
@@ -10,8 +10,7 @@ export const GET = noStore(
     try {
       return Response.json({ places: await searchPlaces(q) });
     } catch (error) {
-      // 검색어는 로그에 남기지 않는다.
-      console.error("장소 검색 실패", error instanceof Error ? error.name : error);
+      logOutsideFailure("장소 검색", error);
       return fail(502, "장소 검색이 잠시 안 돼요. 지도를 눌러 직접 찍어 주세요.");
     }
   }),

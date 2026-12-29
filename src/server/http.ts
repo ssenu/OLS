@@ -70,12 +70,35 @@ export function handle(fn: (req: Request, ctx: Context) => Promise<Response>) {
   };
 }
 
-/** 외부 서비스 호출. 사이트를 알리고, 8초 안에 답(본문까지)이 없으면 포기한다. 로그인 정보는 보내지 않는다. */
+/** 바깥 서비스의 답이 이상할 때. 메시지는 기록에 그대로 남으므로 글쓴이가 친 것을 넣지 않는다. */
+export class BadReply extends Error {}
+
+export const badStatus = (status: number) => new BadReply(`HTTP ${status}`);
+export const badShape = () => new BadReply("답이 예상한 모양이 아니에요");
+
+/**
+ * 바깥 서비스의 실패를 한 줄로 남긴다. 다른 오류의 메시지에는 검색어, 좌표, 링크가 든 주소나
+ * 답의 일부가 섞일 수 있어서 종류(와 접속 오류 코드)만 적는다.
+ */
+export function logOutsideFailure(service: string, error: unknown): void {
+  const { name, cause } = (error ?? {}) as { name?: string; cause?: { code?: unknown } };
+  const reason =
+    error instanceof BadReply ? error.message
+    : error instanceof SyntaxError ? "답이 JSON이 아니에요"
+    : name === "TimeoutError" ? "시간 안에 답이 없었어요"
+    : [name, cause?.code].filter(Boolean).join(" ");
+  console.error(`${service} 실패: ${reason}`);
+}
+
+/**
+ * 외부 서비스 호출. 사이트를 알리고, 8초 안에 답(본문까지)이 없으면 포기한다. 로그인 정보는 보내지 않는다.
+ * 다른 곳으로 보내는 답은 따라가지 않고 실패로 본다.
+ */
 export function fetchOutside(endpoint: string, query: Record<string, string>): Promise<Response> {
   const url = new URL(endpoint);
   url.search = new URLSearchParams(query).toString();
   const site = env().siteUrl.href.replace(/\/$/, "");
-  return fetch(url, { headers: { "User-Agent": `OLS/1.0 (+${site})` }, signal: AbortSignal.timeout(8000) });
+  return fetch(url, { headers: { "User-Agent": `OLS/1.0 (+${site})` }, signal: AbortSignal.timeout(8000), redirect: "error" });
 }
 
 /** 라우트의 모든 답(401, 500 포함)을 저장하지 않게 한다. */

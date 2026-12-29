@@ -1,7 +1,7 @@
 import { daysAgo } from "../lib/dates";
 import type { TimeOfDay, Weather } from "../lib/types";
 import { env } from "./env";
-import { fetchOutside } from "./http";
+import { badShape, badStatus, fetchOutside, logOutsideFailure } from "./http";
 
 /** 이보다 오래된 날짜는 과거 기록 API에 묻는다. */
 const FORECAST_DAYS = 60;
@@ -42,8 +42,10 @@ export async function lookupWeather(i: {
       start_date: i.date,
       end_date: i.date,
     });
-    if (!res.ok) return null;
-    const { hourly, daily } = (await res.json()) as Reply;
+    if (!res.ok) throw badStatus(res.status);
+    const { hourly, daily } = ((await res.json()) ?? {}) as Reply;
+    const columns = [hourly?.time, hourly?.temperature_2m, hourly?.weather_code];
+    if (!columns.every(Array.isArray)) throw badShape();
 
     // 시각은 그곳의 현지 시간이다. 예: "2026-12-28T17:20"
     const sunset = String(daily?.sunset?.[0] ?? "");
@@ -54,7 +56,8 @@ export async function lookupWeather(i: {
     const temp = hourly?.temperature_2m?.[index];
     if (!weather || typeof temp !== "number") return null;
     return { weather, temp: Math.round(temp) || 0 }; // -0은 0으로
-  } catch {
+  } catch (error) {
+    logOutsideFailure("날씨 조회", error);
     return null;
   }
 }

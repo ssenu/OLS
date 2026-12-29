@@ -1,7 +1,8 @@
 import convert from "heic-convert";
 import sharp from "sharp";
 import { db, newId } from "./db";
-import { removePhotoFiles, removeTemporaryFiles, writePhotoFiles } from "./photo-files";
+import { heicProfile, withProfile } from "./heic-profile";
+import { clearLeftoverFiles, removePhotoFiles, writePhotoFiles } from "./photo-files";
 import { usedPhotoIds } from "./posts";
 
 const MAX_PIXELS = 100_000_000;
@@ -59,6 +60,21 @@ function toWebp(source: Buffer, side: number) {
     .toBuffer({ resolveWithObject: true });
 }
 
+/** 보기용과 작은 그림 */
+const render = async (source: Buffer) => ({ view: await toWebp(source, VIEW_SIDE), thumb: await toWebp(source, THUMB_SIDE) });
+
+/** 색 프로파일을 되살려 만든다. 프로파일 때문에 실패하면 없이 만든다. */
+async function renderHeic(heic: Buffer, jpeg: Buffer) {
+  const icc = heicProfile(heic);
+  if (icc) {
+    try {
+      // sharp가 프로파일을 보고 sRGB로 바꿔서 WebP를 쓴다.
+      return await render(withProfile(jpeg, icc));
+    } catch {}
+  }
+  return render(jpeg);
+}
+
 export async function savePhoto(
   bytes: Buffer,
   now = new Date(),
@@ -67,18 +83,22 @@ export async function savePhoto(
   if (!format) return "unsupported";
   if (await tooManyPixels(bytes)) return "too-large";
 
-  let view, thumb;
+  let images;
   try {
-    let source = bytes;
     if (format === "heic") {
-      source = await heicToJpeg(bytes);
-      if (await tooManyPixels(source)) return "too-large";
+      const jpeg = await heicToJpeg(bytes);
+      if (await tooManyPixels(jpeg)) return "too-large";
+      images = await renderHeic(bytes, jpeg);
+    } else {
+      images = await render(bytes);
     }
-    view = await toWebp(source, VIEW_SIDE);
-    thumb = await toWebp(source, THUMB_SIDE);
-  } catch {
+  } catch (error) {
+    // 서버의 고장도 "받지 않는 사진"으로 보이므로 까닭을 남긴다.
+    const reason = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+    console.error(`사진 변환 실패 (${format}, ${bytes.length}바이트): ${reason.replace(/\s+/g, " ")}`);
     return "unsupported";
   }
+  const { view, thumb } = images;
 
   const id = newId(22);
   const { width, height } = view.info;
@@ -117,11 +137,11 @@ export function photoSizes(ids: string[]): Map<string, { width: number; height: 
 
 /** 어느 글에도 쓰이지 않은 채 30일이 지난 사진을 지우고, 지운 수를 돌려준다. */
 export async function cleanupOrphans(now: Date): Promise<number> {
-  await removeTemporaryFiles(new Date(now.getTime() - DAY));
   const limit = new Date(now.getTime() - UNUSED_DAYS * DAY).toISOString();
   const old = db().prepare("SELECT id FROM photos WHERE created_at < ?").all(limit) as { id: string }[];
   const used = usedPhotoIds();
   const orphans = old.map((row) => row.id).filter((id) => !used.has(id));
   await deletePhotos(orphans);
+  await clearLeftoverFiles(new Date(now.getTime() - DAY), (id) => photosExist([id]));
   return orphans.length;
 }

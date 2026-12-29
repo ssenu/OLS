@@ -57,6 +57,31 @@ describe("노래 정보", () => {
   });
 });
 
+describe("실패 기록", () => {
+  const spy = () => vi.spyOn(console, "error").mockImplementation(() => {});
+
+  test.each([
+    ["상태", () => new Response("no", { status: 429 }), "노래 정보 조회 실패: HTTP 429"],
+    ["모양", () => Response.json(null), "노래 정보 조회 실패: 답이 예상한 모양이 아니에요"],
+    ["JSON", () => new Response("<html>"), "노래 정보 조회 실패: 답이 JSON이 아니에요"],
+    ["접속", () => Promise.reject(new TypeError(`fetch failed: v=${ID}`)), "노래 정보 조회 실패: TypeError"],
+  ])("링크 없이 한 줄만 적는다: %s", async (_, respond, line) => {
+    const log = spy();
+    stubFetch(respond);
+    expect(await songInfo(ID)).toEqual({ status: "unavailable" });
+    expect(log.mock.calls).toEqual([[line]]);
+  });
+
+  test("막혔거나 없는 영상은 고장이 아니라서 적지 않는다", async () => {
+    const log = spy();
+    for (const status of [401, 403, 400, 404]) {
+      stubFetch(() => new Response("no", { status }));
+      await songInfo(ID);
+    }
+    expect(log).not.toHaveBeenCalled();
+  });
+});
+
 describe("GET /api/song", () => {
   const get = (url: string | null, options?: { login: boolean }) =>
     GET(apiRequest(url === null ? "/api/song" : `/api/song?url=${encodeURIComponent(url)}`, options));
