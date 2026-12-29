@@ -305,6 +305,11 @@ html:has(> body > .post-behind[inert]) {
   background: #c62f2f;
 }
 
+.post-confirm button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* ---------- 사진 크게 보기 ---------- */
 
 .photo-view {

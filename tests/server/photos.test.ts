@@ -259,10 +259,14 @@ describe("HEIC", () => {
       return result;
     };
     vi.mocked(convert).mockImplementationOnce(slow(true)).mockImplementationOnce(slow(false)).mockImplementationOnce(slow(false));
+    // 셋 중 무엇이 먼저 변환기에 닿을지는 정해져 있지 않다. 맨 먼저 닿은 것이 실패한다.
     const all = await Promise.all([1, 2, 3].map(() => savePhoto(ftyp("heic"))));
+    expect(convert).toHaveBeenCalledTimes(3);
     expect(most).toBe(1);
-    expect(all[0]).toBe("unsupported");
-    expect(all.slice(1)).toEqual([expect.objectContaining({ width: 40 }), expect.objectContaining({ width: 40 })]);
+    const saved = all.filter((result) => typeof result === "object");
+    expect(all.filter((result) => result === "unsupported")).toHaveLength(1);
+    expect(saved).toEqual([expect.objectContaining({ width: 40 }), expect.objectContaining({ width: 40 })]);
+    expect(rows()).toHaveLength(2);
   });
 
   test.skipIf(!existsSync(realHeic))("진짜 HEIC 사진을 바꿔 저장한다", { timeout: 60_000 }, async () => {

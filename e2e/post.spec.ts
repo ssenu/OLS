@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { skyVars, type SkyKey } from "../src/lib/sky";
 import type { Block, Song } from "../src/lib/types";
 import { openDb } from "../src/server/db";
-import { mockBrowserServices, resetData, writer } from "./helpers";
+import { login, mockBrowserServices, resetData, writer } from "./helpers";
 
 // 스크롤바가 자리를 차지하는 PC에서도 뒤쪽 화면이 밀리지 않는지 보려고, Playwright가 숨기는 스크롤바를 보이게 둔다.
 test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
@@ -47,6 +47,17 @@ async function openFromHome(page: Page, name: string) {
   await page.goto("/");
   await listLink(page, name).click();
   await expectOpen(page, name);
+}
+
+/** url에 맞는 요청을 release를 부를 때까지 붙들어 둔다. */
+async function hold(page: Page, url: string | ((url: URL) => boolean)) {
+  let release = () => {};
+  const released = new Promise<void>((done) => (release = done));
+  await page.route(url, async (route) => {
+    await released;
+    await route.fallback();
+  });
+  return release;
 }
 
 test.describe("공유 링크", () => {
@@ -248,6 +259,67 @@ test("새로고침한 뒤에 닫아도 열기 전의 화면", async ({ page }) =
   await expectClosed(page);
 });
 
+test("닫는 중에 앞으로 가기로 돌아온 글도 다시 닫을 수 있다", async ({ page }) => {
+  const { savePost } = await writer(page);
+  const id = await savePost({ title: "첫째 글" });
+  await page.goto("/?from=here");
+  await listLink(page, "첫째 글").click();
+  await expectOpen(page, "첫째 글");
+  // 새로고침하면 목록을 서버에서 다시 받아야 해서, 닫는 데 시간이 걸린다.
+  await page.reload();
+  await expect(title(page)).toBeFocused();
+  const release = await hold(page, (url) => url.searchParams.has("_rsc"));
+  await closeButton(page).click();
+  await expect(page).toHaveURL("/?from=here");
+  await expectOpen(page, "첫째 글");
+  await page.goForward();
+  await expect(page).toHaveURL(`/post/${id}`);
+  release();
+
+  await closeButton(page).click();
+  await expect(page).toHaveURL("/?from=here");
+  await expectClosed(page);
+});
+
+test("다른 화면에 다녀와도 글이 놓이는 상자는 같은 요소다", async ({ page }) => {
+  // 이 안의 노래 플레이어가 끊기지 않아야 한다. 새로고침하지 않고 앱 안에서만 옮겨 다닌다.
+  const { savePost } = await writer(page);
+  const id = await savePost({ title: "첫째 글" });
+  await page.context().clearCookies();
+  await page.goto("/");
+  const boxes = await Promise.all([".post-shell", ".post-scroller"].map((name) => page.locator(name).elementHandle()));
+  const expectSame = async () => {
+    for (const box of boxes) expect(await box!.evaluate((el) => document.querySelector(`.${el.className}`) === el)).toBe(true);
+  };
+
+  await behind(page).getByRole("link", { name: "로그인" }).click();
+  await expect(page.getByLabel("아이디")).toBeVisible();
+  await expectSame();
+  await page.goBack();
+  await login(page);
+
+  await listLink(page, "첫째 글").click();
+  await expectOpen(page, "첫째 글");
+  await expectSame();
+  await shell(page).getByRole("link", { name: "수정" }).click();
+  await expect(page).toHaveURL(`/post/${id}/edit`);
+  await expectClosed(page);
+  await expectSame();
+  await page.goBack();
+  await expectOpen(page, "첫째 글");
+  await expectSame();
+  await closeButton(page).click();
+  await expectClosed(page);
+
+  // 목록으로 가는 링크는 아직 없어서 Next의 라우터를 직접 부른다.
+  await page.evaluate(() => (window as unknown as { next: { router: { push(url: string): void } } }).next.router.push("/blog"));
+  await expect(page).toHaveURL("/blog");
+  await expectSame();
+  await page.goBack();
+  await expect(page).toHaveURL("/");
+  await expectSame();
+});
+
 test("빠르게 여러 번 여닫고 넘겨도 맞는 화면이 남고 그대로 쓸 수 있다", async ({ page }) => {
   const { savePost } = await writer(page);
   for (const name of ["첫째 글", "둘째 글", "셋째 글"]) await savePost({ title: name });
@@ -365,12 +437,7 @@ test("사진이 늦게 와도 글이 밀리지 않는다. 사라진 사진은 �
   database.prepare("DELETE FROM photos WHERE id = ?").run(lost);
   database.close();
 
-  let release = () => {};
-  const held = new Promise<void>((done) => (release = done));
-  await page.route("**/photos/*", async (route) => {
-    await held;
-    await route.continue();
-  });
+  const release = await hold(page, "**/photos/*");
   await page.goto(`/post/${id}`, { waitUntil: "domcontentloaded" });
   const images = shell(page).getByRole("img");
   await expect(images).toHaveCount(2);
@@ -473,6 +540,89 @@ test("로그인했을 때만 수정, 삭제가 보인다. 삭제는 한 번 더 
   await openFromHome(page, "남을 글");
   await expect(shell(page).getByRole("link", { name: "수정" })).toHaveCount(0);
   await expect(shell(page).getByRole("button", { name: "삭제" })).toHaveCount(0);
+});
+
+test("지우는 동안에는 확인 창을 닫을 수 없고, 못 지우면 그 이유가 보인다", async ({ page }) => {
+  const { savePost } = await writer(page);
+  const id = await savePost({ title: "지울 글" });
+  await openFromHome(page, "지울 글");
+  await shell(page).getByRole("button", { name: "삭제" }).click();
+  const dialog = page.getByRole("dialog");
+  const expectLocked = async () => {
+    await expect(dialog.getByRole("button", { name: "지우는 중…" })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "취소" })).toBeDisabled();
+    // cancel만 막으면 세 번째에는 닫힌다.
+    for (let n = 0; n < 3; n++) await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
+    await expect(title(page)).toHaveText("지울 글");
+  };
+
+  await page.route(`**/api/posts/${id}`, (route) => route.fulfill({ status: 500, json: { error: "문제가 생겼어요. 잠시 뒤에 다시 해 주세요." } }));
+  let release = await hold(page, `**/api/posts/${id}`);
+  await dialog.getByRole("button", { name: "삭제" }).click();
+  await expectLocked();
+  release();
+  await expect(dialog.getByRole("alert")).toHaveText("문제가 생겼어요. 잠시 뒤에 다시 해 주세요.");
+  await expect(dialog.getByRole("button", { name: "취소" })).toBeEnabled();
+  await page.unroute(`**/api/posts/${id}`);
+
+  release = await hold(page, `**/api/posts/${id}`);
+  await dialog.getByRole("button", { name: "삭제" }).click();
+  await expectLocked();
+  release();
+  await expect(page).toHaveURL("/");
+  await expectClosed(page);
+  await expect(listLink(page, "지울 글")).toHaveCount(0);
+});
+
+test("지우는 사이 뒤로 가서 다른 글을 열면, 그 글은 그대로 열려 있다", async ({ page }) => {
+  const { savePost } = await writer(page);
+  const id = await savePost({ title: "지울 글" });
+  await savePost({ title: "다른 글" });
+  await openFromHome(page, "지울 글");
+  await shell(page).getByRole("button", { name: "삭제" }).click();
+  const release = await hold(page, `**/api/posts/${id}`);
+  const sent = page.waitForRequest((request) => request.method() === "DELETE");
+  await page.getByRole("dialog").getByRole("button", { name: "삭제" }).click();
+  await sent;
+  await page.goBack();
+  await expectClosed(page);
+  await listLink(page, "다른 글").click();
+  await expectOpen(page, "다른 글");
+  await expect(listLink(page, "지울 글")).toHaveCount(1);
+
+  release();
+  // 뒤쪽 목록에서는 빠지고, 보던 글은 그대로다.
+  await expect(listLink(page, "지울 글")).toHaveCount(0);
+  await expectOpen(page, "다른 글");
+  await expect(shell(page).getByRole("link", { name: /^이전 글/ })).toHaveCount(0);
+  await closeButton(page).click();
+  await expect(page).toHaveURL("/");
+  await expectClosed(page);
+});
+
+test("뒤로 가는 중에 지우기가 끝나도 한 번만 뒤로 간다", async ({ page }) => {
+  const { savePost } = await writer(page);
+  const id = await savePost({ title: "지울 글" });
+  await page.goto("/?from=here");
+  await listLink(page, "지울 글").click();
+  await expectOpen(page, "지울 글");
+  // 새로고침하면 목록을 서버에서 다시 받아야 해서, 뒤로 가는 데 시간이 걸린다.
+  await page.reload();
+  await shell(page).getByRole("button", { name: "삭제" }).click();
+  const finishDelete = await hold(page, `**/api/posts/${id}`);
+  const deleted = page.waitForResponse((response) => response.request().method() === "DELETE");
+  await page.getByRole("dialog").getByRole("button", { name: "삭제" }).click();
+  const sendList = await hold(page, (url) => url.searchParams.has("_rsc"));
+  await page.goBack();
+  await expect(page).toHaveURL("/?from=here");
+  finishDelete();
+  await (await deleted).finished();
+  sendList();
+
+  await expectClosed(page);
+  await expect(listLink(page, "지울 글")).toHaveCount(0);
+  await expect(page).toHaveURL("/?from=here");
 });
 
 test("공유 링크로 연 글을 지우면 첫 화면이고, 목록에 없다", async ({ page }) => {

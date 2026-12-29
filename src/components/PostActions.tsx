@@ -27,7 +27,7 @@ export function PostActions({ id }: { id: string }) {
     setDeleting(true);
     setError("");
     const problem = await deletePost(id);
-    if (problem === null) return close({ refresh: true });
+    if (problem === null) return close({ deleted: id });
     setError(problem);
     setDeleting(false);
   }
@@ -44,16 +44,16 @@ export function PostActions({ id }: { id: string }) {
         삭제
       </button>
       {asking && (
-        <Modal className="post-confirm" aria-labelledby="post-confirm-title" onClose={() => setAsking(false)}>
+        <Modal className="post-confirm" aria-labelledby="post-confirm-title" locked={deleting} onClose={() => setAsking(false)}>
           <h2 id="post-confirm-title">이 글을 지울까요?</h2>
           <p>글과 사진이 모두 지워지고, 되돌릴 수 없어요.</p>
           {error && <p role="alert">{error}</p>}
           <div>
-            <button type="button" onClick={(event) => event.currentTarget.closest("dialog")!.close()}>
+            <button type="button" disabled={deleting} onClick={(event) => event.currentTarget.closest("dialog")!.close()}>
               취소
             </button>
             <button type="button" className="danger" disabled={deleting} onClick={remove}>
-              삭제
+              {deleting ? "지우는 중…" : "삭제"}
             </button>
           </div>
         </Modal>

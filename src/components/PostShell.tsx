@@ -7,8 +7,11 @@ import { Sky } from "./Sky";
 import "./post.css";
 
 type PostShellValue = {
-  /** 글을 닫고 열기 전의 화면으로 간다. refresh: 닫힌 뒤 그 화면의 내용을 서버에서 다시 받는다. */
-  close(options?: { refresh?: boolean }): void;
+  /**
+   * 글을 닫고 열기 전의 화면으로 간다.
+   * deleted: 방금 지운 글의 id. 그 글이 아직 열려 있을 때만 닫고, 뒤쪽 화면의 내용을 서버에서 다시 받는다.
+   */
+  close(options?: { deleted?: string }): void;
   /** 글이 스크롤되는 상자. 글이 닫히거나 바뀌어도 같은 요소다. */
   scrollerRef: RefObject<HTMLDivElement | null>;
   /** 열린 글의 노래 자리. 노래가 없는 글이거나 닫혀 있으면 null. */
@@ -29,13 +32,16 @@ export function usePostShell(): PostShellValue {
  */
 const OPENED_IN_APP = "olsOpenedInApp";
 
+/** 주소가 글이면 그 글의 id. */
+const postIdIn = (pathname: string) => /^\/post\/([^/]+)$/.exec(pathname)?.[1];
+
 /**
  * 글을 보여주는 전체 화면. 루트 레이아웃에 있어서 어디로 옮겨 가도 사라지지 않고, /post/<id>일 때만 보인다.
  * background는 글 뒤에 남는 지도나 목록, children은 @modal의 글이다.
  */
 export function PostShell({ background, children }: { background: ReactNode; children: ReactNode }) {
   const router = useRouter();
-  const postId = /^\/post\/([^/]+)$/.exec(usePathname())?.[1];
+  const postId = postIdIn(usePathname());
   const open = postId !== undefined;
 
   const behindRef = useRef<HTMLDivElement>(null);
@@ -45,18 +51,16 @@ export function PostShell({ background, children }: { background: ReactNode; chi
   const openerRef = useRef<HTMLElement>(null);
   const openedInApp = useRef(false);
   const closing = useRef(false);
-  const refreshOnClose = useRef(false);
+  const refreshOnLeave = useRef(false);
   /** 바로 전에 그린 글. 처음 그릴 때는 undefined, 닫혀 있었으면 null. */
   const lastPost = useRef<string | null>(undefined);
 
   const close = useCallback<PostShellValue["close"]>(
-    ({ refresh = false } = {}) => {
-      if (lastPost.current === null) {
-        // 기다리는 사이에 이미 닫혔다.
-        if (refresh) router.refresh();
-        return;
-      }
-      refreshOnClose.current ||= refresh;
+    ({ deleted } = {}) => {
+      // 지우기를 기다리는 사이에 글을 닫았거나 다른 글로 옮겨 갔다.
+      if (deleted !== undefined && deleted !== lastPost.current) return router.refresh();
+      if (lastPost.current === null) return;
+      if (deleted !== undefined) refreshOnLeave.current = true;
       // 거듭 불려도 한 번만 뒤로 간다.
       if (closing.current) return;
       closing.current = true;
@@ -84,10 +88,20 @@ export function PostShell({ background, children }: { background: ReactNode; chi
       scroller.querySelector("h1")?.focus({ preventScroll: true });
     } else if (previous) {
       openerRef.current?.focus({ preventScroll: true });
-      if (refreshOnClose.current) router.refresh();
-      refreshOnClose.current = false;
     }
+    if (refreshOnLeave.current) router.refresh();
+    refreshOnLeave.current = false;
   }, [open, postId, router]);
+
+  // 화면은 응답이 와야 바뀌지만 주소는 바로 바뀐다. 닫는 중에 글로 되돌아오면 다시 닫을 수 있어야 하고,
+  // 이미 뒤로 가는 중이면 한 번 더 뒤로 가지 않아야 한다.
+  useEffect(() => {
+    const onPopState = () => {
+      closing.current = postIdIn(window.location.pathname) === undefined;
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   // Next가 방문 기록을 고쳐 쓰면 지워지므로 그릴 때마다 확인한다.
   useEffect(() => {
