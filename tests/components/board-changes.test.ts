@@ -7,10 +7,13 @@ import {
   problemOf,
   readAnswer,
   reflects,
+  replaces,
   unclearProblemOf,
   type Change,
   type ManagedBoard,
   type ManageState,
+  type Problem,
+  type Problems,
 } from "../../src/components/board-changes";
 
 const board = (id: string, name: string, more: Partial<ManagedBoard> = {}): ManagedBoard => ({ id, slug: id, name, position: 0, showPins: false, postCount: 0, ...more });
@@ -88,30 +91,75 @@ describe("reflects: 답을 잃은 바꿈이 서버에 있는지", () => {
 });
 
 describe("알림", () => {
+  const at = (slot: string, kind: Change["kind"], more: Partial<Problem> = {}): Problem => ({ slot, kind, message: "x", ...more });
+  const stored = (...problems: Problem[]) => Object.fromEntries(problems.map((problem) => [problem.slot, problem]));
+  const left = (problems: Problems) => Object.keys(problems);
+
   test("같은 종류가 되면 그 줄의 알림이 사라지고, 다른 종류는 남는다", () => {
-    const problems = { b: { kind: "rename", message: "x" }, c: { kind: "order", message: "y" } } as const;
-    expect(clearSolved(problems, pins)).toEqual(problems);
-    expect(Object.keys(clearSolved(problems, rename))).toEqual(["c"]);
+    const problems = stored(at("b", "rename"), at("c", "delete"));
+    expect(left(clearSolved(problems, pins))).toEqual(["b", "c"]);
+    expect(left(clearSolved(problems, rename))).toEqual(["c"]);
   });
 
   test("순서는 하나라서, 되면 어느 줄의 순서 알림이든 사라진다", () => {
-    const problems = { a: { kind: "order", message: "y" }, b: { kind: "rename", message: "x" } } as const;
-    expect(Object.keys(clearSolved(problems, order))).toEqual(["b"]);
+    expect(left(clearSolved(stored(at("a", "order"), at("b", "rename")), order))).toEqual(["b"]);
   });
 
   test("'글이 있어서'는 그 줄의 어떤 바꿈이 되어도, 그 게시판에 글이 없어져도 사라진다", () => {
-    const problems = { a: { kind: "delete", message: "x", posts: true }, b: { kind: "delete", message: "y", posts: true }, c: { kind: "delete", message: "z" } } as const;
-    expect(Object.keys(clearSolved(problems, pins))).toEqual(["a", "c"]);
+    const problems = stored(at("a", "delete", { posts: true }), at("b", "delete", { posts: true }), at("c", "delete"));
+    expect(left(clearSolved(problems, pins))).toEqual(["a", "c"]);
     // a에는 글이 3개, b에는 없다.
-    expect(Object.keys(clearEmptied(problems, state.boards))).toEqual(["a", "c"]);
-    expect(Object.keys(clearEmptied(problems, []))).toEqual(["c"]);
+    expect(left(clearEmptied(problems, state.boards))).toEqual(["a", "c"]);
+    expect(left(clearEmptied(problems, []))).toEqual(["c"]);
   });
 
   test("모를 때는 모른다고 하고, 안 된 것이 분명하면 서버의 말을 보여준다", () => {
-    expect(unclearProblemOf(pins, { kind: "unknown", status: 0 }).message).toContain("저장됐는지 알 수 없어요");
-    expect(unclearProblemOf(pins, { kind: "unknown", status: 500, error: "탈이 났어요." }).message).toMatch(/^탈이 났어요\. .*알 수 없어/);
-    expect(problemOf(pins, { kind: "unknown", status: 500, error: "탈이 났어요." }).message).toBe("탈이 났어요.");
+    const failed = { kind: "unknown", status: 500, error: "탈이 났어요." } as const;
+    expect(unclearProblemOf(pins, { kind: "unknown", status: 0 })).toMatchObject({ slot: "b", kind: "pins", message: expect.stringContaining("저장됐는지 알 수 없어요") });
+    expect(unclearProblemOf(pins, failed).message).toMatch(/^탈이 났어요\. .*알 수 없어/);
+    expect(unclearProblemOf(pins, failed, true).message).toContain("화면을 새로 열어");
+    expect(problemOf(pins, failed).message).toBe("탈이 났어요.");
     expect(problemOf(pins, { kind: "unknown", status: 0 }).message).toContain("연결이 끊겨서 저장하지 못했어요");
     expect(problemOf(pins, { kind: "refused", status: 401 })).toMatchObject({ login: true, message: "로그인이 풀렸어요." });
+  });
+});
+
+describe("replaces: 뒤의 답이 앞의 잃은 바꿈을 대신하는지", () => {
+  const lost = (change: Change, ...queued: Change[]) => ({ change, queued });
+  const answers = ["done", "refused", "unknown"] as const;
+
+  test("이름, 스위치, 소개 글은 같은 곳의 같은 종류면 언제 시작했든", () => {
+    for (const answer of answers) {
+      expect(replaces({ kind: "rename", id: "b", name: "다시" }, answer, lost(rename))).toBe(true);
+      expect(replaces({ kind: "pins", id: "b", showPins: false }, answer, lost(pins))).toBe(true);
+      expect(replaces({ kind: "intro", intro: "또" }, answer, lost(intro))).toBe(true);
+      expect(replaces({ kind: "rename", id: "a", name: "다시" }, answer, lost(rename))).toBe(false);
+      expect(replaces(pins, answer, lost(rename))).toBe(false);
+    }
+  });
+
+  const later: Change = { kind: "order", id: "a", order: ["a", "c", "b"] };
+
+  test("순서가 되면, 잃었을 때 이미 줄에 있던 것만 앞의 것을 담고 있다", () => {
+    expect(replaces(later, "done", lost(order, later))).toBe(true);
+    expect(replaces(later, "done", lost(order))).toBe(false);
+    // 같은 줄이어도, 잃은 뒤에 시작한 것은 대신하지 않는다.
+    expect(replaces({ ...later, id: "c" }, "done", lost(order))).toBe(false);
+  });
+
+  test("거절되거나 잃은 순서는 같은 줄의 것만 대신한다", () => {
+    for (const answer of ["refused", "unknown"] as const) {
+      expect(replaces(later, answer, lost(order, later))).toBe(false);
+      expect(replaces({ ...later, id: "c" }, answer, lost(order))).toBe(true);
+    }
+  });
+
+  test("만들기는 같은 이름만, 지우기는 같은 게시판만", () => {
+    for (const answer of answers) {
+      expect(replaces({ kind: "add", name: "맛집", showPins: false }, answer, lost(add))).toBe(true);
+      expect(replaces({ kind: "add", name: "여행", showPins: true }, answer, lost(add))).toBe(false);
+      expect(replaces(remove, answer, lost(remove))).toBe(true);
+      expect(replaces({ kind: "delete", id: "a" }, answer, lost(remove))).toBe(false);
+    }
   });
 });

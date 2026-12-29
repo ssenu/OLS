@@ -102,7 +102,7 @@ export function BoardManager({ boards, intro }: ManageState) {
   function askDelete(board: ManagedBoard) {
     // 아직 저장되지 않은 이름은 다른 게시판의 이름일 수 있어서, 저장된 이름으로 묻는다.
     if (board.postCount === 0) return setAsking(saved.boards.find(({ id }) => id === board.id) ?? board);
-    queue.report(board.id, { kind: "delete", posts: true, message: `글 ${board.postCount}개가 있어서 지울 수 없어요` });
+    queue.report({ slot: board.id, kind: "delete", posts: true, message: `글 ${board.postCount}개가 있어서 지울 수 없어요` });
   }
 
   // ---------- 소개 글 ----------
@@ -223,7 +223,7 @@ export function BoardManager({ boards, intro }: ManageState) {
                       board={board}
                       first={index === 0}
                       last={index === shown.length - 1}
-                      problem={problems[board.id]}
+                      problems={problems}
                       hintId={hintId}
                       onMove={(step, button) => {
                         // 끝이라서 옮기지 않으면 다시 그리지 않으므로 적어 두지 않는다.
@@ -250,7 +250,7 @@ export function BoardManager({ boards, intro }: ManageState) {
               <button type="submit" disabled={adding}>
                 만들기
               </button>
-              <ProblemText problem={problems.add} />
+              <ProblemText problems={problems} slot="add" />
             </form>
           </section>
           <form className="manage-panel manage-intro" data-slot="intro" aria-labelledby="manage-intro" onSubmit={saveIntro}>
@@ -264,7 +264,7 @@ export function BoardManager({ boards, intro }: ManageState) {
                 저장
               </button>
             </div>
-            <ProblemText problem={problems.intro} />
+            <ProblemText problems={problems} slot="intro" />
           </form>
         </fieldset>
       </main>
@@ -325,14 +325,15 @@ function useStillWhilePressed<T>(value: T): T {
 /** 줄은 위아래로만 끈다. */
 const vertical: Modifier = ({ transform }) => ({ ...transform, x: 0 });
 
-function ProblemText({ problem }: { problem: Problem | undefined }) {
-  if (!problem) return null;
-  return (
-    <p className="manage-problem" role="alert">
+/** 그 곳의 알림들. 같은 말은 한 번만 보인다. */
+function ProblemText({ problems, slot }: { problems: Problem[]; slot: string }) {
+  const here = new Map(problems.filter((problem) => problem.slot === slot).map((problem) => [problem.message, problem]));
+  return [...here.values()].map((problem) => (
+    <p key={problem.message} className="manage-problem" role="alert">
       {problem.message}
       {problem.login && <Link href="/login?next=/manage">다시 로그인</Link>}
     </p>
-  );
+  ));
 }
 
 function PinSwitch({ checked, hintId, onChange }: { checked: boolean; hintId: string; onChange: (checked: boolean) => void }) {
@@ -348,7 +349,7 @@ type RowProps = {
   board: ManagedBoard;
   first: boolean;
   last: boolean;
-  problem: Problem | undefined;
+  problems: Problem[];
   hintId: string;
   onMove: (step: -1 | 1, button: HTMLButtonElement) => void;
   onRename: (name: string) => void;
@@ -356,7 +357,7 @@ type RowProps = {
   onDelete: () => void;
 };
 
-function BoardRow({ board, first, last, problem, hintId, onMove, onRename, onPins, onDelete }: RowProps) {
+function BoardRow({ board, first, last, problems, hintId, onMove, onRename, onPins, onDelete }: RowProps) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: board.id, attributes: { roleDescription: "순서를 옮기는 손잡이" } });
   /** 고치는 중인 이름. null이면 게시판의 이름을 보여준다. */
   const [draft, setDraft] = useState<string | null>(null);
@@ -403,7 +404,7 @@ function BoardRow({ board, first, last, problem, hintId, onMove, onRename, onPin
       <button type="button" className="manage-delete" data-change="delete" aria-label={`${board.name} 삭제`} onClick={onDelete}>
         삭제
       </button>
-      <ProblemText problem={problem} />
+      <ProblemText problems={problems} slot={board.id} />
     </li>
   );
 }

@@ -12,6 +12,7 @@ import {
   problemOf,
   readAnswer,
   reflects,
+  replaces,
   requestOf,
   slotOf,
   solves,
@@ -20,6 +21,7 @@ import {
   type Answer,
   type Change,
   type ManagedBoard,
+  type Lost,
   type ManageState,
   type Problem,
   type Problems,
@@ -74,7 +76,8 @@ export type Spot = { slot: string; kind: Change["kind"] };
 
 const spotOf = (change: Change): Spot => ({ slot: slotOf(change), kind: change.kind });
 
-type Unclear = { change: Change; answer: Extract<Answer, { kind: "unknown" }>; onSaved?: () => void };
+/** 답을 잃은 바꿈. "모른다"는 알림은 여기에만 있어서, 이 항목이 있는 동안에만 보인다. */
+type Unclear = Lost & { answer: Extract<Answer, { kind: "unknown" }>; problem: Problem; onSaved?: () => void };
 
 /**
  * 관리 화면의 저장. 서버에 있다고 아는 것(saved)에 답을 기다리는 바꿈(pending)을 얹어 보여주고,
@@ -101,7 +104,10 @@ export function useSaveQueue(initial: ManageState) {
   const started = useRef(0);
   /** 쉬다가 다시 보내기 시작한 뒤의 일. unsolved는 되지 않은 것 가운데 아직 대신할 것이 없는 것 */
   const run = useRef<{ failed: boolean; unsolved: Spot[]; answered: boolean }>({ failed: false, unsolved: [], answered: false });
-  const unclear = useRef<Unclear[]>([]);
+  const [unclear, setUnclear] = useState<Unclear[]>([]);
+  const unclearRef = useRef<Unclear[]>([]);
+  /** 아직 답이 처리되지 않은 바꿈들 */
+  const queued = useRef<Change[]>([]);
   const mounted = useRef(false);
   const retry = useRef<ReturnType<typeof setTimeout>>(undefined);
   const delay = useRef(1000);
@@ -116,9 +122,16 @@ export function useSaveQueue(initial: ManageState) {
     setProblems(problemsRef.current);
   }
 
-  function report(slot: string, problem: Problem) {
-    amend((all) => ({ ...all, [slot]: problem }));
+  function report(problem: Problem) {
+    amend((all) => ({ ...all, [problem.slot]: problem }));
   }
+
+  function keepUnclear(next: Unclear[]) {
+    unclearRef.current = next;
+    setUnclear(next);
+  }
+
+  const messages = () => [...Object.values(problemsRef.current), ...unclearRef.current.map((item) => item.problem)];
 
   function announce(text: string) {
     goneRef.current = text;
@@ -144,27 +157,27 @@ export function useSaveQueue(initial: ManageState) {
   function outdate() {
     outdatedRef.current = true;
     setOutdated(true);
-    for (const { change } of unclear.current) report(slotOf(change), { kind: change.kind, message: "저장됐는지 알 수 없어요. 화면을 새로 열어 확인해 주세요." });
-    unclear.current = [];
+    keepUnclear(unclearRef.current.map((item) => ({ ...item, problem: unclearProblemOf(item.change, item.answer, true) })));
   }
 
   /** 다시 읽은 것을 받아들이고, 답을 잃었던 바꿈이 됐는지 알린다. */
   function adopt(state: ManageState) {
-    const deleting = unclear.current.map(({ change }) => (change.kind === "delete" ? change.id : ""));
+    const lost = unclearRef.current;
+    const deleting = lost.map(({ change }) => (change.kind === "delete" ? change.id : ""));
     lose(missing(savedRef.current.boards, state.boards).filter((board) => !deleting.includes(board.id)));
     keep(state);
     amend((all) => clearEmptied(all, state.boards));
-    if (unclear.current.length === 0) return;
-    for (const { change, answer, onSaved } of unclear.current) {
-      if (reflects(state, change)) {
-        solve(change);
-        onSaved?.();
-      } else {
-        fail(change);
-        report(slotOf(change), problemOf(change, answer));
-      }
+    if (lost.length === 0) return;
+    // 된 것부터 앞의 알림을 지운다. 거꾸로 하면 방금 붙인 "저장하지 못했어요"까지 지워진다.
+    for (const { change, onSaved } of lost.filter((item) => reflects(state, item.change))) {
+      solve(change);
+      onSaved?.();
     }
-    unclear.current = [];
+    for (const { change, answer } of lost.filter((item) => !reflects(state, item.change))) {
+      fail(change);
+      report(problemOf(change, answer));
+    }
+    keepUnclear([]);
     setDone(!run.current.failed);
   }
 
@@ -183,8 +196,8 @@ export function useSaveQueue(initial: ManageState) {
       if (!mounted.current || stale()) return;
       delay.current = 1000;
       if (state) return adopt(state);
-      for (const { change } of unclear.current) report(slotOf(change), problemOf(change, { kind: "refused", status: 401 }));
-      unclear.current = [];
+      for (const { change } of unclearRef.current) report(problemOf(change, { kind: "refused", status: 401 }));
+      keepUnclear([]);
     } catch (error) {
       if (!mounted.current || stale()) return;
       // 서버를 새로 올리면 액션의 이름이 바뀌어서, 새로 열기 전에는 몇 번을 물어도 같다.
@@ -203,8 +216,8 @@ export function useSaveQueue(initial: ManageState) {
       // 지난번의 알림은 새 답이 올 때 지운다. 누르는 순간에 지우면 화면이 밀려서 누른 것이 빗나간다.
       if (!run.current.answered) announce("");
       run.current.answered = true;
-      // 새 답이 왔으니 앞서 답을 잃은 같은 것이 됐는지는 더 따지지 않는다.
-      unclear.current = unclear.current.filter((item) => !solves(change, slotOf(item.change), item.change.kind));
+      // 이 바꿈이 대신하는 잃은 것은 더 따지지 않는다.
+      keepUnclear(unclearRef.current.filter((item) => !replaces(change, answer.kind, item)));
 
       if (answer.kind === "done") {
         const next = applyDone(state, change, answer.body);
@@ -213,23 +226,27 @@ export function useSaveQueue(initial: ManageState) {
         solve(change);
         onSaved?.();
       } else if (answer.kind === "unknown") {
-        unclear.current.push({ change, answer, onSaved });
-        report(slotOf(change), unclearProblemOf(change, answer));
+        const behind = queued.current.filter((item) => item !== change);
+        const problem = unclearProblemOf(change, answer, outdatedRef.current);
+        keepUnclear([...unclearRef.current, { change, answer, problem, queued: behind, onSaved }]);
+        // 그 줄에 있던 앞의 알림은 새 알림에 자리를 내준다.
+        amend(({ [problem.slot]: _, ...rest }) => rest);
       } else {
         fail(change);
         if (answer.status === 404 && "id" in change) {
           lose(state.boards.filter((board) => board.id === change.id));
           keep({ ...state, boards: without(state.boards, change.id) });
-        } else report(slotOf(change), problemOf(change, answer));
+        } else report(problemOf(change, answer));
       }
     } finally {
-      setPending((list) => list.filter((item) => item !== change));
+      queued.current = queued.current.filter((item) => item !== change);
+      setPending(queued.current);
       waiting.current -= 1;
       inFlight -= 1;
       if (waiting.current === 0) {
-        setDone(!run.current.failed && unclear.current.length === 0);
-        // 로그인이 풀렸으면 읽을 수 없다.
-        if (status !== 401) void sync();
+        setDone(!run.current.failed && unclearRef.current.length === 0);
+        // 로그인이 풀렸으면 읽을 수 없다. 그래도 잃은 것이 있으면, 읽어 보고 로그인이 풀렸다고 알린다.
+        if (status !== 401 || unclearRef.current.length > 0) void sync();
       }
     }
   }
@@ -241,7 +258,8 @@ export function useSaveQueue(initial: ManageState) {
     inFlight += 1;
     touched = true;
     guardUnload();
-    setPending((list) => [...list, change]);
+    queued.current = [...queued.current, change];
+    setPending(queued.current);
     setDone(false);
     // 한 번의 실패로 뒤의 바꿈이 멈추지 않게 한다.
     writes = writes.then(() => step(change, onSaved)).catch((error) => console.error(error));
@@ -265,14 +283,14 @@ export function useSaveQueue(initial: ManageState) {
   /** 보내는 것이 모두 끝나기를 기다리고, 되지 않은(또는 모르는) 채로 남은 첫 곳을 준다. */
   async function settled(): Promise<Spot | undefined> {
     while (waiting.current > 0) await writes;
-    const unknown = unclear.current[0]?.change;
+    const unknown = unclearRef.current[0]?.change;
     return run.current.unsolved[0] ?? (unknown && spotOf(unknown));
   }
 
   /** 화면에 보이는 것(shown)에 아직 없는 알림. 게시판이 사라졌다는 알림은 붙을 곳이 없다. */
-  function unseen(shown: { problems: Problems; gone: string }): Spot | "gone" | undefined {
-    const found = Object.entries(problemsRef.current).find(([slot, problem]) => shown.problems[slot] !== problem);
-    if (found) return { slot: found[0], kind: found[1].kind };
+  function unseen(shown: { problems: Problem[]; gone: string }): Spot | "gone" | undefined {
+    const found = messages().find((problem) => !shown.problems.includes(problem));
+    if (found) return found;
     return goneRef.current && goneRef.current !== shown.gone ? "gone" : undefined;
   }
 
@@ -280,14 +298,14 @@ export function useSaveQueue(initial: ManageState) {
     saved,
     shown: pending.reduce(preview, saved.boards),
     pending,
-    problems,
+    problems: [...Object.values(problems), ...unclear.map((item) => item.problem)],
     gone,
     done,
     outdated,
     save,
-    report(slot: string, problem: Problem) {
+    report(problem: Problem) {
       announce("");
-      report(slot, problem);
+      report(problem);
     },
     unseen,
     busy: () => waiting.current > 0,

@@ -966,6 +966,89 @@ test("'글이 있어서' 알림은 그 줄이 저장되거나 글이 없어지�
   await expect(alert).toHaveCount(0);
 });
 
+// ---------- 답을 잃은 채로 또 바꾼 것 ----------
+
+const LOST = "연결이 끊겨서 저장하지 못했어요. 잠시 뒤에 다시 해 주세요.";
+const UNCLEAR = "연결이 끊겨서 저장됐는지 알 수 없어요. 서버에 닿는 대로 확인할게요.";
+
+/** 연결이 돌아온 것처럼 다시 읽게 한다. */
+async function reconnect(page: Page, restore: () => void) {
+  restore();
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+}
+
+/** 다시 읽기가 끊긴 채로, 여행을 올린 요청은 서버에 닿지 못하고 잃는다. */
+async function loseFirstMove(page: Page) {
+  await open(page, "여행", "맛집");
+  const restore = await cutReads(page);
+  await page.route(isWrite, (route) => route.abort("connectionreset"));
+  await button(page, "여행 위로").click();
+  await expect(row(page, "여행").getByRole("alert")).toHaveText(UNCLEAR);
+  await page.unroute(isWrite);
+  return restore;
+}
+
+for (const [how, answer] of [
+  ["잃으면", (route: Route) => route.abort("connectionreset")],
+  ["거절당하면", (route: Route) => route.fulfill({ status: 409, json: { error: "안 돼요" } })],
+] as const)
+  test(`순서를 잃고 다른 줄의 순서도 ${how}, 두 줄 모두 끝에 결과를 알린다`, async ({ page }) => {
+    const restore = await loseFirstMove(page);
+    await page.route(isWrite, answer);
+    await button(page, "맛집 위로").click();
+    await expect(row(page, "맛집").getByRole("alert")).toBeVisible();
+    await expect(row(page, "여행").getByRole("alert")).toHaveText(UNCLEAR);
+    await reconnect(page, restore);
+    await expect(row(page, "여행").getByRole("alert")).toHaveText(LOST);
+    await expect(row(page, "맛집").getByRole("alert")).toHaveText(how === "잃으면" ? LOST : "안 돼요");
+    await expect(saveState(page)).toHaveText("");
+  });
+
+test("순서를 잃은 뒤에 시작한 다른 순서가 되어도, 잃은 것은 끝까지 확인한다", async ({ page }) => {
+  const restore = await loseFirstMove(page);
+  const answered = page.waitForResponse((res) => isWrite(new URL(res.url())));
+  await button(page, "맛집 위로").click();
+  await answered;
+  await expectNames(page, ["데이트", "일상", "맛집", "여행"]);
+  await expect(row(page, "여행").getByRole("alert")).toHaveText(UNCLEAR);
+  await expect(saveState(page)).toHaveText("");
+  await reconnect(page, restore);
+  await expect(row(page, "여행").getByRole("alert")).toHaveText(LOST);
+  await expect(saveState(page)).toHaveText("");
+});
+
+test("순서를 잃기 전에 줄 선 순서가 되면, 앞의 것도 된 것이다", async ({ page }) => {
+  await open(page, "여행", "맛집");
+  const held = await holdWrites(page);
+  await button(page, "여행 위로").click();
+  await button(page, "맛집 위로").click();
+  await expect.poll(() => held.length).toBe(1);
+  await held[0]!.abort("connectionreset");
+  await expect.poll(() => held.length).toBe(2);
+  await held[1]!.continue();
+  await expectSaved(page);
+  await expect(alerts(page).filter({ hasText: /./ })).toHaveCount(0);
+  await expectNames(page, ["데이트", "여행", "맛집", "일상"]);
+});
+
+test("만들기를 잃은 뒤에 다른 이름을 만들어도, 잃은 것을 만들지 못했다고 알린다", async ({ page }) => {
+  await open(page);
+  const restore = await cutReads(page);
+  await page.route(isWrite, (route) => route.abort("connectionreset"));
+  await newName(page).fill("여행");
+  await button(page, "만들기").click();
+  await expect(addForm(page).getByRole("alert")).toHaveText(UNCLEAR);
+  await page.unroute(isWrite);
+  await newName(page).fill("맛집");
+  await button(page, "만들기").click();
+  await expectNames(page, ["데이트", "일상", "맛집"]);
+  await expect(addForm(page).getByRole("alert")).toHaveText(UNCLEAR);
+  await expect(saveState(page)).toHaveText("");
+  await reconnect(page, restore);
+  await expect(addForm(page).getByRole("alert")).toHaveText(LOST);
+  await expect(saveState(page)).toHaveText("");
+});
+
 // ---------- 사이트가 새로 바뀐 뒤 ----------
 
 /** 서버를 새로 올린 뒤처럼, 다시 읽는 액션을 모른다고 답한다. */
