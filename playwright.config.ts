@@ -1,0 +1,48 @@
+import { defineConfig, devices } from "@playwright/test";
+
+const APP_URL = "http://127.0.0.1:3310";
+const FAKE_URL = "http://127.0.0.1:3311";
+
+export default defineConfig({
+  testDir: "e2e",
+  // 두 프로젝트가 서버와 데이터 폴더를 함께 쓰므로 한 번에 하나씩 돈다.
+  workers: 1,
+  fullyParallel: false,
+  forbidOnly: !!process.env.CI,
+  reporter: "list",
+  use: { baseURL: APP_URL, locale: "ko-KR", timezoneId: "Asia/Seoul" },
+  projects: [
+    { name: "pc", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
+    { name: "phone", use: { ...devices["iPhone 13"], viewport: { width: 360, height: 664 } } },
+  ],
+  webServer: [
+    {
+      command: "node e2e/fake-services.ts",
+      url: `${FAKE_URL}/health`,
+      env: { FAKE_PORT: new URL(FAKE_URL).port },
+      reuseExistingServer: false,
+    },
+    {
+      // 지난 실행의 데이터를 지우고, 배포와 같은 빌드 결과를 띄운다.
+      command: `node -e "fs.rmSync('.e2e-data',{recursive:true,force:true})" && npm run build && npm start -- -p ${new URL(APP_URL).port} -H 127.0.0.1`,
+      url: `${APP_URL}/api/health`,
+      timeout: 180_000,
+      reuseExistingServer: false,
+      // 선택 값까지 모두 적는다. 개발용 .env가 있어도 시험에 섞이지 않게.
+      env: {
+        OLS_USER1_ID: "e2e-one",
+        OLS_USER1_PASSWORD: "e2e-password-one",
+        OLS_USER2_ID: "e2e-two",
+        OLS_USER2_PASSWORD: "e2e-password-two",
+        SESSION_SECRET: "e2e-session-secret-made-up-0123456789",
+        SITE_URL: APP_URL,
+        OLS_DATA_DIR: ".e2e-data",
+        TRUST_CLOUDFLARE_IP: "false",
+        NOMINATIM_URL: `${FAKE_URL}/nominatim`,
+        OPEN_METEO_FORECAST_URL: `${FAKE_URL}/forecast`,
+        OPEN_METEO_ARCHIVE_URL: `${FAKE_URL}/archive`,
+        YOUTUBE_OEMBED_URL: `${FAKE_URL}/oembed`,
+      },
+    },
+  ],
+});

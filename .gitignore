@@ -27,3 +27,8 @@ playwright-report/
 # 운영체제
 .DS_Store
 Thumbs.db
+
+# 빌드 때 복사하는 지도 파일, 커밋하지 않는 시험 자료와 데이터
+public/maplibre/
+tests/private/
+.e2e-data/
