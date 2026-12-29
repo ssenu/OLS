@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { skyVars, type SkyKey } from "../src/lib/sky";
 import type { Block, Song } from "../src/lib/types";
 import { openDb } from "../src/server/db";
-import { login, mockBrowserServices, resetData, writer } from "./helpers";
+import { login, mockBrowserServices, resetData, showRecent, writer } from "./helpers";
 
 // 스크롤바가 자리를 차지하는 PC에서도 뒤쪽 화면이 밀리지 않는지 보려고, Playwright가 숨기는 스크롤바를 보이게 둔다.
 test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
@@ -45,6 +45,7 @@ async function expectClosed(page: Page) {
 
 async function openFromHome(page: Page, name: string) {
   await page.goto("/");
+  await showRecent(page);
   await listLink(page, name).click();
   await expectOpen(page, name);
 }
@@ -149,6 +150,7 @@ test("그 사이 지워진 글을 목록에서 열어도 보던 목록으로 돌
   const id = await savePost({ title: "곧 지워질 글" });
   await savePost({ title: "남을 글" });
   await page.goto("/?from=here");
+  await showRecent(page);
   // PostShell이 새로 만들어지면 그 안의 노래가 끊긴다.
   const sameShell = await shell(page).elementHandle();
   const origin = new URL(page.url()).origin;
@@ -167,7 +169,7 @@ test("그 사이 지워진 글을 목록에서 열어도 보던 목록으로 돌
 test("목록에서 열고 뒤로 가면 보던 자리", async ({ page }, info) => {
   const { savePost } = await writer(page);
   for (let n = 1; n <= 12; n++) await savePost({ title: `${n}번째 글`, blocks: [text("t", "긴 글\n".repeat(60))] });
-  await page.goto("/");
+  await page.goto("/blog");
   const link = listLink(page, "1번째 글");
   // 글꼴이 늦게 오면 목록의 높이가 바뀐다.
   await page.evaluate(() => document.fonts.ready);
@@ -193,7 +195,7 @@ test("목록에서 열고 뒤로 가면 보던 자리", async ({ page }, info) =
       expect(await place()).toEqual(before);
     }
     await close();
-    await expect(page).toHaveURL("/");
+    await expect(page).toHaveURL("/blog");
     await expectClosed(page);
     expect(await place()).toEqual(before);
   }
@@ -250,6 +252,7 @@ test("새로고침한 뒤에 닫아도 열기 전의 화면", async ({ page }) =
   const { savePost } = await writer(page);
   await savePost({ title: "첫째 글" });
   await page.goto("/?from=here");
+  await showRecent(page);
   await listLink(page, "첫째 글").click();
   await expectOpen(page, "첫째 글");
   await page.reload();
@@ -263,6 +266,7 @@ test("닫는 중에 앞으로 가기로 돌아온 글도 다시 닫을 수 있�
   const { savePost } = await writer(page);
   const id = await savePost({ title: "첫째 글" });
   await page.goto("/?from=here");
+  await showRecent(page);
   await listLink(page, "첫째 글").click();
   await expectOpen(page, "첫째 글");
   // 새로고침하면 목록을 서버에서 다시 받아야 해서, 닫는 데 시간이 걸린다.
@@ -292,6 +296,7 @@ test("다른 화면에 다녀와도 글이 놓이는 상자는 같은 요소다"
     for (const box of boxes) expect(await box!.evaluate((el) => document.querySelector(`.${el.className}`) === el)).toBe(true);
   };
 
+  await showRecent(page);
   await behind(page).getByRole("link", { name: "로그인" }).click();
   await expect(page.getByLabel("아이디")).toBeVisible();
   await expectSame();
@@ -324,6 +329,7 @@ test("빠르게 여러 번 여닫고 넘겨도 맞는 화면이 남고 그대로
   const { savePost } = await writer(page);
   for (const name of ["첫째 글", "둘째 글", "셋째 글"]) await savePost({ title: name });
   await page.goto("/?from=here");
+  await showRecent(page);
   for (const name of ["첫째 글", "둘째 글", "셋째 글", "첫째 글"]) {
     await listLink(page, name).click();
     // 두 번 눌러도 두 화면 뒤로 가지 않는다.
@@ -605,6 +611,7 @@ test("뒤로 가는 중에 지우기가 끝나도 한 번만 뒤로 간다", asy
   const { savePost } = await writer(page);
   const id = await savePost({ title: "지울 글" });
   await page.goto("/?from=here");
+  await showRecent(page);
   await listLink(page, "지울 글").click();
   await expectOpen(page, "지울 글");
   // 새로고침하면 목록을 서버에서 다시 받아야 해서, 뒤로 가는 데 시간이 걸린다.

@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import type { Block, Song } from "../src/lib/types";
 import { openDb } from "../src/server/db";
-import { mockBrowserServices, resetData, writer } from "./helpers";
+import { mockBrowserServices, resetData, showRecent, writer } from "./helpers";
 
 /** e2e/fake-youtube.js가 window에 두는 것 가운데 여기서 쓰는 것 */
 type FakePlayer = { time: number; volume: number; state: number; iframe: HTMLIFrameElement; emit(name: string, data?: unknown): void };
@@ -37,7 +37,10 @@ const miniBar = (page: Page) => shell(page).getByRole("complementary", { name: "
 const frame = (page: Page) => page.locator(".song-player iframe");
 const button = (page: Page, name: string) => songBox(page).getByRole("button", { name, exact: true });
 const closeButton = (page: Page) => shell(page).getByRole("button", { name: "닫기" });
-const openFromHome = (page: Page, name: string) => page.locator(".post-behind").getByRole("link", { name, exact: true }).click();
+async function openFromHome(page: Page, name: string) {
+  await showRecent(page);
+  await page.locator(".post-behind").getByRole("link", { name, exact: true }).click();
+}
 const scrollTo = (page: Page, top: number) => page.locator(".post-scroller").evaluate((el, y) => el.scrollTo({ top: y, behavior: "instant" }), top);
 
 const calls = (page: Page) => page.evaluate(() => (window as unknown as FakeWindow).__yt?.calls ?? []);

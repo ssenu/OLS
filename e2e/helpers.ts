@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import sharp from "sharp";
 import type { PostInput } from "../src/lib/types";
 import { openDb, seedBoards, transaction } from "../src/server/db";
@@ -87,6 +87,19 @@ export async function writer(page: Page) {
   }
 
   return { savePost, savePhoto, dailyBoard };
+}
+
+/** 첫 화면의 최근 기록, 로그인, 블로그 보기를 누를 수 있게 한다. 폰에서는 시트를 열어야 보인다. */
+export async function showRecent(page: Page) {
+  const handle = page.locator(".sheet-handle");
+  if (!(await handle.isVisible())) return;
+  // 화면이 살아나기 전에 누른 것은 놓치므로 열릴 때까지 다시 누른다.
+  await expect(async () => {
+    if ((await handle.getAttribute("aria-expanded")) === "false") await handle.click();
+    await expect(handle).toHaveAttribute("aria-expanded", "true", { timeout: 1000 });
+  }).toPass();
+  // 요약이 사라지는 동안에는 같은 글의 링크가 둘이다.
+  await expect(page.locator(".sheet-summary")).toBeHidden();
 }
 
 /** 브라우저가 직접 받는 바깥 자원(지도 스타일, 유튜브)을 가짜로 바꾼다. 화면을 열기 전에 부른다. */
