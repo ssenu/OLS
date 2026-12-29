@@ -63,7 +63,8 @@ export function openDb(path: string): DatabaseSync {
 const shared = globalThis as typeof globalThis & { olsDb?: DatabaseSync };
 
 export function db(): DatabaseSync {
-  shared.olsDb ??= openDb(join(env().dataDir, "ols.db"));
+  // 주석이 없으면 빌드가 이 경로를 따라가 실제 DB를 결과물에 복사한다.
+  shared.olsDb ??= openDb(join(/*turbopackIgnore: true*/ env().dataDir, "ols.db"));
   return shared.olsDb;
 }
 

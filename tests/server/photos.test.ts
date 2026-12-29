@@ -1,0 +1,439 @@
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { crc32 } from "node:zlib";
+import exifr from "exifr";
+import convert from "heic-convert";
+import sharp from "sharp";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { POST } from "../../src/app/api/photos/route";
+import { GET } from "../../src/app/photos/[file]/route";
+import { register } from "../../src/instrumentation";
+import { photoUrl } from "../../src/lib/photo-url";
+import { listBoards } from "../../src/server/boards";
+import { db, openDb, setDb } from "../../src/server/db";
+import { env } from "../../src/server/env";
+import { cleanupOrphans, deletePhotos, photosExist, savePhoto } from "../../src/server/photos";
+import { createPost } from "../../src/server/posts";
+import { createSession, sessionCookie } from "../../src/server/session";
+
+// 기본은 진짜 변환기. 필요한 시험만 갈아 끼운다.
+vi.mock("heic-convert", async (importActual) => {
+  const actual = await importActual<{ default: typeof import("heic-convert") }>();
+  return { default: vi.fn(actual.default) };
+});
+
+// Windows에서는 libvips가 읽은 파일을 붙들고 있으면 시험 폴더를 지울 수 없다.
+sharp.cache(false);
+
+const SITE = "http://localhost:3000";
+const dataDir = mkdtempSync(join(tmpdir(), "ols-photos-"));
+const photoDir = join(dataDir, "photos");
+const realHeic = new URL("../private/sample.heic", import.meta.url);
+const DAY = 24 * 60 * 60 * 1000;
+
+beforeAll(() => {
+  Object.assign(process.env, {
+    OLS_USER1_ID: "one",
+    OLS_USER1_PASSWORD: "password-one",
+    OLS_USER2_ID: "two",
+    OLS_USER2_PASSWORD: "password-two",
+    SESSION_SECRET: "made-up-session-secret-0123456789abcdef",
+    SITE_URL: SITE,
+    OLS_DATA_DIR: dataDir,
+  });
+});
+beforeEach(() => {
+  setDb(openDb(":memory:"));
+  rmSync(photoDir, { recursive: true, force: true });
+  vi.mocked(convert).mockClear();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+afterAll(() => rmSync(dataDir, { recursive: true, force: true }));
+
+const canvas = (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: "#c84" } });
+const jpeg = (width: number, height: number, { orientation }: { orientation?: number } = {}) => {
+  const image = canvas(width, height).jpeg();
+  return (orientation ? image.withMetadata({ orientation }) : image).toBuffer();
+};
+const gpsJpeg = () =>
+  canvas(80, 60)
+    .withExif({
+      IFD0: { Orientation: "6", Make: "SecretPhone" },
+      IFD3: { GPSLatitudeRef: "N", GPSLatitude: "37/1 32/1 40/1", GPSLongitudeRef: "E", GPSLongitude: "127/1 2/1 15/1" },
+    })
+    .jpeg()
+    .toBuffer();
+
+const XMP = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description exif:GPSLatitude="37,32.6N" xmlns:exif="http://ns.adobe.com/exif/1.0/"/></rdf:RDF></x:xmpmeta>';
+
+function pngChunk(type: string, data: string): Buffer {
+  const body = Buffer.concat([Buffer.from(type, "latin1"), Buffer.from(data, "latin1")]);
+  const out = Buffer.alloc(body.length + 8);
+  out.writeUInt32BE(body.length - 4, 0);
+  body.copy(out, 4);
+  out.writeUInt32BE(crc32(body), body.length + 4);
+  return out;
+}
+
+/** XMP(iTXt)와 글 조각(tEXt)을 IHDR 바로 뒤에 끼운 PNG */
+async function taggedPng(): Promise<Buffer> {
+  const png = await canvas(50, 40).png().toBuffer();
+  const afterHeader = 8 + 25;
+  return Buffer.concat([
+    png.subarray(0, afterHeader),
+    pngChunk("iTXt", `XML:com.adobe.xmp\0\0\0\0\0${XMP}`),
+    pngChunk("tEXt", "Comment\0SecretPlace"),
+    png.subarray(afterHeader),
+  ]);
+}
+
+const file = (id: string, size: string) => join(photoDir, `${id}-${size}.webp`);
+const stored = () => (existsSync(photoDir) ? readdirSync(photoDir).sort() : []);
+const rows = () => db().prepare("SELECT * FROM photos").all();
+
+async function save(bytes: Buffer, now?: Date) {
+  const result = await savePhoto(bytes, now);
+  if (typeof result === "string") throw new Error(`저장하지 못했어요: ${result}`);
+  return result;
+}
+
+/** WebP 파일 안의 조각 이름 */
+function chunks(path: string): string[] {
+  const bytes = readFileSync(path);
+  expect(bytes.toString("latin1", 0, 4) + bytes.toString("latin1", 8, 12)).toBe("RIFFWEBP");
+  const names: string[] = [];
+  for (let at = 12; at + 8 <= bytes.length; ) {
+    names.push(bytes.toString("latin1", at, at + 4).trim());
+    const size = bytes.readUInt32LE(at + 4);
+    at += 8 + size + (size % 2);
+  }
+  return names;
+}
+
+async function expectClean(id: string) {
+  for (const size of ["view", "thumb"]) {
+    const m = await sharp(file(id, size)).metadata();
+    expect(m.format).toBe("webp");
+    expect([m.exif, m.xmp, m.iptc, m.icc]).toEqual([undefined, undefined, undefined, undefined]);
+    // 사진 자료 말고 다른 조각은 하나도 없어야 한다.
+    expect(chunks(file(id, size))).toEqual(["VP8"]);
+    expect(await exifr.gps(readFileSync(file(id, size))).catch(() => undefined)).toBeUndefined();
+  }
+}
+
+/** ftyp 머리글만 있는 바이트 */
+function ftyp(major: string, ...compatible: string[]): Buffer {
+  const box = Buffer.from(`\0\0\0\0ftyp${major}\0\0\0\0${compatible.join("")}`, "latin1");
+  box.writeUInt32BE(box.length, 0);
+  return box;
+}
+
+describe("저장", () => {
+  test("촬영 위치와 숨은 정보가 남지 않는다", async () => {
+    const input = await gpsJpeg();
+    expect(await exifr.gps(input)).toBeTruthy();
+    await expectClean((await save(input)).id);
+  });
+
+  test("XMP와 글 조각이 든 PNG도 깨끗해진다", async () => {
+    const input = await taggedPng();
+    const before = await sharp(input).metadata();
+    expect(before.xmp).toBeDefined();
+    expect(before.comments?.map((c) => c.text)).toContain("SecretPlace");
+    const { id } = await save(input);
+    await expectClean(id);
+    expect(readFileSync(file(id, "view")).includes("SecretPlace")).toBe(false);
+  });
+
+  test("EXIF가 든 WebP도 깨끗해진다", async () => {
+    const input = await canvas(50, 40)
+      .withExif({ IFD3: { GPSLatitudeRef: "N", GPSLatitude: "37/1 32/1 40/1", GPSLongitudeRef: "E", GPSLongitude: "127/1 2/1 15/1" } })
+      .webp()
+      .toBuffer();
+    expect((await sharp(input).metadata()).exif).toBeDefined();
+    await expectClean((await save(input)).id);
+  });
+
+  test("ID는 22자이고 파일 두 개와 행 하나가 남는다", async () => {
+    const now = new Date("2026-12-29T01:02:03.000Z");
+    const result = await save(await jpeg(40, 30), now);
+    expect(result.id).toMatch(/^[A-Za-z0-9]{22}$/);
+    expect(stored()).toEqual([`${result.id}-thumb.webp`, `${result.id}-view.webp`]);
+    expect(rows()).toEqual([{ id: result.id, width: 40, height: 30, created_at: now.toISOString() }]);
+    expect(photoUrl(result.id, "view")).toBe(`/photos/${result.id}-view.webp`);
+  });
+
+  test("눕혀 찍은 사진은 바로 선다", async () => {
+    const result = await save(await jpeg(60, 30, { orientation: 6 }));
+    expect(result).toMatchObject({ width: 30, height: 60 });
+    expect(await sharp(file(result.id, "view")).metadata()).toMatchObject({ width: 30, height: 60 });
+  });
+
+  test("긴 쪽 2560으로 줄이고, 작은 사진은 키우지 않는다", async () => {
+    expect(await save(await jpeg(4000, 3000))).toMatchObject({ width: 2560, height: 1920 });
+    expect(await save(await jpeg(300, 200))).toMatchObject({ width: 300, height: 200 });
+  });
+
+  test("작은 그림은 긴 쪽 640", async () => {
+    const wide = await save(await jpeg(2000, 1000));
+    expect(await sharp(file(wide.id, "thumb")).metadata()).toMatchObject({ width: 640, height: 320 });
+    const tall = await save(await jpeg(1000, 2000));
+    expect(await sharp(file(tall.id, "thumb")).metadata()).toMatchObject({ width: 320, height: 640 });
+  });
+
+  test("사진이 아니면 거절", async () => {
+    const gif = await canvas(10, 10).gif().toBuffer();
+    const tiff = await canvas(10, 10).tiff().toBuffer();
+    for (const bytes of [Buffer.from("<svg/>"), Buffer.alloc(0), gif, tiff, ftyp("avif", "mif1"), ftyp("mif1", "avif"), ftyp("isom", "mp41")]) {
+      expect(await savePhoto(bytes)).toBe("unsupported");
+    }
+    expect(convert).not.toHaveBeenCalled();
+    expect(stored()).toEqual([]);
+    expect(rows()).toEqual([]);
+  });
+
+  test("잘린 JPEG는 거절하고 아무것도 남기지 않는다", async () => {
+    const whole = await jpeg(400, 300);
+    expect(await savePhoto(whole.subarray(0, whole.length / 2))).toBe("unsupported");
+    expect(stored()).toEqual([]);
+    expect(rows()).toEqual([]);
+  });
+
+  test("1억 화소를 넘으면 거절", { timeout: 30_000 }, async () => {
+    const huge = await canvas(10_001, 10_000).png().toBuffer();
+    expect(await savePhoto(huge)).toBe("too-large");
+    expect(stored()).toEqual([]);
+  });
+
+  test("변환한 HEIC가 1억 화소를 넘어도 거절", { timeout: 30_000 }, async () => {
+    vi.mocked(convert).mockResolvedValueOnce(await canvas(10_001, 10_000).png().toBuffer());
+    expect(await savePhoto(ftyp("heic"))).toBe("too-large");
+  });
+
+  test("행을 넣지 못하면 파일도 남기지 않는다", async () => {
+    db().exec("DROP TABLE photos");
+    await expect(savePhoto(await jpeg(40, 30))).rejects.toThrow();
+    expect(stored()).toEqual([]);
+  });
+});
+
+describe("HEIC", () => {
+  test.each([
+    ftyp("heic", "mif1"),
+    ftyp("heix"),
+    ftyp("hevc"),
+    ftyp("heim"),
+    ftyp("heis"),
+    ftyp("hevm"),
+    ftyp("hevs"),
+    ftyp("mif1", "miaf"),
+    ftyp("msf1"),
+    ftyp("isom", "heic"),
+  ])("HEIC는 변환기를 거친다 (%#)", async (bytes) => {
+    vi.mocked(convert).mockResolvedValueOnce(await jpeg(40, 30));
+    expect(await save(bytes)).toMatchObject({ width: 40, height: 30 });
+    expect(convert).toHaveBeenCalledOnce();
+    expect(vi.mocked(convert).mock.calls[0]![0]).toMatchObject({ format: "JPEG", buffer: bytes });
+  });
+
+  test("변환하지 못하면 거절", async () => {
+    vi.mocked(convert).mockRejectedValueOnce(new Error("HEIF processing error"));
+    expect(await savePhoto(ftyp("heic"))).toBe("unsupported");
+    expect(stored()).toEqual([]);
+  });
+
+  test("한 번에 하나씩 변환하고, 실패해도 다음 것은 돈다", async () => {
+    const result = await jpeg(40, 30);
+    let running = 0;
+    let most = 0;
+    const slow = (fail: boolean) => async () => {
+      most = Math.max(most, ++running);
+      await new Promise((done) => setTimeout(done, 20));
+      running--;
+      if (fail) throw new Error("broken");
+      return result;
+    };
+    vi.mocked(convert).mockImplementationOnce(slow(true)).mockImplementationOnce(slow(false)).mockImplementationOnce(slow(false));
+    const all = await Promise.all([1, 2, 3].map(() => savePhoto(ftyp("heic"))));
+    expect(most).toBe(1);
+    expect(all[0]).toBe("unsupported");
+    expect(all.slice(1)).toEqual([expect.objectContaining({ width: 40 }), expect.objectContaining({ width: 40 })]);
+  });
+
+  test.skipIf(!existsSync(realHeic))("진짜 HEIC 사진을 바꿔 저장한다", { timeout: 60_000 }, async () => {
+    const result = await save(readFileSync(realHeic));
+    expect(result).toMatchObject({ width: 1280, height: 854 });
+    await expectClean(result.id);
+  });
+});
+
+describe("지우기와 정리", () => {
+  test("행과 파일을 지우고, 이미 없어도 괜찮다", async () => {
+    const a = await save(await jpeg(40, 30));
+    const b = await save(await jpeg(40, 30));
+    expect(photosExist([a.id, b.id])).toBe(true);
+    expect(photosExist([])).toBe(true);
+    rmSync(file(a.id, "view"));
+    await deletePhotos([a.id, "nope"]);
+    await deletePhotos([a.id]);
+    expect(photosExist([a.id])).toBe(false);
+    expect(photosExist([a.id, b.id])).toBe(false);
+    expect(stored()).toEqual([`${b.id}-thumb.webp`, `${b.id}-view.webp`]);
+  });
+
+  test("30일 지난 남은 사진만 지운다", async () => {
+    const now = new Date();
+    const ago = (days: number) => new Date(now.getTime() - days * DAY);
+    const used = await save(await jpeg(40, 30), ago(40));
+    const orphan = await save(await jpeg(40, 30), ago(40));
+    const fresh = await save(await jpeg(40, 30), ago(5));
+    createPost(
+      { boardId: listBoards()[0]!.id, title: "글", date: "2026-12-01", time: "day", weather: null, temp: null, place: null, song: null, blocks: [], coverPhotoId: used.id },
+      "one",
+    );
+    expect(await cleanupOrphans(now)).toBe(1);
+    expect(photosExist([used.id, fresh.id])).toBe(true);
+    expect(photosExist([orphan.id])).toBe(false);
+    expect(existsSync(file(orphan.id, "view"))).toBe(false);
+    expect(existsSync(file(used.id, "view"))).toBe(true);
+  });
+
+  test("하루 지난 임시 파일을 지운다", async () => {
+    await save(await jpeg(40, 30));
+    const old = join(photoDir, "old-view.webp.tmp");
+    const recent = join(photoDir, "recent-view.webp.tmp");
+    const now = new Date();
+    for (const path of [old, recent]) writeFileSync(path, "half");
+    const twoDaysAgo = new Date(now.getTime() - 2 * DAY);
+    utimesSync(old, twoDaysAgo, twoDaysAgo);
+    expect(await cleanupOrphans(now)).toBe(0);
+    expect(existsSync(old)).toBe(false);
+    expect(existsSync(recent)).toBe(true);
+    expect(stored()).toHaveLength(3);
+  });
+
+  test("사진 폴더가 없어도 된다", async () => expect(await cleanupOrphans(new Date())).toBe(0));
+
+  test("서버가 시작한 뒤 한 번, 그 뒤로 하루마다 정리하고 오류는 적기만 한다", async () => {
+    const longAgo = new Date(Date.now() - 40 * DAY);
+    const first = await save(await jpeg(40, 30), longAgo);
+    vi.useFakeTimers({ toFake: ["setTimeout", "setInterval"] });
+    vi.stubEnv("NEXT_RUNTIME", "nodejs");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await register();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.waitFor(() => expect(photosExist([first.id])).toBe(false));
+
+    const second = await save(await jpeg(40, 30), longAgo);
+    await vi.advanceTimersByTimeAsync(DAY);
+    await vi.waitFor(() => expect(photosExist([second.id])).toBe(false));
+
+    db().exec("DROP TABLE photos");
+    await vi.advanceTimersByTimeAsync(DAY);
+    await vi.waitFor(() => expect(error).toHaveBeenCalledOnce());
+    vi.clearAllTimers();
+  });
+
+  test("Node가 아닌 실행 환경에서는 정리하지 않는다", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("NEXT_RUNTIME", "edge");
+    await register();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+const cookie = () => sessionCookie(createSession(env().users[0], new Date())).split(";")[0]!;
+
+function upload(body: Buffer | null, { login = true, headers = {} as Record<string, string> } = {}) {
+  const form = new FormData();
+  if (body) form.set("file", new File([new Uint8Array(body)], "photo.jpg"));
+  return new Request(`${SITE}/api/photos`, {
+    method: "POST",
+    body: form,
+    headers: { origin: SITE, ...(login ? { cookie: cookie() } : {}), ...headers },
+  });
+}
+
+describe("올리기 API", () => {
+  const MAX = 40 * 1024 * 1024;
+  const tooBig = { error: "사진 한 장은 40MB까지 올릴 수 있어요" };
+
+  test("201과 ID, 크기", async () => {
+    const res = await POST(upload(await jpeg(60, 30)));
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body).toEqual({ id: body.id, width: 60, height: 30 });
+    expect(photosExist([body.id])).toBe(true);
+  });
+
+  test("로그인하지 않으면 401", async () => {
+    expect((await POST(upload(await jpeg(10, 10), { login: false }))).status).toBe(401);
+    expect(stored()).toEqual([]);
+  });
+
+  test("사진이 아니면 415", async () => {
+    const res = await POST(upload(Buffer.from("<svg/>")));
+    expect(res.status).toBe(415);
+    expect(await res.json()).toEqual({ error: "JPEG, PNG, WebP, HEIC 사진만 올릴 수 있어요" });
+  });
+
+  test("Content-Length가 크게 넘으면 본문을 읽지 않고 413", async () => {
+    const req = upload(await jpeg(10, 10), { headers: { "content-length": String(MAX * 2) } });
+    const res = await POST(req);
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual(tooBig);
+    expect(req.bodyUsed).toBe(false);
+  });
+
+  test("파일이 40MB를 넘으면 413", async () => {
+    const res = await POST(upload(Buffer.alloc(MAX + 1)));
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual(tooBig);
+  });
+
+  test("1억 화소를 넘어도 413", { timeout: 30_000 }, async () => {
+    expect((await POST(upload(await canvas(10_001, 10_000).png().toBuffer()))).status).toBe(413);
+  });
+
+  test("파일이 없으면 400", async () => {
+    expect((await POST(upload(null))).status).toBe(400);
+    const notForm = new Request(`${SITE}/api/photos`, { method: "POST", body: "hello", headers: { origin: SITE, cookie: cookie() } });
+    expect((await POST(notForm)).status).toBe(400);
+  });
+});
+
+describe("사진 보기", () => {
+  const get = (name: string) => GET(new Request(`${SITE}/photos/${name}`), { params: Promise.resolve({ file: name }) });
+
+  test("하루까지만 캐시한다", async () => {
+    const { id } = await save(await jpeg(40, 30));
+    for (const size of ["view", "thumb"]) {
+      const res = await get(`${id}-${size}.webp`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control")).toBe("public, max-age=86400");
+      expect(res.headers.get("content-type")).toBe("image/webp");
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(Buffer.from(await res.arrayBuffer())).toEqual(readFileSync(file(id, size)));
+    }
+  });
+
+  test("없는 사진은 캐시하지 않는 404", async () => {
+    const res = await get(`${"a".repeat(22)}-view.webp`);
+    expect(res.status).toBe(404);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  test("파일 이름으로 밖을 볼 수 없다", async () => {
+    writeFileSync(join(dataDir, "ols.db"), "secret");
+    const { id } = await save(await jpeg(40, 30));
+    writeFileSync(join(photoDir, "old-view.webp"), "x");
+    for (const name of ["..%2F..%2Fols.db", "../ols.db", "..\\ols.db", "old-view.webp", `${id}-view.webp.tmp`, `${id}-full.webp`, `../photos/${id}-view.webp`]) {
+      expect((await get(name)).status).toBe(404);
+    }
+  });
+});
