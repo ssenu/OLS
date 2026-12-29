@@ -634,16 +634,21 @@ test("잘린 성공 답을 받아도 뒤의 바꿈을 보내고, 서버에 있�
   await open(page, "여행");
   const sent = writes(page);
   let first = true;
+  // 잘린 답이 오면 줄의 순서가 잠깐 옛것으로 돌아간다. 누르는 사이에 오면 빗나가므로, 다 누른 뒤에 준다.
+  let answer = () => {};
+  const pressed = new Promise<void>((resolve) => (answer = resolve));
   await page.route(isWrite, async (route) => {
     if (!first) return route.continue();
     first = false;
     await route.fetch();
+    await pressed;
     return route.fulfill({ status: 200, contentType: "application/json", body: '{"boa' });
   });
   await button(page, "여행 위로").click();
   await pinSwitch(row(page, "일상")).click();
   await nameField(row(page, "데이트")).fill("둘이서");
   await nameField(row(page, "데이트")).press("Enter");
+  answer();
   await expect.poll(serverNames).toEqual(["둘이서", "여행", "일상"]);
   await expectSaved(page);
   await expectNames(page, ["둘이서", "여행", "일상"]);
