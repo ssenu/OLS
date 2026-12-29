@@ -13,7 +13,7 @@ import { photoUrl } from "../../src/lib/photo-url";
 import { listBoards } from "../../src/server/boards";
 import { db, openDb, setDb } from "../../src/server/db";
 import { env } from "../../src/server/env";
-import { cleanupOrphans, deletePhotos, photosExist, savePhoto } from "../../src/server/photos";
+import { cleanupOrphans, deletePhotos, photosExist, photoSizes, savePhoto } from "../../src/server/photos";
 import { createPost } from "../../src/server/posts";
 import { createSession, sessionCookie } from "../../src/server/session";
 
@@ -284,6 +284,18 @@ describe("지우기와 정리", () => {
     expect(photosExist([a.id])).toBe(false);
     expect(photosExist([a.id, b.id])).toBe(false);
     expect(stored()).toEqual([`${b.id}-thumb.webp`, `${b.id}-view.webp`]);
+  });
+
+  test("photoSizes: 보기용 크기를 주고, 없는 사진은 빠진다", async () => {
+    const wide = await save(await jpeg(4000, 2000));
+    const tall = await save(await jpeg(30, 40));
+    expect(photoSizes([wide.id, "nope", tall.id, wide.id])).toEqual(
+      new Map([
+        [wide.id, { width: 2560, height: 1280 }],
+        [tall.id, { width: 30, height: 40 }],
+      ]),
+    );
+    expect(photoSizes([])).toEqual(new Map());
   });
 
   test("30일 지난 남은 사진만 지운다", async () => {

@@ -84,11 +84,28 @@ for (const weather of WEATHERS)
         expect(lowest).toBeGreaterThanOrEqual(4.5);
       });
 
+      // 닫기 단추처럼 글 위에 떠 있는 유리는 밑으로 어떤 사진이 지나갈지 모른다.
+      test("떠 있는 단추는 흰 사진과 검은 사진 위에서도 읽힌다", () => {
+        for (const photo of ["#fff", "#000"]) {
+          expect(contrast(parse(vars["--pfg"]!), over(parse(vars["--float"]!), parse(photo)))).toBeGreaterThanOrEqual(4.5);
+        }
+      });
+
       test("낮(비 제외)은 남색 글자, 비 / 노을 / 밤은 흰 글자", () => {
         const light = time === "day" && weather !== "rain";
         for (const fg of ["--card-fg", "--pfg"] as const) expect(luminance(parse(vars[fg]!)) < 0.5).toBe(light);
       });
     });
+
+test("구름은 맑으면 없고, 구름 조금은 두 개만", () => {
+  const rest = Object.fromEntries(WEATHERS.map((weather) => [weather, skyVars({ weather, time: "day" })["--clouds-rest"]]));
+  expect(rest).toEqual({ clear: "none", partly: "none", cloudy: "block", rain: "block", snow: "block" });
+});
+
+test("sky.css는 변수만 본다. 바깥 하늘의 이름으로 고르면 그 안의 다른 하늘에 샌다", () => {
+  const css = readFileSync(new URL("../../src/components/sky.css", import.meta.url), "utf8");
+  expect(css).not.toMatch(/data-[wt]\b/);
+});
 
 test("sky.css에는 색 값이 없다", () => {
   const css = readFileSync(new URL("../../src/components/sky.css", import.meta.url), "utf8");

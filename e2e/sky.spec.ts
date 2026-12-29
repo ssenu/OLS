@@ -1,12 +1,7 @@
-import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
-import sharp from "sharp";
 import { TIME_LABEL, WEATHER_LABEL } from "../src/lib/sky";
 import { TIMES, WEATHERS, type TimeOfDay, type Weather } from "../src/lib/types";
-import { openDb } from "../src/server/db";
-import { login, mockBrowserServices, resetData } from "./helpers";
-
-const dbFile = fileURLToPath(new URL("../.e2e-data/ols.db", import.meta.url));
+import { mockBrowserServices, resetData, writer } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   await mockBrowserServices(page);
@@ -15,36 +10,10 @@ test.beforeEach(async ({ page }) => {
 // 다른 시험이 빈 첫 화면에서 시작하게 한다.
 test.afterAll(() => resetData());
 
-function firstBoardId(): string {
-  const database = openDb(dbFile);
-  try {
-    return (database.prepare("SELECT id FROM boards ORDER BY position LIMIT 1").get() as { id: string }).id;
-  } finally {
-    database.close();
-  }
-}
-
-/** 로그인하고, 글을 저장하는 함수를 준다. 같은 날짜라서 마지막에 저장한 글이 최신 글이다. */
-async function writer(page: Page) {
-  await login(page);
-  const origin = new URL((await page.request.get("/api/health")).url()).origin;
-  const boardId = firstBoardId();
-  return async (weather: Weather | null, time: TimeOfDay, temp: number | null = 6, photoId: string | null = null) => {
-    const data = {
-      boardId,
-      title: "함께 걸은 날",
-      date: "2024-05-05",
-      time,
-      weather,
-      temp,
-      place: { name: "서울숲", lat: 37.5444, lng: 127.0374 },
-      song: null,
-      blocks: photoId === null ? [] : [{ id: "p1", type: "photo", photoId, caption: "" }],
-      coverPhotoId: photoId,
-    };
-    const res = await page.request.post("/api/posts", { data, headers: { origin } });
-    expect(res.status(), await res.text()).toBe(201);
-  };
+/** 로그인하고, 하늘만 다른 글을 저장하는 함수를 준다. 마지막에 저장한 글이 최신 글이다. */
+async function skyWriter(page: Page) {
+  const { savePost } = await writer(page);
+  return (weather: Weather | null, time: TimeOfDay, temp: number | null = 6) => savePost({ weather, time, temp });
 }
 
 const scope = (page: Page) => page.locator(".ols-scope");
@@ -72,20 +41,24 @@ test("글이 없으면 맑은 낮", async ({ page }) => {
 });
 
 test("15가지 하늘이 최신 글을 따른다", async ({ page }, info) => {
-  const save = await writer(page);
+  const save = await skyWriter(page);
   for (const weather of WEATHERS)
     for (const time of TIMES) {
       await save(weather, time);
       await page.goto("/");
       await expectSky(page, weather, time);
       await expect(page.locator(".ols-chip")).toHaveText(`${WEATHER_LABEL[weather]} 6° · ${TIME_LABEL[time]}`);
+      // 해는 낮과 노을에만. 밤에는 달이다.
+      const suns = time !== "night" && (weather === "clear" || weather === "partly") ? 1 : 0;
+      await expect(page.locator(".ols-chip svg circle")).toHaveCount(suns);
+      await expect(page.locator(".ols-cover-sky svg circle")).toHaveCount(suns);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
       await page.screenshot({ path: `test-results/sky/${info.project.name}-${weather}-${time}.png`, fullPage: true });
     }
 });
 
 test("기온이 없으면 빼고, 날씨를 안 골랐으면 알약이 없고 맑은 낮", async ({ page }) => {
-  const save = await writer(page);
+  const save = await skyWriter(page);
   await save("rain", "night", null);
   await page.goto("/");
   await expect(page.locator(".ols-chip")).toHaveText("비 · 밤");
@@ -105,7 +78,7 @@ test("하늘은 읽어 주지 않고 누를 수 없으며, 화면을 채운다",
 });
 
 test("동작 줄이기에서는 아무것도 움직이지 않는다", async ({ page }) => {
-  const save = await writer(page);
+  const save = await skyWriter(page);
   await save("rain", "night");
   await page.goto("/");
   // 켜기 전에는 움직이는 것이 있어야 아래 확인에 뜻이 있다.
@@ -134,17 +107,9 @@ test("탭이 가려지면 움직임을 멈추고, 돌아오면 다시 움직인�
 });
 
 test("대표 사진이 있으면 상자를 채우는 사진", async ({ page }) => {
-  const save = await writer(page);
-  const origin = new URL((await page.request.get("/api/health")).url()).origin;
-  const buffer = await sharp({ create: { width: 90, height: 160, channels: 3, background: "#468" } }).jpeg().toBuffer();
-  const uploaded = await page.request.post("/api/photos", {
-    multipart: { file: { name: "cover.jpg", mimeType: "image/jpeg", buffer } },
-    headers: { origin },
-  });
-  expect(uploaded.status(), await uploaded.text()).toBe(201);
-  const { id } = (await uploaded.json()) as { id: string };
-
-  await save("clear", "day", 6, id);
+  const { savePost, savePhoto } = await writer(page);
+  const id = await savePhoto(90, 160);
+  await savePost({ blocks: [{ id: "p1", type: "photo", photoId: id, caption: "" }], coverPhotoId: id });
   await page.goto("/");
   const cover = page.locator("img.ols-cover");
   await expect(cover).toHaveAttribute("src", `/photos/${id}-view.webp`);
@@ -157,7 +122,7 @@ test("대표 사진이 있으면 상자를 채우는 사진", async ({ page }) =
 });
 
 test("폰에서는 비와 눈이 한 겹", async ({ page }, info) => {
-  const save = await writer(page);
+  const save = await skyWriter(page);
   await save("snow", "night");
   await page.goto("/");
   const far = await page.locator(".ols-sky-snow").evaluate((element) => getComputedStyle(element, "::after").content);

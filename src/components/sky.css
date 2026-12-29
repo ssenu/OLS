@@ -195,9 +195,8 @@
   animation-delay: -30s;
 }
 
-/* 구름 조금은 두 개만 */
-.ols-scope[data-w="partly"] .ols-sky-clouds b:nth-child(n + 3) {
-  display: none;
+.ols-sky-clouds b:nth-child(n + 3) {
+  display: var(--clouds-rest);
 }
 
 /* 가장 큰 구름까지 화면 밖에서 나타나고 화면 밖에서 사라지는 거리 */
@@ -351,9 +350,13 @@
   }
 }
 
+/* 탭이 가려졌거나, 글에 덮인 뒤쪽 화면(inert)의 하늘 */
 .ols-sky[data-paused] *,
 .ols-sky[data-paused] *::before,
-.ols-sky[data-paused] *::after {
+.ols-sky[data-paused] *::after,
+[inert] .ols-sky *,
+[inert] .ols-sky *::before,
+[inert] .ols-sky *::after {
   animation-play-state: paused !important;
 }
 

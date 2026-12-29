@@ -50,8 +50,11 @@ const photoIdsOf = (post: Post): string[] => [
   ...(post.coverPhotoId === null ? [] : [post.coverPhotoId]),
 ];
 
+/** 대표 사진의 ID. 안 골랐으면 첫 사진, 사진이 없으면 null. */
+export const coverOf = (post: Post): string | null => post.coverPhotoId ?? blockPhotoIds(post.blocks)[0] ?? null;
+
 /** 첫 글 조각의 앞부분. 이모지가 잘리지 않게 눈에 보이는 글자 단위로 센다. */
-function excerptOf(blocks: Block[]): string {
+export function excerptOf(blocks: Block[]): string {
   const block = blocks.find((b) => b.type === "text");
   if (!block) return "";
   const text = block.runs
@@ -70,8 +73,7 @@ function excerptOf(blocks: Block[]): string {
 function toSummary(row: SummaryRow): PostSummary {
   const post = toPost(row);
   const { id, boardId, title, date, time, weather, temp, place, song } = post;
-  const cover = post.coverPhotoId ?? blockPhotoIds(post.blocks)[0] ?? null;
-  return { id, boardId, boardName: row.board_name, title, date, time, weather, temp, place, song, cover, excerpt: excerptOf(post.blocks) };
+  return { id, boardId, boardName: row.board_name, title, date, time, weather, temp, place, song, cover: coverOf(post), excerpt: excerptOf(post.blocks) };
 }
 
 /** PostInput을 저장하는 열의 값. 아래 INSERT, UPDATE의 열 순서와 같다. */

@@ -8,7 +8,7 @@ export function WeatherChip({ weather, temp, time }: { weather: Weather | null; 
   const degrees = temp === null ? "" : ` ${Math.round(temp)}°`;
   return (
     <span className="ols-chip">
-      <WeatherIcon weather={weather} />
+      <WeatherIcon weather={weather} time={time} />
       {`${WEATHER_LABEL[weather]}${degrees} · ${TIME_LABEL[time]}`}
     </span>
   );

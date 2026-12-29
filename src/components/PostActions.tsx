@@ -1,0 +1,63 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { Modal } from "./Modal";
+import { usePostShell } from "./PostShell";
+
+/** 지우고 null을, 못 지웠으면 보여줄 이유를 준다. */
+async function deletePost(id: string): Promise<string | null> {
+  const failed = "지우지 못했어요. 잠시 뒤에 다시 해 주세요.";
+  try {
+    const res = await fetch(`/api/posts/${id}`, { method: "DELETE" });
+    return res.ok ? null : ((await res.json()).error ?? failed);
+  } catch {
+    return failed;
+  }
+}
+
+/** 로그인한 사람에게만 보이는 수정, 삭제. */
+export function PostActions({ id }: { id: string }) {
+  const { close } = usePostShell();
+  const [asking, setAsking] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState("");
+
+  async function remove() {
+    setDeleting(true);
+    setError("");
+    const problem = await deletePost(id);
+    if (problem === null) return close({ refresh: true });
+    setError(problem);
+    setDeleting(false);
+  }
+
+  function ask() {
+    setError("");
+    setAsking(true);
+  }
+
+  return (
+    <div className="post-actions">
+      <Link href={`/post/${id}/edit`}>수정</Link>
+      <button type="button" onClick={ask}>
+        삭제
+      </button>
+      {asking && (
+        <Modal className="post-confirm" aria-labelledby="post-confirm-title" onClose={() => setAsking(false)}>
+          <h2 id="post-confirm-title">이 글을 지울까요?</h2>
+          <p>글과 사진이 모두 지워지고, 되돌릴 수 없어요.</p>
+          {error && <p role="alert">{error}</p>}
+          <div>
+            <button type="button" onClick={(event) => event.currentTarget.closest("dialog")!.close()}>
+              취소
+            </button>
+            <button type="button" className="danger" disabled={deleting} onClick={remove}>
+              삭제
+            </button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

@@ -21,6 +21,9 @@ type Sky = {
   panel: number;
 };
 
+/** 사진 위에 떠 있는 유리의 불투명도. 흰 사진과 검은 사진 위에서도 읽히는 값. */
+const FLOAT = 0.64;
+
 const SUNSET_CLOUD = "rgba(255,196,186,.7)";
 const NIGHT_CLOUD = "rgba(74,88,124,.55)";
 const WHITE_CLOUD = "rgba(255,255,255,.95)";
@@ -79,6 +82,7 @@ function glass({ weather, time }: SkyKey, { card, panel }: Sky): Record<`--${str
       "--psub": "#243b5e",
       "--glass": `rgba(255,255,255,${panel})`,
       "--glass-bd": "rgba(255,255,255,.7)",
+      "--float": `rgba(255,255,255,${FLOAT})`,
       "--shadow": "rgba(20,50,100,.35)",
     };
   }
@@ -92,6 +96,7 @@ function glass({ weather, time }: SkyKey, { card, panel }: Sky): Record<`--${str
     "--psub": "rgba(255,255,255,.88)",
     "--glass": `rgba(15,25,50,${panel})`,
     "--glass-bd": "rgba(255,255,255,.3)",
+    "--float": `rgba(15,25,50,${FLOAT})`,
     "--shadow": "rgba(0,0,0,.6)",
   };
 }
@@ -127,6 +132,8 @@ export function skyVars(k: SkyKey): Record<`--${string}`, string> {
     // 하늘 위에 바로 그리는 아이콘
     "--on-sky": k.time === "day" && k.weather === "snow" ? "#2b4666" : "#fff",
     ...strength,
+    // 구름 조금은 두 개만. 셋째 구름부터의 display.
+    "--clouds-rest": k.weather === "clear" || k.weather === "partly" ? "none" : "block",
     ...glass(k, sky),
   };
 }

@@ -105,6 +105,17 @@ export function photosExist(ids: string[]): boolean {
   return ids.every((id) => find.get(id) !== undefined);
 }
 
+/** 사진마다 보기용 파일의 크기. 없는 사진은 빠진다. */
+export function photoSizes(ids: string[]): Map<string, { width: number; height: number }> {
+  const find = db().prepare("SELECT width, height FROM photos WHERE id = ?");
+  const sizes = new Map<string, { width: number; height: number }>();
+  for (const id of ids) {
+    const row = find.get(id) as { width: number; height: number } | undefined;
+    if (row) sizes.set(id, { width: row.width, height: row.height });
+  }
+  return sizes;
+}
+
 /** 어느 글에도 쓰이지 않은 채 30일이 지난 사진을 지우고, 지운 수를 돌려준다. */
 export async function cleanupOrphans(now: Date): Promise<number> {
   await removeTemporaryFiles(new Date(now.getTime() - DAY));

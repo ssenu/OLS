@@ -56,6 +56,13 @@ body {
   place-items: center;
 }
 
+/* 하늘은 화면 크기로 고정하고 내용만 스크롤한다. */
+.home-sky {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+}
+
 .home main {
   display: grid;
   gap: 12px;
@@ -94,6 +101,19 @@ body {
   margin: 12px 0 8px;
   font-size: 20px;
   font-weight: 600;
+}
+
+.home ul {
+  margin: 0;
+  padding: 6px 18px;
+  list-style: none;
+}
+
+.home li a {
+  display: block;
+  padding: 10px 0;
+  color: inherit;
+  font-size: 14px;
 }
 
 .home footer {

@@ -1,0 +1,157 @@
+"use client";
+
+import { usePathname, useRouter } from "next/navigation";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { CloseButton } from "./CloseButton";
+import { Sky } from "./Sky";
+import "./post.css";
+
+type PostShellValue = {
+  /** 글을 닫고 열기 전의 화면으로 간다. refresh: 닫힌 뒤 그 화면의 내용을 서버에서 다시 받는다. */
+  close(options?: { refresh?: boolean }): void;
+  /** 글이 스크롤되는 상자. 글이 닫히거나 바뀌어도 같은 요소다. */
+  scrollerRef: RefObject<HTMLDivElement | null>;
+  /** 열린 글의 노래 자리. 노래가 없는 글이거나 닫혀 있으면 null. */
+  songSlotRef: RefObject<HTMLDivElement | null>;
+};
+
+const PostShellContext = createContext<PostShellValue | null>(null);
+
+export function usePostShell(): PostShellValue {
+  const value = useContext(PostShellContext);
+  if (!value) throw new Error("usePostShell은 PostShell 안에서만 쓸 수 있어요.");
+  return value;
+}
+
+/**
+ * 방문 기록의 칸마다, 그 칸의 글을 앱 안에서 열었는지 적어 두는 이름.
+ * 바로 앞 칸이 우리 화면일 때만 뒤로 가기로 닫을 수 있다. 뒤로/앞으로 가기나 새로고침 뒤에도 남는다.
+ */
+const OPENED_IN_APP = "olsOpenedInApp";
+
+/**
+ * 글을 보여주는 전체 화면. 루트 레이아웃에 있어서 어디로 옮겨 가도 사라지지 않고, /post/<id>일 때만 보인다.
+ * background는 글 뒤에 남는 지도나 목록, children은 @modal의 글이다.
+ */
+export function PostShell({ background, children }: { background: ReactNode; children: ReactNode }) {
+  const router = useRouter();
+  const postId = /^\/post\/([^/]+)$/.exec(usePathname())?.[1];
+  const open = postId !== undefined;
+
+  const behindRef = useRef<HTMLDivElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const songSlotRef = useRef<HTMLDivElement>(null);
+  /** 뒤쪽 화면에서 마지막으로 누른 것. Safari는 누른 링크에 초점을 주지 않아서 activeElement로는 알 수 없다. */
+  const openerRef = useRef<HTMLElement>(null);
+  const openedInApp = useRef(false);
+  const closing = useRef(false);
+  const refreshOnClose = useRef(false);
+  /** 바로 전에 그린 글. 처음 그릴 때는 undefined, 닫혀 있었으면 null. */
+  const lastPost = useRef<string | null>(undefined);
+
+  const close = useCallback<PostShellValue["close"]>(
+    ({ refresh = false } = {}) => {
+      if (lastPost.current === null) {
+        // 기다리는 사이에 이미 닫혔다.
+        if (refresh) router.refresh();
+        return;
+      }
+      refreshOnClose.current ||= refresh;
+      // 거듭 불려도 한 번만 뒤로 간다.
+      if (closing.current) return;
+      closing.current = true;
+      if (openedInApp.current) router.back();
+      else router.push("/", { scroll: false });
+    },
+    [router],
+  );
+
+  useLayoutEffect(() => {
+    const previous = lastPost.current;
+    const current = open ? postId : null;
+    if (previous === current) return;
+    lastPost.current = current;
+    closing.current = false;
+
+    if (current !== null) {
+      const saved: boolean | undefined = window.history.state?.[OPENED_IN_APP];
+      // 적힌 것이 없으면 새 칸이다. 이전/다음으로 넘긴 글은 처음 연 글을 따른다.
+      if (saved !== undefined) openedInApp.current = saved;
+      else if (!previous) openedInApp.current = previous === null;
+      const scroller = scrollerRef.current!;
+      // 서버가 보낸 글은 화면이 준비되기 전에 읽기 시작했을 수 있어서 올리지 않는다.
+      if (previous !== undefined) scroller.scrollTop = 0;
+      scroller.querySelector("h1")?.focus({ preventScroll: true });
+    } else if (previous) {
+      openerRef.current?.focus({ preventScroll: true });
+      if (refreshOnClose.current) router.refresh();
+      refreshOnClose.current = false;
+    }
+  }, [open, postId, router]);
+
+  // Next가 방문 기록을 고쳐 쓰면 지워지므로 그릴 때마다 확인한다.
+  useEffect(() => {
+    const { state } = window.history;
+    if (open && state?.[OPENED_IN_APP] !== openedInApp.current) {
+      window.history.replaceState({ ...state, [OPENED_IN_APP]: openedInApp.current }, "");
+    }
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      // 열린 창은 브라우저가 닫는다. 누르고 있는 동안 되풀이되는 신호로 글까지 닫지 않는다.
+      if (event.repeat || document.querySelector("dialog[open]")) return;
+      close();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [open, close]);
+
+  // 글이 열리면 문서의 스크롤바가 사라진다. 뒤쪽 화면이 넓어지지 않게 비워 둘 폭을 미리 재 둔다(post.css).
+  useEffect(() => {
+    if (open) return;
+    const behind = behindRef.current!;
+    const observer = new ResizeObserver(() => {
+      const width = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+      behind.style.setProperty("--scrollbar", `${width}px`);
+    });
+    observer.observe(behind);
+    return () => observer.disconnect();
+  }, [open]);
+
+  const rememberOpener = (event: MouseEvent) => {
+    openerRef.current = (event.target as Element).closest<HTMLElement>("a, button, [tabindex]");
+  };
+
+  const value = useMemo(() => ({ close, scrollerRef, songSlotRef }), [close]);
+
+  return (
+    <PostShellContext value={value}>
+      {/* 뒤쪽 화면보다 먼저 두어서, 공유 링크로 들어왔을 때 첫 화면이 먼저 그려지지 않게 한다. */}
+      <div className="post-shell" data-open={open || undefined}>
+        {open && (
+          <>
+            {/* 색은 PostSky가 정한다. 다음 글로 넘어가도 이 요소가 남아서 하늘이 서서히 바뀐다. */}
+            <div className="post-sky ols-scope">
+              <Sky />
+            </div>
+            <CloseButton onClick={() => close()} />
+          </>
+        )}
+        <div ref={scrollerRef} className="post-scroller">
+          {open && <div className="post-paper ols-card">{children}</div>}
+        </div>
+      </div>
+      <div ref={behindRef} className="post-behind" inert={open} onClickCapture={rememberOpener}>
+        {background}
+      </div>
+    </PostShellContext>
+  );
+}
+
+/** PostView가 노래 정보 옆에 두는 빈 자리. */
+export function SongSlot() {
+  return <div ref={usePostShell().songSlotRef} className="post-song-slot" />;
+}

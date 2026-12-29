@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Cover } from "../components/Cover";
 import { LoginLink } from "../components/LoginLink";
 import { Sky, SkyScope } from "../components/Sky";
@@ -9,10 +10,13 @@ import { getIntro } from "../server/settings";
 
 export default async function HomePage() {
   const user = await currentUser();
-  const post = listPosts({ limit: 1 }).items[0];
+  const { items } = listPosts({});
+  const post = items[0];
   return (
     <SkyScope sky={skyOf(post ?? null)} className="home">
-      <Sky />
+      <div className="home-sky">
+        <Sky />
+      </div>
       <main>
         <header className="ols-panel">
           <h1>OLS</h1>
@@ -26,6 +30,17 @@ export default async function HomePage() {
             <h2>{post.title}</h2>
             <WeatherChip weather={post.weather} temp={post.temp} time={post.time} />
           </article>
+        )}
+        {post && (
+          <ul className="ols-card">
+            {items.map(({ id, title }) => (
+              <li key={id}>
+                <Link href={`/post/${id}`} scroll={false}>
+                  {title}
+                </Link>
+              </li>
+            ))}
+          </ul>
         )}
         <footer className="ols-panel">
           <LoginLink loggedIn={user !== null} />

@@ -8,6 +8,11 @@ export function isDate(s: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(s);
 }
 
+/** "2026-11-23" → "2026.11.23". 글자만 바꾸므로 서버와 브라우저의 시간대와 상관없다. */
+export function formatDate(date: string): string {
+  return date.replaceAll("-", ".");
+}
+
 /** date가 now의 UTC 날짜보다 며칠 전인지. 앞날이면 음수. */
 export function daysAgo(date: string, now: Date): number {
   return Math.floor(now.getTime() / DAY_MS) - Date.parse(`${date}T00:00:00Z`) / DAY_MS;

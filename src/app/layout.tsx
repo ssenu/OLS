@@ -5,6 +5,7 @@ import "@fontsource/outfit/200.css";
 import "@fontsource/outfit/300.css";
 import "@fontsource/outfit/400.css";
 import "@fontsource/outfit/600.css";
+import { PostShell } from "../components/PostShell";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -17,8 +18,7 @@ export default function RootLayout({ children, modal }: { children: ReactNode; m
   return (
     <html lang="ko">
       <body>
-        {children}
-        {modal}
+        <PostShell background={children}>{modal}</PostShell>
       </body>
     </html>
   );

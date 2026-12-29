@@ -39,8 +39,8 @@ test("로그인한 사람이 /login을 열면 next로 바로 간다", async ({ p
   await page.goto("/login?next=%2F%2Fevil.example");
   await expect(page).toHaveURL("/");
 
-  // 한글 주소도 옮겨 갈 수 있다 (아직 없는 화면이라 404).
-  const res = await page.goto("/login?next=%2Fblog%2F%EC%9A%B0%EB%A6%AC");
+  // 한글 주소도 옮겨 갈 수 있다 (없는 화면이라 404).
+  const res = await page.goto("/login?next=%2F%EC%9A%B0%EB%A6%AC");
   expect(res!.status()).toBe(404);
-  await expect(page).toHaveURL("/blog/%EC%9A%B0%EB%A6%AC");
+  await expect(page).toHaveURL("/%EC%9A%B0%EB%A6%AC");
 });

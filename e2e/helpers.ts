@@ -1,6 +1,8 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
+import sharp from "sharp";
+import type { PostInput } from "../src/lib/types";
 import { openDb, seedBoards, transaction } from "../src/server/db";
 
 const fakeYouTube = fileURLToPath(new URL("./fake-youtube.js", import.meta.url));
@@ -34,6 +36,57 @@ export async function login(page: Page) {
   const origin = new URL((await page.request.get("/api/health")).url()).origin;
   const res = await page.request.post("/api/login", { data: e2eAccount, headers: { origin } });
   if (!res.ok()) throw new Error(`시험 로그인에 실패했어요: ${res.status()}`);
+}
+
+/** 처음 설치하면 있는 게시판들의 ID: "데이트"(핀 켬, 장소 필수), "일상"(핀 끔) */
+function boardIds(): string[] {
+  const database = openDb(resolve(e2eData, "ols.db"));
+  try {
+    return (database.prepare("SELECT id FROM boards ORDER BY position").all() as { id: string }[]).map((row) => row.id);
+  } finally {
+    database.close();
+  }
+}
+
+/**
+ * 로그인하고, 글과 사진을 저장하는 함수를 준다.
+ * 날짜를 안 적으면 모두 같은 날이라서 나중에 저장한 글이 더 최신 글이다.
+ */
+export async function writer(page: Page) {
+  await login(page);
+  const origin = new URL((await page.request.get("/api/health")).url()).origin;
+  const [datingBoard, dailyBoard] = boardIds() as [string, string];
+
+  /** "데이트"에 글을 저장하고 ID를 준다. 안 적은 칸은 빈 글의 값이다. */
+  async function savePost(input: Partial<PostInput> = {}): Promise<string> {
+    const data: PostInput = {
+      boardId: datingBoard,
+      title: "함께 걸은 날",
+      date: "2024-05-05",
+      time: "day",
+      weather: null,
+      temp: null,
+      place: { name: "서울숲", lat: 37.5444, lng: 127.0374 },
+      song: null,
+      blocks: [],
+      coverPhotoId: null,
+      ...input,
+    };
+    const res = await page.request.post("/api/posts", { data, headers: { origin } });
+    if (res.status() !== 201) throw new Error(`시험 글을 저장하지 못했어요: ${await res.text()}`);
+    return ((await res.json()) as { id: string }).id;
+  }
+
+  /** 그 크기의 사진을 그려서 올리고 ID를 준다. svg를 주면 그 그림을 쓴다. */
+  async function savePhoto(width: number, height: number, svg?: string): Promise<string> {
+    const image = svg ? sharp(Buffer.from(svg)).resize(width, height) : sharp({ create: { width, height, channels: 3, background: "#468" } });
+    const file = { name: "photo.jpg", mimeType: "image/jpeg", buffer: await image.jpeg().toBuffer() };
+    const res = await page.request.post("/api/photos", { multipart: { file }, headers: { origin } });
+    if (res.status() !== 201) throw new Error(`시험 사진을 올리지 못했어요: ${await res.text()}`);
+    return ((await res.json()) as { id: string }).id;
+  }
+
+  return { savePost, savePhoto, dailyBoard };
 }
 
 /** 브라우저가 직접 받는 바깥 자원(지도 스타일, 유튜브)을 가짜로 바꾼다. 화면을 열기 전에 부른다. */

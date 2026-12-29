@@ -11,7 +11,7 @@ export function Cover({ photoId, sky, size }: { photoId: string | null; sky: Sky
   if (photoId !== null) return <img className="ols-cover" src={photoUrl(photoId, size)} alt="" loading="lazy" />;
   return (
     <div className="ols-cover ols-cover-sky" style={skyVars(sky)}>
-      <WeatherIcon weather={sky.weather} />
+      <WeatherIcon weather={sky.weather} time={sky.time} />
     </div>
   );
 }
