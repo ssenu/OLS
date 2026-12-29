@@ -11,6 +11,7 @@
     "dev": "next dev",
     "prebuild": "node scripts/copy-maplibre.mjs",
     "build": "next build",
+    "postbuild": "node scripts/drop-env.mjs .next/standalone",
     "start": "next start",
     "test": "vitest run",
     "e2e": "playwright test",
