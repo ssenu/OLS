@@ -22,27 +22,91 @@ body {
   cursor: pointer;
 }
 
-.login {
-  max-width: 320px;
-  margin: 0 auto;
-  padding: 48px 20px;
+/* ---------- 로그인과 없는 화면: 블로그 목록과 같은 하늘색 위의 유리 한 장 ---------- */
+
+/* 문서 끝을 지나 당겨도 흰 바탕이 보이지 않게 */
+html:has(.plain) {
+  background: #eaf2fb;
 }
 
-.login form,
-.login label {
+.plain {
+  min-height: 100dvh;
+  padding: 14vh 16px 32px;
+  color: #10233f;
+  background: linear-gradient(180deg, #cfe3f8, #eaf2fb);
+}
+
+.plain-paper {
+  max-width: 340px;
+  margin: 0 auto;
+  padding: 26px 24px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 18px 40px -24px rgba(30, 70, 130, 0.55);
+}
+
+.plain h1 {
+  margin: 0 0 18px;
+  font-size: 22px;
+}
+
+.plain p {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.plain form,
+.plain label {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.login form {
+.plain form {
   gap: 16px;
 }
 
 /* 16px보다 작으면 iOS가 입력할 때 화면을 확대한다. */
-.login input,
-.login button {
+.plain input,
+.plain button {
+  min-height: 44px;
   padding: 10px 12px;
+  border: 1px solid #7088a8;
+  border-radius: 12px;
+  color: inherit;
+  background: #fff;
   font: inherit;
   font-size: 16px;
+}
+
+.plain button {
+  border-color: transparent;
+  color: #fff;
+  background: #1a62e6;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.plain button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.plain [role="alert"] {
+  color: #a81f1f;
+}
+
+.plain a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 8px;
+  color: #3f5675;
+  font-size: 14px;
+}
+
+.plain :is(a, button, input):focus-visible {
+  outline: 2px solid #1a62e6;
+  outline-offset: 2px;
 }

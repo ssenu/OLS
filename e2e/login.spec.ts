@@ -48,3 +48,21 @@ test("로그인한 사람이 /login을 열면 next로 바로 간다", async ({ p
   expect(res!.status()).toBe(404);
   await expect(page).toHaveURL("/%EC%9A%B0%EB%A6%AC");
 });
+
+test("로그인과 없는 화면도 하늘빛 유리 위에 있고, 첫 화면으로 돌아가는 길이 있다", async ({ page }) => {
+  for (const path of ["/login", "/zzz"]) {
+    await page.goto(path);
+    const back = page.getByRole("link", { name: "첫 화면으로 가기" });
+    await expect(back).toBeVisible();
+    const paper = (await page.locator(".plain-paper").boundingBox())!;
+    const { width } = page.viewportSize()!;
+    // 가운데에 있고, 글자가 화면 끝에 붙지 않는다.
+    expect(Math.abs(paper.x * 2 + paper.width - width), path).toBeLessThanOrEqual(1);
+    expect((await page.locator(".plain h1").boundingBox())!.x - paper.x, path).toBeGreaterThanOrEqual(16);
+    for (const target of await page.locator(".plain :is(a, button, input)").all()) {
+      expect((await target.boundingBox())!.height, `${path} ${await target.evaluate((el) => el.outerHTML)}`).toBeGreaterThanOrEqual(44);
+    }
+    await back.click();
+    await expect(page).toHaveURL("/");
+  }
+});

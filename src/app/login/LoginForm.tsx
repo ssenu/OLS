@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 
 export function LoginForm({ next }: { next: string }) {
@@ -33,23 +34,26 @@ export function LoginForm({ next }: { next: string }) {
   }
 
   return (
-    <main className="login">
-      <h1>로그인</h1>
-      {/* method="post": 어떤 경우에도 계정 정보가 주소에 남지 않게 */}
-      <form method="post" onSubmit={submit}>
-        <label>
-          아이디
-          <input name="username" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
-        </label>
-        <label>
-          비밀번호
-          <input name="password" type="password" autoComplete="current-password" required />
-        </label>
-        {error && <p role="alert">{error}</p>}
-        <button type="submit" disabled={!ready || sending}>
-          로그인
-        </button>
-      </form>
+    <main className="plain">
+      <div className="plain-paper">
+        <h1>로그인</h1>
+        {/* method="post": 어떤 경우에도 계정 정보가 주소에 남지 않게 */}
+        <form method="post" onSubmit={submit}>
+          <label>
+            아이디
+            <input name="username" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
+          </label>
+          <label>
+            비밀번호
+            <input name="password" type="password" autoComplete="current-password" required />
+          </label>
+          {error && <p role="alert">{error}</p>}
+          <button type="submit" disabled={!ready || sending}>
+            로그인
+          </button>
+        </form>
+        <Link href="/">첫 화면으로 가기</Link>
+      </div>
     </main>
   );
 }
