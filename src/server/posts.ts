@@ -1,0 +1,211 @@
+import type { Block, Place, Post, PostInput, PostLink, PostSummary } from "../lib/types";
+import { db, newId, transaction } from "./db";
+
+const PAGE_SIZE = 12;
+const EXCERPT_LENGTH = 120;
+
+type PostRow = {
+  id: string;
+  board_id: string;
+  title: string;
+  date: string;
+  time: Post["time"];
+  weather: Post["weather"];
+  temp: number | null;
+  place_name: string | null;
+  lat: number | null;
+  lng: number | null;
+  song: string | null;
+  blocks: string;
+  cover_photo_id: string | null;
+  author: string;
+  created_at: string;
+  updated_at: string;
+};
+type SummaryRow = PostRow & { board_name: string };
+
+const toPost = (row: PostRow): Post => ({
+  id: row.id,
+  boardId: row.board_id,
+  title: row.title,
+  date: row.date,
+  time: row.time,
+  weather: row.weather,
+  temp: row.temp,
+  place: row.lat === null ? null : { name: row.place_name!, lat: row.lat, lng: row.lng! },
+  song: row.song === null ? null : JSON.parse(row.song),
+  blocks: JSON.parse(row.blocks),
+  coverPhotoId: row.cover_photo_id,
+  author: row.author,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+});
+
+/** 글에 놓인 순서대로의 사진 ID */
+const blockPhotoIds = (blocks: Block[]): string[] =>
+  blocks.flatMap((block) => (block.type === "photo" ? [block.photoId] : block.type === "pair" ? block.photoIds : []));
+
+const photoIdsOf = (post: Post): string[] => [
+  ...blockPhotoIds(post.blocks),
+  ...(post.coverPhotoId === null ? [] : [post.coverPhotoId]),
+];
+
+/** 첫 글 조각의 앞부분. 이모지가 잘리지 않게 눈에 보이는 글자 단위로 센다. */
+function excerptOf(blocks: Block[]): string {
+  const block = blocks.find((b) => b.type === "text");
+  if (!block) return "";
+  const text = block.runs
+    .map((run) => run.text)
+    .join("")
+    .replace(/\r\n|\r|\n/g, " ");
+  let excerpt = "";
+  let count = 0;
+  for (const { segment } of new Intl.Segmenter("ko").segment(text)) {
+    if (count++ === EXCERPT_LENGTH) break;
+    excerpt += segment;
+  }
+  return excerpt;
+}
+
+function toSummary(row: SummaryRow): PostSummary {
+  const post = toPost(row);
+  const { id, boardId, title, date, time, weather, temp, place, song } = post;
+  const cover = post.coverPhotoId ?? blockPhotoIds(post.blocks)[0] ?? null;
+  return { id, boardId, boardName: row.board_name, title, date, time, weather, temp, place, song, cover, excerpt: excerptOf(post.blocks) };
+}
+
+/** PostInput을 저장하는 열의 값. 아래 INSERT, UPDATE의 열 순서와 같다. */
+const inputValues = (input: PostInput) => [
+  input.boardId,
+  input.title,
+  input.date,
+  input.time,
+  input.weather,
+  input.temp,
+  input.place?.name ?? null,
+  input.place?.lat ?? null,
+  input.place?.lng ?? null,
+  input.song === null ? null : JSON.stringify(input.song),
+  JSON.stringify(input.blocks),
+  input.coverPhotoId,
+];
+
+/** 지금 시각. 단, previous보다는 항상 뒤다. */
+function timeAfter(previous: string | null): string {
+  const floor = previous === null ? 0 : Date.parse(previous) + 1;
+  return new Date(Math.max(Date.now(), floor)).toISOString();
+}
+
+export function getPost(id: string): Post | null {
+  const row = db().prepare("SELECT * FROM posts WHERE id = ?").get(id) as PostRow | undefined;
+  return row ? toPost(row) : null;
+}
+
+export function createPost(input: PostInput, author: string): Post {
+  return transaction(db(), () => {
+    // 같은 순간에 올려도 나중에 쓴 글이 뒤가 되게 만든 시각을 겹치지 않게 한다.
+    const { latest } = db().prepare("SELECT MAX(created_at) AS latest FROM posts").get() as { latest: string | null };
+    const now = timeAfter(latest);
+    const row = db()
+      .prepare(
+        `INSERT INTO posts (board_id, title, date, time, weather, temp, place_name, lat, lng, song, blocks, cover_photo_id,
+           id, author, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+      )
+      .get(...inputValues(input), newId(), author, now, now) as PostRow;
+    return toPost(row);
+  });
+}
+
+export function updatePost(id: string, input: PostInput, expectedUpdatedAt: string): Post | "conflict" | "not-found" {
+  return transaction(db(), () => {
+    const current = getPost(id);
+    if (!current) return "not-found";
+    if (current.updatedAt !== expectedUpdatedAt) return "conflict";
+    const row = db()
+      .prepare(
+        `UPDATE posts SET board_id = ?, title = ?, date = ?, time = ?, weather = ?, temp = ?, place_name = ?, lat = ?, lng = ?,
+           song = ?, blocks = ?, cover_photo_id = ?, updated_at = ?
+         WHERE id = ? RETURNING *`,
+      )
+      .get(...inputValues(input), timeAfter(current.updatedAt), id) as PostRow;
+    return toPost(row);
+  });
+}
+
+/** 지운 글만 쓰던 사진 ID를 돌려준다. 파일을 지우는 것은 부르는 쪽 몫이다. */
+export function deletePost(id: string): { photoIds: string[] } | "not-found" {
+  return transaction(db(), () => {
+    const post = getPost(id);
+    if (!post) return "not-found";
+    db().prepare("DELETE FROM posts WHERE id = ?").run(id);
+    const stillUsed = usedPhotoIds();
+    return { photoIds: [...new Set(photoIdsOf(post))].filter((photoId) => !stillUsed.has(photoId)) };
+  });
+}
+
+export function usedPhotoIds(): Set<string> {
+  const rows = db().prepare("SELECT * FROM posts").all() as PostRow[];
+  return new Set(rows.flatMap((row) => photoIdsOf(toPost(row))));
+}
+
+// 목록의 순서는 (date, created_at, id) 내림차순. 이어 읽기와 이전/다음 글도 같은 순서를 쓴다.
+const SUMMARY = "SELECT posts.*, boards.name AS board_name FROM posts JOIN boards ON boards.id = posts.board_id";
+const NEWEST_FIRST = "ORDER BY date DESC, created_at DESC, posts.id DESC";
+
+type Position = [date: string, createdAt: string, id: string];
+
+const encodeCursor = (row: PostRow) => Buffer.from(JSON.stringify([row.date, row.created_at, row.id])).toString("base64url");
+
+/** 읽을 수 없으면 null */
+function decodeCursor(cursor: string): Position | null {
+  try {
+    const value: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString());
+    const valid = Array.isArray(value) && value.length === 3 && value.every((part) => typeof part === "string");
+    return valid ? (value as Position) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function listPosts(options: { boardId?: string; cursor?: string; limit?: number }): { items: PostSummary[]; next: string | null } {
+  const { boardId, cursor, limit = PAGE_SIZE } = options;
+  const conditions: string[] = [];
+  const params: string[] = [];
+  if (boardId !== undefined) {
+    conditions.push("board_id = ?");
+    params.push(boardId);
+  }
+  const after = cursor === undefined ? null : decodeCursor(cursor);
+  if (after) {
+    conditions.push("(date, created_at, posts.id) < (?, ?, ?)");
+    params.push(...after);
+  }
+  const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+  // 다음 쪽이 있는지 보려고 하나를 더 읽는다.
+  const rows = db()
+    .prepare(`${SUMMARY} ${where} ${NEWEST_FIRST} LIMIT ?`)
+    .all(...params, limit + 1) as SummaryRow[];
+  const page = rows.slice(0, limit);
+  return { items: page.map(toSummary), next: rows.length > limit ? encodeCursor(page.at(-1)!) : null };
+}
+
+export function neighbors(id: string): { prev: PostLink | null; next: PostLink | null } {
+  const current = db().prepare("SELECT date, created_at, id FROM posts WHERE id = ?").get(id) as PostRow | undefined;
+  if (!current) return { prev: null, next: null };
+  const find = (where: string, order: string): PostLink | null => {
+    const row = db()
+      .prepare(`SELECT id, title FROM posts WHERE (date, created_at, id) ${where} (?, ?, ?) ORDER BY ${order} LIMIT 1`)
+      .get(current.date, current.created_at, current.id) as PostLink | undefined;
+    return row ? { id: row.id, title: row.title } : null;
+  };
+  return {
+    prev: find("<", "date DESC, created_at DESC, id DESC"),
+    next: find(">", "date, created_at, id"),
+  };
+}
+
+export function listPins(): (PostSummary & { place: Place })[] {
+  const rows = db().prepare(`${SUMMARY} WHERE boards.show_pins = 1 AND lat IS NOT NULL ${NEWEST_FIRST}`).all() as SummaryRow[];
+  return rows.map(toSummary) as (PostSummary & { place: Place })[];
+}
