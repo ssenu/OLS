@@ -867,9 +867,9 @@ test("핀 꺼진 게시판의 글은 지도에 없다", async ({ page }, info) =
   await openStill(page);
   await expect(pin(page, CAFE)).toBeVisible();
   await expect(pins(page)).toHaveCount(1);
-  // 최근 기록에는 있다.
+  // 최근 기록에는 있다. 시트가 열리는 동안에는 사라지는 요약에도 같은 제목이 있어서, 목록에서만 찾는다.
   if (info.project.name === "phone") await handle(page).tap();
-  await expect(link(behind(page), "일상의 바다")).toBeVisible();
+  await expect(link(page.locator(".landing-records"), "일상의 바다")).toBeVisible();
 });
 
 test("글이 없으면 한국 전체와 맑은 낮, '아직 글이 없어요'", async ({ page }, info) => {
