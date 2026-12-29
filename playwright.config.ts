@@ -23,7 +23,7 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
-      // 지난 실행의 데이터를 지우고, 배포와 같은 빌드 결과를 띄운다.
+      // 지난 실행의 데이터를 지우고, 프로덕션 빌드를 next start로 띄운다 (배포의 standalone server.js와는 다르다).
       command: `node -e "fs.rmSync('.e2e-data',{recursive:true,force:true})" && npm run build && npm start -- -p ${new URL(APP_URL).port} -H 127.0.0.1`,
       url: `${APP_URL}/api/health`,
       timeout: 180_000,
