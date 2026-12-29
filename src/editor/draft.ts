@@ -70,3 +70,34 @@ export function clearDraft(key: string): void {
     // 저장 공간을 못 쓰면 지울 것도 없다.
   }
 }
+
+/**
+ * 화면 하나가 글을 보관하는 일. 마지막으로 읽거나 쓴 보관본을 기억해서, 그 뒤에 다른 화면이 쓰거나 지운 것을 알아본다.
+ * savedAt: 이 화면이 읽은 보관본의 것. 없었으면 null
+ */
+export function draftKeeper(key: string, savedAt: string | null) {
+  let known = savedAt;
+  let stopped = false;
+  /** 이 화면의 글은 더 보관하지 않는다. */
+  const stop = () => {
+    stopped = true;
+  };
+  return {
+    stop,
+    /** 보관할 것이 없는 글(null)이면 보관본을 지운다. 보관하지 못하면 false */
+    keep(draft: Draft | null): boolean {
+      if (stopped) return true;
+      if (draft === null) clearDraft(key);
+      else if (!saveDraft(key, draft)) return false;
+      known = draft?.savedAt ?? null;
+      return true;
+    },
+    /** 글을 비웠거나 다 올렸다. 보관본을 지우고 그만둔다. */
+    discard() {
+      stop();
+      clearDraft(key);
+    },
+    /** 이 화면의 글을 이어서 쓰면 안 된다: 보관본이 이 화면이 아는 것과 다르거나, 이미 그만두었다. */
+    outdated: () => stopped || (loadDraft(key)?.savedAt ?? null) !== known,
+  };
+}

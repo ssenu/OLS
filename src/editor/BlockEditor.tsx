@@ -18,12 +18,14 @@ type Props = {
   /** 서버에서 찾을 수 없던 사진 */
   missing: ReadonlySet<string>;
   onMissing: (photoId: string) => void;
+  /** 글을 이 기기에 보관하지 못하고 있다 */
+  notKept: boolean;
 };
 
 const NOTHING_MISSING: ReadonlySet<string> = new Set();
 
 /** 본문: 조각을 넣는 단추들과, 옮기고 지울 수 있는 조각들 */
-export function BlockEditor({ blocks, change, uploader, missing, onMissing }: Props) {
+export function BlockEditor({ blocks, change, uploader, missing, onMissing, notKept }: Props) {
   const { actions, used, openPoint, removing, stopRemoving, notice, spoken, rootRef, fileRef } = useBlockActions(blocks, change, uploader);
   const [dragging, setDragging] = useState<string | null>(null);
   // 손잡이의 touch-action이 none이라서, 거기서 시작한 손가락만 조각을 끌고 나머지는 화면을 스크롤한다.
@@ -69,6 +71,10 @@ export function BlockEditor({ blocks, change, uploader, missing, onMissing }: Pr
           <InsertButtons onPick={insertAfterUsed} />
           <BoldButton />
         </div>
+        {/* 위에 붙어 있는 여기라야 긴 글의 어디를 쓰고 있어도 보인다. */}
+        <p className="write-problem" role="status">
+          {notKept && "이 기기에 글을 보관하지 못하고 있어요. 다 올릴 때까지 이 화면을 닫지 마세요."}
+        </p>
         <p role="status">{notice}</p>
       </div>
 

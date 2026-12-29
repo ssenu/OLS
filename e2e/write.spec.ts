@@ -2,7 +2,7 @@ import { expect, test, type Browser, type Locator, type Page, type Route } from 
 import sharp from "sharp";
 import type { Draft } from "../src/editor/draft";
 import type { Block, Run } from "../src/lib/types";
-import { login, mockBrowserServices, resetData, writer } from "./helpers";
+import { e2eAccount, login, mockBrowserServices, resetData, writer } from "./helpers";
 
 let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
@@ -861,22 +861,46 @@ test.describe("사진", () => {
     await expectKinds(page, "글", "사진 나란히");
   });
 
-  test("로그인이 풀리면 알려주고 로그인으로 데려간다. 글은 남아 있다", async ({ page }) => {
+  test("로그인이 풀리면 새 탭에서 로그인하고 돌아와 다시 보낸다. 고른 사진은 그대로 있다", async ({ page }) => {
     await writeTexts(page, "밤새 쓴 글");
     await page.context().clearCookies();
-    await choose(page, () => tool(page, "사진").click(), [await draw("a.jpg", 40)]);
-    const failed = block(page, 2);
-    await expect(failed.getByText("로그인이 풀렸어요. 다시 로그인해 주세요.")).toBeVisible();
-    await caption(failed).fill("창가");
-    await failed.getByRole("link", { name: "로그인" }).click();
-    await expect(page).toHaveURL("/login?next=%2Fwrite");
+    await choose(page, () => tool(page, "사진").click(), [await draw("a.jpg", 40), await draw("b.jpg", 41)]);
+    const failed = [block(page, 2), block(page, 3)] as const;
+    for (const each of failed) await expect(each.getByText("로그인이 풀렸어요. 새 탭에서 로그인한 뒤, 여기로 돌아와 ‘다시 시도’를 눌러 주세요.")).toBeVisible();
 
-    await login(page);
-    await page.reload();
+    // 이 화면을 떠나면 사진을 잃으므로 묻는다.
+    const asked = page.waitForEvent("dialog");
+    await page.evaluate(() => void setTimeout(() => location.reload()));
+    const dialog = await asked;
+    expect(dialog.type()).toBe("beforeunload");
+    await dialog.dismiss();
+
+    const [tab] = await Promise.all([page.context().waitForEvent("page"), failed[0].getByRole("link", { name: "로그인" }).click()]);
+    await mockBrowserServices(tab);
+    // 새 탭이 /write로 가면 두 탭이 보관본 하나를 함께 쓰게 된다.
+    await expect(tab).toHaveURL("/login?next=/blog");
+    await tab.getByLabel("아이디").fill(e2eAccount.id);
+    await tab.getByLabel("비밀번호").fill(e2eAccount.password);
+    await tab.getByRole("button", { name: "로그인" }).click();
+    await expect(tab).toHaveURL("/blog");
+    await tab.close();
+
     await expect(page).toHaveURL("/write");
-    await expect(page.getByText("쓰던 글을 이어서 쓰고 있어요")).toBeVisible();
     await expect(text(block(page, 1))).toHaveText("밤새 쓴 글");
-    // 올라가지 못한 사진은 보관할 수 없으므로 다시 고르게 한다.
+    for (const each of failed) await each.getByRole("button", { name: "다시 시도" }).click();
+    await expectSent(failed[0], 40);
+    await expectSent(failed[1], 41);
+    await expect(publish(page)).toBeEnabled();
+  });
+
+  test("올라가지 못한 사진은 보관할 수 없다. 자리와 설명은 남기고 다시 고르게 한다", async ({ page }) => {
+    const photos = await holdPhotos(page);
+    await choose(page, () => tool(page, "사진").click(), [await draw("a.jpg", 40)]);
+    await (await photos.take()).abort("internetdisconnected");
+    await caption(block(page, 2)).fill("창가");
+    page.once("dialog", (dialog) => void dialog.accept());
+    await page.reload();
+    await expect(page.getByText("쓰던 글을 이어서 쓰고 있어요")).toBeVisible();
     await expect(caption(block(page, 2))).toHaveValue("창가");
     await expect(block(page, 2).getByRole("button", { name: "사진 고르기" })).toBeVisible();
     await expect(publish(page)).toBeDisabled();
@@ -1005,6 +1029,20 @@ test.describe("이어 쓰기", () => {
     await expect.poll(() => readDraft(page)).toBeNull();
   });
 
+  test("화면이 가려지는 순간 마지막 글자까지 보관한다", async ({ page }) => {
+    await open(page);
+    await writeTexts(page, "앞부분");
+    // 폰은 다른 앱으로 간 화면을 알리지 않고 없애기도 한다. 1초 뒤의 보관이 먼저 오지 않게 한 번에 한다.
+    const kept = await page.evaluate(async () => {
+      document.execCommand("insertText", false, " 마지막 글자까지");
+      await new Promise(requestAnimationFrame);
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+      return localStorage.getItem("ols-draft:new");
+    });
+    expect(kept).toContain("앞부분 마지막 글자까지");
+  });
+
   test("서버가 보낸 화면에는 입력 칸이 없어서, 준비되기 전에 친 글을 잃지 않는다", async ({ page }) => {
     const html = await (await page.request.get("/write")).text();
     expect(html).toContain("write-body");
@@ -1047,6 +1085,35 @@ test.describe("이어 쓰기", () => {
     await expect(text(page)).toHaveText("보관되지 않는 글");
   });
 
+  test("보관하지 못한다는 알림은 긴 글의 끝을 쓸 때도 보이고, 쓰는 조각을 가리지 않는다", async ({ page }) => {
+    const many = Array.from({ length: 25 }, (_, n): Block => ({ id: String(n), type: "text", runs: [{ text: `${n + 1}번째 글` }] }));
+    await plantDraft(page, JSON.stringify(draftOf({ title: "긴 글", blocks: many })));
+    await open(page);
+    await page.evaluate(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException("full", "QuotaExceededError");
+      };
+    });
+    await text(block(page, 25)).click();
+    await page.keyboard.type("에 더 쓴다");
+    const notice = page.getByText("이 기기에 글을 보관하지 못하고 있어요");
+    await expect(notice).toBeInViewport({ ratio: 1 });
+    const onTop = (el: HTMLElement) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+    };
+    expect(await notice.evaluate(onTop)).toBe(true);
+
+    // 위로 옮기며 스크롤해도 조각과 그 단추들이 알림 밑으로 들어가지 않는다.
+    await grip(block(page, 25)).focus();
+    for (let n = 25; n > 5; n--) await page.keyboard.press("ArrowUp");
+    const moved = block(page, 5);
+    await expect(text(moved)).toContainText("에 더 쓴다");
+    await expect(notice).toBeInViewport({ ratio: 1 });
+    const bottom = await tools(page).evaluate((el) => el.parentElement!.getBoundingClientRect().bottom);
+    await expect.poll(async () => (await moved.getByRole("button", { name: "위로" }).boundingBox())!.y).toBeGreaterThanOrEqual(bottom);
+  });
+
   test("서버에서 사라진 사진은 알려주고, 바꾸거나 지울 때까지 올리기를 막는다", async ({ page }) => {
     const { savePhoto } = await writer(page);
     const alive = await savePhoto(50, 60);
@@ -1068,6 +1135,114 @@ test.describe("이어 쓰기", () => {
     await expect(publish(page)).toBeDisabled();
     await block(page, 2).getByRole("button", { name: "둘째 사진 빼기" }).click();
     await expect(publish(page)).toBeEnabled();
+  });
+});
+
+/* ---------- 뒤로 가기 ---------- */
+
+// 브라우저는 떠난 화면을 그대로 두었다가 뒤로 가면 되살린다. 그 사이에 다른 /write에서 글을 더 썼을 수 있다.
+test.describe("뒤로 가기로 되살아난 화면", () => {
+  let cached: Browser;
+  let page: Page;
+  test.beforeEach(async ({ playwright, browserName, baseURL }) => {
+    test.skip(browserName !== "chromium", "화면을 되살리게 할 수 있는 시험용 브라우저는 Chromium뿐이다");
+    // Playwright는 이 기능을 꺼 두고 띄우고, 평소에 쓰는 작은 Chromium(headless shell)에는 이 기능이 없다.
+    cached = await playwright.chromium.launch({ channel: "chromium", ignoreDefaultArgs: ["--disable-back-forward-cache"] });
+    page = await cached.newPage({ baseURL, locale: "ko-KR" });
+    page.on("pageerror", (error) => pageErrors.push(error));
+    page.on("dialog", (dialog) => void dialog.accept());
+    await mockBrowserServices(page);
+    await page.addInitScript(() => addEventListener("pageshow", (event) => Object.assign(window, { revived: event.persisted })));
+    await login(page);
+    await page.goto("/blog");
+  });
+  test.afterEach(() => cached?.close());
+
+  const enter = async () => {
+    await page.getByRole("link", { name: "글쓰기" }).click();
+    await expect(title(page)).toBeVisible();
+  };
+  const leave = async () => {
+    await page.getByRole("link", { name: "나가기" }).click();
+    await expect(page).toHaveURL("/blog");
+  };
+  /** 되살아난 화면에는 load가 다시 오지 않아서 page.goBack()은 끝나지 않는다. */
+  const back = async (path: string) => {
+    await page.evaluate(() => void setTimeout(() => history.back()));
+    await expect(page).toHaveURL(path);
+  };
+  const expectRevived = () => expect.poll(() => page.evaluate(() => (window as { revived?: boolean }).revived)).toBe(true);
+  const append = async (more: string) => {
+    await text(page).click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(more);
+  };
+
+  test("그 사이에 더 쓴 글을 보여주고, 거기에 이어서 보관한다", async () => {
+    await enter();
+    await append("처음에 쓴 글");
+    await leave();
+    await enter();
+    await append(", 나중에 더 쓴 글");
+    // 목록을 지나 처음의 /write로
+    await back("/blog");
+    await back("/write");
+    await expectRevived();
+    await expect(text(page)).toHaveText("처음에 쓴 글, 나중에 더 쓴 글");
+    await append("!");
+    await expect.poll(() => keptRuns(page)).toEqual([{ text: "처음에 쓴 글, 나중에 더 쓴 글!" }]);
+  });
+
+  test("그 사이에 보관본이 없어졌으면 빈 글로 시작하고, 지운 글을 되살리지 않는다", async () => {
+    await enter();
+    await append("이미 올린 글");
+    await leave();
+    await enter();
+    await page.getByRole("button", { name: "비우기" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "비우기" }).click();
+    await expect(text(page)).toHaveText("");
+    await back("/blog");
+    await back("/write");
+    await expectRevived();
+    await expect(text(page)).toHaveText("");
+    await expect(page.getByText("쓰던 글을 이어서 쓰고 있어요")).toHaveCount(0);
+    expect(await readDraft(page)).toBeNull();
+    await append("새 글");
+    await expect.poll(() => keptRuns(page)).toEqual([{ text: "새 글" }]);
+  });
+
+  test("보관하지 못한 채 떠났던 화면이 되살아나도, 그 뒤에 보관한 글을 덮지 않는다", async () => {
+    await enter();
+    await append("보관한 글");
+    await expect.poll(() => keptRuns(page)).toEqual([{ text: "보관한 글" }]);
+    await page.evaluate(() => {
+      const { setItem } = Storage.prototype;
+      Storage.prototype.setItem = function (name, value) {
+        if (!(window as { revived?: boolean }).revived) throw new DOMException("full", "QuotaExceededError");
+        setItem.call(this, name, value);
+      };
+    });
+    await append("에 보관하지 못한 말");
+    await leave();
+    await enter();
+    await append(", 더 쓴 글");
+    await back("/blog");
+    await back("/write");
+    await expectRevived();
+    await expect(text(page)).toHaveText("보관한 글, 더 쓴 글");
+    expect(await keptRuns(page)).toEqual([{ text: "보관한 글, 더 쓴 글" }]);
+  });
+
+  test("그 사이에 달라진 것이 없으면 떠날 때의 화면 그대로다", async () => {
+    await enter();
+    await append("쓰던 글");
+    await title(page).evaluate((el) => el.setAttribute("data-same", "yes"));
+    await leave();
+    await back("/write");
+    await expectRevived();
+    await append("에 이어서");
+    await expect.poll(() => keptRuns(page)).toEqual([{ text: "쓰던 글에 이어서" }]);
+    await expect(title(page)).toHaveAttribute("data-same", "yes");
   });
 });
 

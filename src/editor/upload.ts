@@ -104,7 +104,7 @@ const SILENCE_MS = 120_000;
 /** 실패한 답을 사람에게 보일 까닭으로. 서버의 문장이 있으면 그것을 쓴다. */
 function failure(status: number, body: unknown): UploadError {
   const message = typeof (body as { error?: unknown } | null)?.error === "string" ? (body as { error: string }).error : null;
-  if (status === 401) return new UploadError("login", "로그인이 풀렸어요. 다시 로그인해 주세요.");
+  if (status === 401) return new UploadError("login", "로그인이 풀렸어요. 새 탭에서 로그인한 뒤, 여기로 돌아와 ‘다시 시도’를 눌러 주세요.");
   // 앞에 있는 Cloudflare가 거절하면 우리 문장이 없다.
   if (status === 413) return new UploadError("refused", message ?? TOO_LARGE);
   if (status === 415) return new UploadError("refused", message ?? "이 파일은 올릴 수 없어요");

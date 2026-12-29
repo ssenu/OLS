@@ -157,6 +157,8 @@ html:has(.write) {
 .write-tools p {
   margin: 6px 4px 2px;
   font-size: 13px;
+  /* 긴 문장이 단추 줄을 넓히지 않고 줄을 바꾼다. */
+  contain: inline-size;
 }
 
 .write-tools p:empty {
@@ -197,6 +199,11 @@ html:has(.write) {
 .write-blocks > li {
   /* 위에 붙은 단추 줄에 가리지 않는 곳까지 스크롤한다. */
   scroll-margin: 70px 0 60px;
+}
+
+/* 보관하지 못한다는 알림만큼 단추 줄이 높아졌을 때 */
+.write-tools:has(> .write-problem:not(:empty)) ~ .write-blocks > li {
+  scroll-margin-top: 100px;
 }
 
 .write-block {

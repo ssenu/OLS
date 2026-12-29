@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { clearDraft, saveDraft } from "./draft";
+import { draftKeeper } from "./draft";
 import { isBlank, toDraft, type PostState } from "./post-state";
 
 const PAUSE_MS = 1000;
 
 /**
  * 글을 이 기기에 보관한다. 마지막으로 바뀌고 1초 뒤에, 그리고 화면이 가려지거나 떠날 때는 바로.
- * failed: 지금 글을 보관하지 못했다. discard: 보관본을 지우고, 지금 글은 더 보관하지 않는다.
+ * savedAt: 불러온 보관본의 것. onOutdated: 이 화면의 글이 옛것이 되었으니 보관본을 다시 읽어야 한다.
+ * failed: 지금 글을 보관하지 못했다. discard: 보관본을 지우고, 이 화면의 글은 더 보관하지 않는다.
  */
-export function useDraft(key: string, post: PostState): { failed: boolean; discard: () => void } {
+export function useDraft(key: string, post: PostState, savedAt: string | null, onOutdated: () => void): { failed: boolean; discard: () => void } {
   const [failed, setFailed] = useState(false);
+  const [keeper] = useState(() => draftKeeper(key, savedAt));
   const latest = useRef(post);
   /** 보관본과 같은 글. 처음에는 불러온 글이라서, 바뀌기 전에는 보관하지 않는다. */
   const kept = useRef(post);
@@ -19,12 +21,10 @@ export function useDraft(key: string, post: PostState): { failed: boolean; disca
 
   const save = useCallback(() => {
     if (kept.current === latest.current) return;
-    let ok = true;
-    if (isBlank(latest.current)) clearDraft(key);
-    else ok = saveDraft(key, toDraft(latest.current, new Date().toISOString()));
+    const ok = keeper.keep(isBlank(latest.current) ? null : toDraft(latest.current, new Date().toISOString()));
     if (ok) kept.current = latest.current;
     setFailed(!ok);
-  }, [key]);
+  }, [keeper]);
 
   useEffect(() => {
     const timer = setTimeout(save, PAUSE_MS);
@@ -42,10 +42,16 @@ export function useDraft(key: string, post: PostState): { failed: boolean; disca
     };
   }, [save]);
 
-  const discard = useCallback(() => {
-    kept.current = latest.current;
-    clearDraft(key);
-  }, [key]);
+  // 브라우저가 뒤로 가기로 되살린 화면은 떠날 때의 글을 보여준다. 그 사이에 다른 화면에서 더 썼거나 올렸을 수 있다.
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted || !keeper.outdated()) return;
+      keeper.stop();
+      onOutdated();
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, [keeper, onOutdated]);
 
-  return { failed, discard };
+  return { failed, discard: keeper.discard };
 }

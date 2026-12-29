@@ -65,6 +65,12 @@ describe("붙여넣은 HTML", () => {
     expect(pasted('<span style="white-space-collapse: preserve">가\n나</span>')).toEqual([{ text: "가\n나" }]);
   });
 
+  test("클립보드의 표시로 붙은 <br>은 줄바꿈이 아니다", () => {
+    const mark = '<br class="Apple-interchange-newline">';
+    expect(pasted(`<p>첫 줄</p><br><p>셋째 줄</p>${mark}`)).toEqual([{ text: "첫 줄\n\n셋째 줄" }]);
+    expect(pasted(`${mark}<span>가</span>${mark}`)).toEqual([{ text: "가" }]);
+  });
+
   test("&nbsp;는 보통 공백으로", () => {
     expect(pasted("가&nbsp;&nbsp;나")).toEqual([{ text: "가  나" }]);
   });

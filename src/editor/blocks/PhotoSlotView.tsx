@@ -1,4 +1,3 @@
-import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { photoUrl } from "../../lib/photo-url";
 import type { PhotoSlot } from "../post-state";
@@ -66,14 +65,18 @@ function Preview({ file }: { file: File }) {
 }
 
 function UploadStatus({ upload: { file, status, progress, error }, onRetry, onChoose }: { upload: Upload; onRetry: () => void; onChoose: () => void }) {
-  const here = usePathname();
   if (status === "done") return null;
   if (status === "failed") {
     return (
       <div className="write-slot-trouble">
         <p role="alert">{error!.message}</p>
         <div>
-          {error!.kind === "login" && <a href={`/login?next=${encodeURIComponent(here)}`}>로그인</a>}
+          {/* 이 화면을 떠나면 고른 사진을 잃는다. 새 탭이 /write로 가면 보관본 하나를 두 탭이 함께 쓰게 된다. */}
+          {error!.kind === "login" && (
+            <a href="/login?next=/blog" target="_blank">
+              로그인
+            </a>
+          )}
           {error!.kind === "refused" ? (
             <button type="button" onClick={onChoose}>
               다른 사진 고르기

@@ -22,11 +22,11 @@ type Props = {
 /** 글쓰기 화면. 새 글과 고치는 글에 함께 쓴다. */
 export function Editor({ initial, boards }: Props) {
   const draftKey = initial?.id ?? "new";
-  const [start, setStart] = useState<{ post: PostState; resumed: boolean; round: number } | null>(null);
+  const [start, setStart] = useState<{ post: PostState; savedAt: string | null; round: number } | null>(null);
 
   const begin = (round: number) => {
     const draft = loadDraft(draftKey);
-    setStart({ post: startPost({ initial, draft, boards, today: today() }), resumed: draft !== null, round });
+    setStart({ post: startPost({ initial, draft, boards, today: today() }), savedAt: draft?.savedAt ?? null, round });
   };
   // 보관본은 브라우저에만 있다. 서버는 빈 종이만 그리고, 입력 칸은 이어 쓸 글을 읽은 뒤에 나온다.
   useEffect(() => begin(0), []);
@@ -40,10 +40,10 @@ export function Editor({ initial, boards }: Props) {
   }
   return (
     <Desk
-      // 비우면 올리던 사진과 되돌리기 기록까지 모두 새로 시작한다.
+      // 비우거나 보관본을 다시 읽으면 올리던 사진과 되돌리기 기록까지 모두 새로 시작한다.
       key={start.round}
       start={start.post}
-      resumed={start.resumed}
+      savedAt={start.savedAt}
       restarted={start.round > 0}
       draftKey={draftKey}
       editing={initial !== null}
@@ -66,9 +66,11 @@ function Frame({ sky, children }: { sky: SkyKey; children: ReactNode }) {
   );
 }
 
-type DeskProps = { start: PostState; resumed: boolean; restarted: boolean; draftKey: string; editing: boolean; onRestart: () => void };
+/** savedAt: 이어 쓰는 보관본의 것. 새로 시작했으면 null. onRestart: 보관본을 다시 읽어서 시작한다. */
+type DeskProps = { start: PostState; savedAt: string | null; restarted: boolean; draftKey: string; editing: boolean; onRestart: () => void };
 
-function Desk({ start, resumed, restarted, draftKey, editing, onRestart }: DeskProps) {
+function Desk({ start, savedAt, restarted, draftKey, editing, onRestart }: DeskProps) {
+  const resumed = savedAt !== null;
   // 쓰는 중인 글은 여기 한 곳에만 있다.
   const [post, setPost] = useState(start);
   const change = useCallback<ChangePost>((next) => {
@@ -92,17 +94,18 @@ function Desk({ start, resumed, restarted, draftKey, editing, onRestart }: DeskP
   const [missing, setMissing] = useState<ReadonlySet<string>>(new Set());
   const reportMissing = useCallback((photoId: string) => setMissing((known) => new Set(known).add(photoId)), []);
 
-  const { failed: notKept, discard } = useDraft(draftKey, post);
+  const { failed: notKept, discard } = useDraft(draftKey, post, savedAt, onRestart);
   // 떠나면 잃는 사진. 사파리는 "뒤로"에서 묻기도 전에 보내던 것을 멈추므로, 다시 보낼 수 있는 사진까지 센다.
-  const unsent = [...uploads.values()].some(({ status, error }) => status === "waiting" || status === "sending" || error?.kind === "retry");
+  const unsent = [...uploads.values()].some(({ status, error }) => status !== "done" && error?.kind !== "refused");
   useLeaveGuard(unsent || notKept);
   useDropGuard();
 
   const [asking, setAsking] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (restarted) titleRef.current!.focus();
-  }, [restarted]);
+    // 되살아난 화면이 이어 쓸 글을 다시 읽었을 때는 초점을 옮기지 않는다.
+    if (restarted && !resumed) titleRef.current!.focus();
+  }, [restarted, resumed]);
 
   const titleTrouble = titleProblem(post.title);
   const problems = publishProblems(post, uploads, missing);
@@ -132,9 +135,6 @@ function Desk({ start, resumed, restarted, draftKey, editing, onRestart }: DeskP
             </p>
           )}
         </header>
-        <p className="write-problem" role="status">
-          {notKept && "이 기기에 글을 보관하지 못하고 있어요. 다 올릴 때까지 이 화면을 닫지 마세요."}
-        </p>
         <input
           ref={titleRef}
           className="write-title"
@@ -146,7 +146,7 @@ function Desk({ start, resumed, restarted, draftKey, editing, onRestart }: DeskP
           onChange={(event) => change({ title: event.target.value })}
         />
         {titleTrouble && <p className="write-problem">{titleTrouble}</p>}
-        <BlockEditor blocks={post.blocks} change={change} uploader={uploader} missing={missing} onMissing={reportMissing} />
+        <BlockEditor blocks={post.blocks} change={change} uploader={uploader} missing={missing} onMissing={reportMissing} notKept={notKept} />
       </section>
 
       <aside className="write-info ols-card" aria-labelledby="write-info-heading">

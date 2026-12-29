@@ -1,6 +1,6 @@
 /** htmlToRuns가 읽는 만큼만 흉내 낸 DOM. 진짜 브라우저의 해석은 e2e/write.spec.ts가 본다. */
 
-type FakeNode = { nodeType: number; nodeName: string; nodeValue: string | null; childNodes: FakeNode[]; style?: Record<string, string> };
+type FakeNode = { nodeType: number; nodeName: string; nodeValue: string | null; childNodes: FakeNode[]; style?: Record<string, string>; className?: string };
 
 const ENTITIES: Record<string, string> = { lt: "<", gt: ">", amp: "&", quot: '"', nbsp: "\u00a0" };
 const decode = (text: string) => text.replace(/&(\w+);/g, (whole, name: string) => ENTITIES[name] ?? whole);
@@ -22,7 +22,7 @@ export function dom(html: string): Node {
     else if (name === undefined) parent.childNodes.push({ nodeType: 3, nodeName: "#text", nodeValue: decode(token), childNodes: [] });
     else if (closing) open.pop();
     else {
-      const node: FakeNode = { nodeType: 1, nodeName: name.toUpperCase(), nodeValue: null, childNodes: [], style: styleOf(attributes!) };
+      const node: FakeNode = { nodeType: 1, nodeName: name.toUpperCase(), nodeValue: null, childNodes: [], style: styleOf(attributes!), className: /class="([^"]*)"/.exec(attributes!)?.[1] ?? "" };
       parent.childNodes.push(node);
       if (!["BR", "HR", "IMG", "META"].includes(node.nodeName)) open.push(node);
     }

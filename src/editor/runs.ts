@@ -67,6 +67,8 @@ export function htmlToRuns(root: Node, { pasted = false } = {}): Run[] {
       const name = node.nodeName.toUpperCase();
       if (node.nodeType !== ELEMENT_NODE || SKIPPED.has(name)) continue;
       if (name === "BR") {
+        // 복사한 곳이 붙인 표시일 뿐이고, 화면에는 없던 줄이다.
+        if ((node as HTMLElement).className === "Apple-interchange-newline") continue;
         space = null;
         write("\n", parentBold);
         continue;

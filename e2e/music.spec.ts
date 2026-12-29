@@ -417,7 +417,8 @@ test("일시정지와 음소거는 다음 글과 새로고침 뒤에도 이어�
   await expectPlaying(page);
   await button(page, "소리 끄기").click();
   await expect(button(page, "소리 켜기")).toBeVisible();
-  expect((await methods(page)).at(-1)).toBe("mute");
+  // 노래는 아직 서서히 커지는 중이라서 그 뒤로도 음량을 바꾼다. 소리를 끄고 켜는 것만 본다.
+  expect((await methods(page)).filter((method) => /mute/i.test(method)).at(-1)).toBe("mute");
   // Safari는 누른 단추에 초점을 주지 않아서 키보드로 누른다.
   await button(page, "일시정지").press("Enter");
   await expect(button(page, "재생")).toBeFocused();

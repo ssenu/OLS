@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { clearDraft, loadDraft, saveDraft, type Draft } from "../../src/editor/draft";
+import { clearDraft, draftKeeper, loadDraft, saveDraft, type Draft } from "../../src/editor/draft";
 
 const photoId = "abcdefghijklmnopqrstuv";
 
@@ -109,4 +109,65 @@ test("한도를 넘은 글은 버리지 않는다", () => {
   const long: Draft = { ...draft, input: { ...draft.input, title: "가".repeat(500), blocks: [{ id: "1", type: "text", runs: [{ text: "나".repeat(30_000) }] }] } };
   saveDraft("new", long);
   expect(loadDraft("new")).toEqual(long);
+});
+
+describe("한 화면이 보관하는 일", () => {
+  const at = (savedAt: string) => ({ ...draft, savedAt });
+
+  test("이 화면이 읽었거나 보관한 그대로면 뒤처지지 않았다", () => {
+    expect(draftKeeper("new", null).outdated()).toBe(false);
+    saveDraft("new", at("1"));
+    const keeper = draftKeeper("new", "1");
+    expect(keeper.outdated()).toBe(false);
+    expect(keeper.keep(at("2"))).toBe(true);
+    expect(loadDraft("new")).toEqual(at("2"));
+    expect(keeper.outdated()).toBe(false);
+    expect(keeper.keep(null)).toBe(true);
+    expect(loadDraft("new")).toBeNull();
+    expect(keeper.outdated()).toBe(false);
+  });
+
+  test("다른 화면이 더 보관했거나 지웠으면 뒤처졌다", () => {
+    const blank = draftKeeper("new", null);
+    saveDraft("new", at("1"));
+    expect(blank.outdated()).toBe(true);
+    const keeper = draftKeeper("new", "1");
+    saveDraft("new", at("2"));
+    expect(keeper.outdated()).toBe(true);
+    clearDraft("new");
+    expect(keeper.outdated()).toBe(true);
+  });
+
+  test("이 화면의 글을 올리고 보관본을 지웠으면, 더 보관하지 않고 언제나 뒤처진 것이다", () => {
+    saveDraft("new", at("1"));
+    const keeper = draftKeeper("new", "1");
+    keeper.discard();
+    expect(loadDraft("new")).toBeNull();
+    expect(keeper.outdated()).toBe(true);
+    expect(keeper.keep(at("2"))).toBe(true);
+    expect(loadDraft("new")).toBeNull();
+  });
+
+  test("그만두면 보관본을 건드리지 않는다", () => {
+    saveDraft("new", at("2"));
+    const keeper = draftKeeper("new", "1");
+    keeper.stop();
+    keeper.keep(at("3"));
+    keeper.keep(null);
+    expect(loadDraft("new")).toEqual(at("2"));
+  });
+
+  test("보관하지 못하면 알리고, 마지막으로 보관한 것을 기억한다", () => {
+    saveDraft("new", at("1"));
+    const keeper = draftKeeper("new", "1");
+    const { setItem } = localStorage;
+    localStorage.setItem = () => {
+      throw new DOMException("full", "QuotaExceededError");
+    };
+    expect(keeper.keep(at("2"))).toBe(false);
+    expect(keeper.outdated()).toBe(false);
+    localStorage.setItem = setItem;
+    expect(keeper.keep(at("3"))).toBe(true);
+    expect(keeper.outdated()).toBe(false);
+  });
 });
