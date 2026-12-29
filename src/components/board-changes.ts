@@ -18,7 +18,8 @@ export type Answer =
   | { kind: "refused"; status: number; error?: string }
   | { kind: "unknown"; status: number; error?: string };
 
-export type Problem = { kind: Change["kind"]; message: string; login?: boolean };
+/** posts: "글이 있어서 지울 수 없어요". 서버에 보내지 않고 화면이 붙인 알림 */
+export type Problem = { kind: Change["kind"]; message: string; login?: boolean; posts?: boolean };
 /** 알림은 게시판 줄(id), 만들기, 소개 글마다 하나씩 보인다. */
 export type Problems = Readonly<Record<string, Problem>>;
 
@@ -117,10 +118,20 @@ export function reflects({ boards, intro }: ManageState, change: Change): boolea
   }
 }
 
-/** 바꿈이 되면, 같은 곳의 같은 종류 알림을 지운다. 순서는 모든 줄이 함께 쓰는 하나다. */
+/** 이 바꿈의 결과가 그 곳의 그 종류에 대한 앞의 결과를 대신하는지. 순서는 모든 줄이 함께 쓰는 하나다. */
+export const solves = (change: Change, slot: string, kind: Change["kind"]) => kind === change.kind && (change.kind === "order" || slot === slotOf(change));
+
+const keepProblems = (problems: Problems, keep: (slot: string, problem: Problem) => boolean): Problems =>
+  Object.fromEntries(Object.entries(problems).filter(([slot, problem]) => keep(slot, problem)));
+
+/** 바꿈이 되면 같은 곳의 같은 종류 알림과, 그 줄의 "글이 있어서"를 지운다. */
 export function clearSolved(problems: Problems, change: Change): Problems {
-  const solved = ([slot, problem]: [string, Problem]) => problem.kind === change.kind && (change.kind === "order" || slot === slotOf(change));
-  return Object.fromEntries(Object.entries(problems).filter((entry) => !solved(entry)));
+  return keepProblems(problems, (slot, problem) => !solves(change, slot, problem.kind) && !(problem.posts && slot === slotOf(change)));
+}
+
+/** 다시 읽어 보니 글이 없는 게시판의 "글이 있어서"를 지운다. */
+export function clearEmptied(problems: Problems, boards: ManagedBoard[]): Problems {
+  return keepProblems(problems, (slot, problem) => !problem.posts || boards.some((board) => board.id === slot && board.postCount > 0));
 }
 
 /** 서버가 하지 않은 것이 분명할 때의 알림 */

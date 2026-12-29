@@ -842,6 +842,170 @@ test("만드는 동안 켠 다음 게시판의 스위치는 그대로 둔다", a
   await expect(pinSwitch(addForm(page))).toBeChecked();
 });
 
+// ---------- 누르는 동안 온 답 ----------
+
+test("링크를 누르고 있는 사이에 거절당하면, 나가지 않고 알린다", async ({ page }) => {
+  await open(page);
+  await nameField(row(page, "일상")).fill("데이트");
+  const box = (await link(page, "블로그").boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const answered = page.waitForResponse((res) => isWrite(new URL(res.url())));
+  await page.mouse.down();
+  await answered;
+  await listening(page);
+  await page.mouse.up();
+  await expect(row(page, "일상").getByRole("alert")).toHaveText("같은 이름의 게시판이 있어요");
+  await expect(nameField(row(page, "일상"))).toBeFocused();
+  await expect(page).toHaveURL(/\/manage$/);
+  // 알림을 본 뒤에 다시 누르면 나간다.
+  await link(page, "블로그").click({ delay: 100 });
+  await expect(page).toHaveURL(/\/blog$/);
+});
+
+test("링크를 천천히 눌러도 거절을 놓치지 않는다", async ({ page }) => {
+  await open(page);
+  await nameField(row(page, "일상")).fill("데이트");
+  await link(page, "지도").click({ delay: 100 });
+  await expect(row(page, "일상").getByRole("alert")).toHaveText("같은 이름의 게시판이 있어요");
+  await expect(page).toHaveURL(/\/manage$/);
+});
+
+test("거절된 것을 다시 저장해서 됐으면, 그사이에 누른 링크는 옮겨 간다", async ({ page }) => {
+  await open(page);
+  const held = await holdWrites(page);
+  const field = behind(page).locator(".manage-name").nth(1);
+  await field.fill("데이트");
+  await field.press("Enter");
+  await field.fill("하루");
+  await field.press("Enter");
+  await link(page, "블로그").click();
+  for (let n = 0; n < 2; n++) {
+    await expect.poll(() => held.length).toBe(n + 1);
+    await held[n]!.continue();
+  }
+  await expect(page).toHaveURL(/\/blog$/);
+});
+
+test("누름이 끝나지 않아도, 키를 누르거나 창을 떠나면 알림이 보인다", async ({ page }) => {
+  await open(page);
+  const field = behind(page).locator(".manage-name").nth(1);
+  const alert = alerts(page).filter({ hasText: /./ });
+  /** 누르기만 하고 떼지 않은 채로 이름을 저장한다. */
+  async function renameWhilePressed(name: string) {
+    await page.evaluate(() => window.dispatchEvent(new PointerEvent("pointerdown")));
+    await field.fill(name);
+    const answered = page.waitForResponse((res) => isWrite(new URL(res.url())));
+    await field.evaluate((element) => (element as HTMLElement).blur());
+    await answered;
+    await listening(page);
+  }
+  await renameWhilePressed("데이트");
+  await expect(alert).toHaveCount(0);
+  await page.keyboard.press("Shift");
+  await expect(alert).toHaveText("같은 이름의 게시판이 있어요");
+
+  await renameWhilePressed("하루");
+  await expect(alert).toHaveCount(1);
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(alert).toHaveCount(0);
+});
+
+// ---------- 잇달아 바꾼 것 ----------
+
+const twice = {
+  "순서": async (page: Page) => {
+    await button(page, "여행 위로").click();
+    await button(page, "여행 위로").click();
+  },
+  "이름": async (page: Page) => {
+    const field = behind(page).locator(".manage-name").nth(2);
+    await field.fill("맛");
+    await field.press("Enter");
+    await field.fill("맛집");
+    await field.press("Enter");
+  },
+  "스위치": async (page: Page) => {
+    await pinSwitch(row(page, "여행")).click();
+    await pinSwitch(row(page, "여행")).click();
+  },
+};
+
+for (const [what, change] of Object.entries(twice))
+  test(`${what}를 잇달아 바꾸고 앞의 답만 잃으면, 실패했다고 하지 않는다`, async ({ page }) => {
+    await open(page, "여행");
+    const held = await holdWrites(page);
+    await change(page);
+    await expect.poll(() => held.length).toBe(1);
+    // 서버는 했지만 답이 잘려서 온다.
+    await held[0]!.fetch();
+    await held[0]!.fulfill({ status: 200, contentType: "application/json", body: "{" });
+    await expect.poll(() => held.length).toBe(2);
+    const read = page.waitForResponse((res) => isRead(res.request()));
+    await held[1]!.continue();
+    await read;
+    await listening(page);
+    await expectSaved(page);
+    await expect(alerts(page).filter({ hasText: /./ })).toHaveCount(0);
+  });
+
+test("'글이 있어서' 알림은 그 줄이 저장되거나 글이 없어지면 사라진다", async ({ page }) => {
+  const { savePost } = await writer(page);
+  await savePost();
+  await open(page);
+  const alert = row(page, "데이트").getByRole("alert");
+  await button(page, "데이트 삭제").click();
+  await expect(alert).toHaveText("글 1개가 있어서 지울 수 없어요");
+  await pinSwitch(row(page, "데이트")).click();
+  await expectSaved(page);
+  await expect(alert).toHaveCount(0);
+
+  await button(page, "데이트 삭제").click();
+  await expect(alert).toBeVisible();
+  sql("DELETE FROM posts");
+  await pinSwitch(row(page, "일상")).click();
+  await expect(alert).toHaveCount(0);
+});
+
+// ---------- 사이트가 새로 바뀐 뒤 ----------
+
+/** 서버를 새로 올린 뒤처럼, 다시 읽는 액션을 모른다고 답한다. */
+async function forgetAction(page: Page) {
+  let tried = 0;
+  await page.route(
+    (url) => url.pathname === "/manage",
+    (route) => {
+      if (!isRead(route.request())) return route.fallback();
+      tried += 1;
+      return route.fulfill({ status: 409, headers: { "x-nextjs-action-not-found": "1" }, contentType: "text/plain", body: "Server action not found." });
+    },
+  );
+  return () => tried;
+}
+
+const RELOAD = "사이트가 새로 바뀌었어요. 저장된 모습은 화면을 새로 열면 보여요.";
+
+test("다시 읽을 수 없게 되면 그만 묻고, 화면을 새로 열라고 한다", async ({ page }) => {
+  await open(page);
+  const tried = await forgetAction(page);
+  await intro(page).fill("적고 있는 글");
+  await pinSwitch(row(page, "일상")).click();
+  await expect(saveState(page)).toHaveText(RELOAD);
+  // 다시 연결돼도 묻지 않는다.
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await listening(page);
+  expect(tried()).toBe(1);
+  await expect(intro(page)).toHaveValue("적고 있는 글");
+});
+
+test("답을 잃었는데 다시 읽을 수 없으면, 새로 열어 확인하라고 한다", async ({ page }) => {
+  await open(page);
+  await forgetAction(page);
+  await page.route(isWrite, (route) => route.abort("connectionreset"));
+  await pinSwitch(row(page, "일상")).click();
+  await expect(row(page, "일상").getByRole("alert")).toHaveText("저장됐는지 알 수 없어요. 화면을 새로 열어 확인해 주세요.");
+  await expect(saveState(page)).toHaveText(RELOAD);
+});
+
 // ---------- 끌기 ----------
 
 test("끄는 동안 그 게시판이 사라지면, 놓아도 아무것도 옮기지 않는다", async ({ page }, info) => {

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   applyDone,
+  clearEmptied,
   clearSolved,
   preview,
   problemOf,
@@ -96,6 +97,14 @@ describe("알림", () => {
   test("순서는 하나라서, 되면 어느 줄의 순서 알림이든 사라진다", () => {
     const problems = { a: { kind: "order", message: "y" }, b: { kind: "rename", message: "x" } } as const;
     expect(Object.keys(clearSolved(problems, order))).toEqual(["b"]);
+  });
+
+  test("'글이 있어서'는 그 줄의 어떤 바꿈이 되어도, 그 게시판에 글이 없어져도 사라진다", () => {
+    const problems = { a: { kind: "delete", message: "x", posts: true }, b: { kind: "delete", message: "y", posts: true }, c: { kind: "delete", message: "z" } } as const;
+    expect(Object.keys(clearSolved(problems, pins))).toEqual(["a", "c"]);
+    // a에는 글이 3개, b에는 없다.
+    expect(Object.keys(clearEmptied(problems, state.boards))).toEqual(["a", "c"]);
+    expect(Object.keys(clearEmptied(problems, []))).toEqual(["c"]);
   });
 
   test("모를 때는 모른다고 하고, 안 된 것이 분명하면 서버의 말을 보여준다", () => {

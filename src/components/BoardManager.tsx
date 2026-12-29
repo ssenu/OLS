@@ -6,9 +6,9 @@ import { CSS } from "@dnd-kit/utilities";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
-import { slotOf, type Change, type ManagedBoard, type ManageState, type Problem } from "./board-changes";
+import { type ManagedBoard, type ManageState, type Problem } from "./board-changes";
 import { Modal } from "./Modal";
-import { useSaveQueue } from "./useSaveQueue";
+import { useSaveQueue, type Spot } from "./useSaveQueue";
 import "./blog.css";
 import "./manage.css";
 
@@ -19,7 +19,7 @@ const NAME_LIMIT = 20;
 export function BoardManager({ boards, intro }: ManageState) {
   const router = useRouter();
   const queue = useSaveQueue({ boards, intro });
-  const { saved, shown, pending, done, save } = queue;
+  const { saved, shown, pending, done, outdated, save } = queue;
   const { problems, gone } = useStillWhilePressed(queue);
 
   // 화면이 살아나기 전에 누른 것은 놓치므로 그동안은 막아 둔다.
@@ -102,7 +102,7 @@ export function BoardManager({ boards, intro }: ManageState) {
   function askDelete(board: ManagedBoard) {
     // 아직 저장되지 않은 이름은 다른 게시판의 이름일 수 있어서, 저장된 이름으로 묻는다.
     if (board.postCount === 0) return setAsking(saved.boards.find(({ id }) => id === board.id) ?? board);
-    queue.report(board.id, { kind: "delete", message: `글 ${board.postCount}개가 있어서 지울 수 없어요` });
+    queue.report(board.id, { kind: "delete", posts: true, message: `글 ${board.postCount}개가 있어서 지울 수 없어요` });
   }
 
   // ---------- 소개 글 ----------
@@ -138,14 +138,21 @@ export function BoardManager({ boards, intro }: ManageState) {
   );
 
   /** 되지 않은 바꿈의 칸 */
-  function focusOn(change: Change) {
-    rootRef.current?.querySelector<HTMLElement>(`[data-slot="${slotOf(change)}"] [data-change="${change.kind}"]`)?.focus();
+  function focusOn({ slot, kind }: Spot) {
+    rootRef.current?.querySelector<HTMLElement>(`[data-slot="${slot}"] [data-change="${kind}"]`)?.focus();
   }
 
   /** 보내는 중에 링크를 누르면, 다 되면 옮겨 가고 안 된 것이 있으면 남아서 보여준다. */
   async function leave(event: MouseEvent, href: string) {
-    if (!queue.busy() || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    // 링크를 누르고 있는 사이에 온 거절은 아직 화면에 없다. 손을 떼면 보이므로 남는다.
+    const unseen = queue.unseen({ problems, gone });
+    if (!queue.busy() && !unseen) return;
     event.preventDefault();
+    if (!queue.busy()) {
+      if (unseen && unseen !== "gone") focusOn(unseen);
+      return;
+    }
     goTo(href);
     const failed = await queue.settled();
     // 그사이에 나갔거나 다른 링크를 눌렀다.
@@ -262,7 +269,7 @@ export function BoardManager({ boards, intro }: ManageState) {
         </fieldset>
       </main>
       <p className="manage-state" role="status">
-        {pending.length > 0 ? "저장하는 중…" : done ? "저장했어요" : ""}
+        {pending.length > 0 ? "저장하는 중…" : outdated ? "사이트가 새로 바뀌었어요. 저장된 모습은 화면을 새로 열면 보여요." : done ? "저장했어요" : ""}
       </p>
       {asking && (
         <Modal className="manage-confirm" aria-labelledby="manage-confirm-title" locked={deleting} onClose={() => setAsking(null)}>
@@ -301,10 +308,14 @@ function useStillWhilePressed<T>(value: T): T {
     const down = () => setPressed(true);
     // click이 간 다음에 바꾼다.
     const up = () => setTimeout(() => setPressed(false));
-    const listeners = [["pointerdown", down], ["pointerup", up], ["pointercancel", up]] as const;
+    // 누름이 끝났다는 신호가 안 올 때가 있어서, 키를 누르거나 창을 떠나도 끝난 것으로 본다.
+    const listeners = [["pointerdown", down], ["pointerup", up], ["pointercancel", up], ["keydown", up]] as const;
     for (const [type, listener] of listeners) window.addEventListener(type, listener, true);
+    // 칸을 벗어나는 blur까지 듣지 않게 capture 없이 듣는다.
+    window.addEventListener("blur", up);
     return () => {
       for (const [type, listener] of listeners) window.removeEventListener(type, listener, true);
+      window.removeEventListener("blur", up);
     };
   }, []);
   if (!pressed) shown.current = value;
