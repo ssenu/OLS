@@ -1,0 +1,358 @@
+/* 관리 화면. 바탕과 머리는 블로그 목록(blog.css)의 것을 함께 쓴다. */
+
+.manage h1 {
+  margin-right: auto;
+}
+
+.blog.manage .blog-head {
+  flex-wrap: nowrap;
+}
+
+.blog.manage .blog-links a {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 14px;
+}
+
+.manage fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.manage-panel {
+  padding: 16px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.45);
+  backdrop-filter: blur(12px);
+}
+
+.manage-panel h2 {
+  margin: 0 4px 6px;
+  font-size: 17px;
+}
+
+.manage-hint {
+  margin: 0 4px 12px;
+  color: var(--blog-sub);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.manage input[type="text"],
+.manage textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #7d93b3;
+  border-radius: 10px;
+  background: #fff;
+  color: var(--blog-fg);
+  font: inherit;
+  /* 16px보다 작으면 iOS가 입력할 때 화면을 확대한다. */
+  font-size: 16px;
+}
+
+/* 브라우저의 기본 흐린 색은 흰 칸에서 4.5:1이 안 된다. */
+.manage input::placeholder {
+  color: var(--blog-sub);
+}
+
+.manage button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid #b7c9e2;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--blog-fg);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.manage button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.manage button[type="submit"] {
+  border-color: transparent;
+  background: #1a62e6;
+  color: #fff;
+  font-weight: 700;
+}
+
+/* ---------- 게시판 줄 ---------- */
+
+.manage-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.manage-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 44px 44px 44px minmax(0, 1fr) auto auto;
+  grid-template-areas: "handle up down name switch delete";
+  column-gap: 6px;
+  align-items: center;
+  padding: 6px;
+  border: 1px solid #fff;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.manage-row[data-dragging] {
+  z-index: 1;
+  background: #fff;
+  box-shadow: 0 14px 30px -12px rgba(30, 70, 130, 0.55);
+}
+
+.manage .manage-handle {
+  grid-area: handle;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  color: var(--blog-sub);
+  cursor: grab;
+  /* 손잡이에서 시작한 손가락만 끌기가 된다. 다른 곳에서는 화면이 움직인다. */
+  touch-action: none;
+}
+
+.manage-handle svg {
+  width: 20px;
+  height: 20px;
+}
+
+.manage-up {
+  grid-area: up;
+}
+
+.manage-down {
+  grid-area: down;
+}
+
+.manage .manage-up,
+.manage .manage-down {
+  padding: 0;
+  font-size: 18px;
+}
+
+.manage button[aria-disabled="true"] {
+  color: #9aa9c0;
+  cursor: default;
+}
+
+.manage-name {
+  grid-area: name;
+}
+
+.manage-row .manage-switch {
+  grid-area: switch;
+}
+
+.manage .manage-delete {
+  grid-area: delete;
+  color: #a81f1f;
+}
+
+.manage-switch {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.manage-switch input {
+  appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: 40px;
+  height: 24px;
+  margin: 0;
+  border-radius: 999px;
+  background: #6b7f9e;
+  cursor: pointer;
+}
+
+.manage-switch input::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  transition: translate 0.15s;
+}
+
+.manage-switch input:checked {
+  background: #1a62e6;
+}
+
+.manage-switch input:checked::before {
+  translate: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .manage-switch input::before {
+    transition: none;
+  }
+}
+
+.manage-problem {
+  /* 줄 안에서는 마지막 줄 전체를, 만들기와 소개 글에서는 한 줄 전체를 쓴다. */
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 6px 4px 2px;
+  line-height: 1.5;
+  color: #a81f1f;
+  font-size: 13.5px;
+}
+
+.blog.manage .manage-problem a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-left: 6px;
+  color: #1450c0;
+  text-decoration: underline;
+}
+
+.manage-gone {
+  margin: 0 4px 10px;
+  color: #a81f1f;
+  font-size: 13.5px;
+}
+
+.manage-gone:empty {
+  display: none;
+}
+
+/* ---------- 만들기, 소개 글 ---------- */
+
+.manage-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  align-items: center;
+  margin-top: 14px;
+}
+
+.manage .manage-add input[type="text"] {
+  flex: 1 1 200px;
+  width: auto;
+}
+
+.manage-add .manage-switch {
+  margin-right: auto;
+}
+
+.manage-intro textarea {
+  display: block;
+  resize: vertical;
+  line-height: 1.6;
+}
+
+.manage-intro > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 8px;
+  color: var(--blog-sub);
+  font-size: 13px;
+}
+
+/* 아래쪽에 떠서, 어디를 보고 있든 저장됐는지 알 수 있다. */
+.manage-state {
+  position: sticky;
+  bottom: 12px;
+  align-self: center;
+  margin: 10px 0 0;
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: #10233f;
+  color: #fff;
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.manage-state:empty {
+  padding: 0;
+}
+
+/* ---------- 지울까 묻는 창 ---------- */
+
+.manage-confirm {
+  width: min(340px, calc(100% - 36px));
+  padding: 24px;
+  border: 1px solid #fff;
+  border-radius: 20px;
+  background: #f4f8fd;
+  color: #10233f;
+}
+
+.manage-confirm::backdrop {
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.manage-confirm h2 {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+
+.manage-confirm p {
+  margin: 0;
+  font-size: 14px;
+}
+
+.manage-confirm div {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+
+.manage-confirm .danger {
+  border-color: transparent;
+  background: #c62f2f;
+  color: #fff;
+  font-weight: 700;
+}
+
+@media (max-width: 599.98px) {
+  /* 폰에서는 이름이 첫 줄을 차지하고 나머지가 아래 줄에 간다. */
+  .manage-row {
+    grid-template-columns: 44px 44px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "handle name name name"
+      "up down switch delete";
+    row-gap: 6px;
+  }
+
+  .manage-row .manage-switch {
+    justify-self: end;
+    gap: 6px;
+    padding: 0;
+  }
+}

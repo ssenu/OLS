@@ -65,3 +65,11 @@ export function deleteBoard(id: string): "ok" | "has-posts" | "not-found" {
     return db().prepare("DELETE FROM boards WHERE id = ?").run(id).changes ? "ok" : "not-found";
   });
 }
+
+/** 게시판과 저마다의 글 수. 글이 있는 게시판은 지울 수 없어서 관리 화면이 미리 알아야 한다. */
+export function listBoardsWithCounts(): (Board & { postCount: number })[] {
+  const rows = db()
+    .prepare("SELECT boards.*, (SELECT COUNT(*) FROM posts WHERE posts.board_id = boards.id) AS post_count FROM boards ORDER BY position")
+    .all() as (BoardRow & { post_count: number })[];
+  return rows.map((row) => ({ ...toBoard(row), postCount: row.post_count }));
+}
