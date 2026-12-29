@@ -3,8 +3,9 @@
 .env.*
 !.env.example
 
-# 글, 사진, 데이터베이스
-/data/
+# 글, 사진, 데이터베이스와 그 백업
+/data*/
+/backup*/
 
 # 의존성, 빌드 결과
 node_modules/
