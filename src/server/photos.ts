@@ -4,7 +4,6 @@ import { db, newId } from "./db";
 import { removePhotoFiles, removeTemporaryFiles, writePhotoFiles } from "./photo-files";
 import { usedPhotoIds } from "./posts";
 
-export const MAX_PHOTO_BYTES = 40 * 1024 * 1024;
 const MAX_PIXELS = 100_000_000;
 const VIEW_SIDE = 2560;
 const THUMB_SIDE = 640;

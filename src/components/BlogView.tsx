@@ -22,9 +22,10 @@ export async function BlogView({ boards, board }: { boards: Board[]; board?: Boa
           <Link href="/">지도로</Link>
           {loggedIn && (
             <>
-              <Link href="/write" className="blog-write">
+              {/* Link가 아니다. 글쓰기를 떠날 때 늘 화면을 새로 열어야, 사진을 올리는 중에 뒤로 가도 브라우저가 묻는다. */}
+              <a href="/write" className="blog-write">
                 글쓰기
-              </Link>
+              </a>
               <Link href="/manage">관리</Link>
             </>
           )}

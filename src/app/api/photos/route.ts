@@ -1,5 +1,6 @@
+import { MAX_PHOTO_BYTES } from "../../../lib/photo-limit";
 import { fail, handle } from "../../../server/http";
-import { MAX_PHOTO_BYTES, savePhoto } from "../../../server/photos";
+import { savePhoto } from "../../../server/photos";
 
 // Content-Length에는 사진 말고 multipart 머리글도 들어 있어서 조금 여유를 둔다.
 const MULTIPART_ROOM = 1024 * 1024;

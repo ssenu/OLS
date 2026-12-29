@@ -61,6 +61,10 @@ const PAIRS = [
   ["--card-fg", ["--card-bg"]],
   ["--card-sub", ["--card-bg"]],
   ["--card-fg", ["--card-bg", "--chip"]],
+  // 글쓰기: 고른 조각의 흐린 글자와 조각 사이의 +, 고른 조각의 빈 사진 자리, 끼워 넣는 단추
+  ["--card-sub", ["--card-bg", "--float"]],
+  ["--card-fg", ["--card-bg", "--float", "--chip"]],
+  ["--card-fg", ["--card-bg", "--float"]],
   ["--pfg", ["--glass"]],
   ["--psub", ["--glass"]],
 ] as const;
@@ -100,6 +104,16 @@ for (const weather of WEATHERS)
       test("떠 있는 단추는 흰 사진과 검은 사진 위에서도 읽힌다", () => {
         for (const photo of ["#fff", "#000"]) {
           expect(contrast(parse(vars["--pfg"]!), over(parse(vars["--float"]!), parse(photo)))).toBeGreaterThanOrEqual(4.5);
+        }
+      });
+
+      // 글쓰기의 단추 줄과 끌려오는 이름표는 본문의 사진 위를 지나간다.
+      test("글쓰기의 단추는 흰 사진과 검은 사진 위에서도 읽힌다", () => {
+        const [fg, float] = [parse(vars["--card-fg"]!), parse(vars["--float"]!)];
+        for (const photo of ["#fff", "#000"]) {
+          const bar = over(float, parse(photo));
+          expect(contrast(fg, bar)).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(fg, over(float, bar))).toBeGreaterThanOrEqual(4.5);
         }
       });
 

@@ -1,0 +1,129 @@
+import { describe, expect, test } from "vitest";
+import { createUploader, UploadError, type SentPhoto } from "../../src/editor/upload";
+
+const file = (name: string) => new File([name], name);
+const photo = (id: string): SentPhoto => ({ id, width: 4, height: 3 });
+/** 기다리던 약속들이 모두 이어질 때까지 */
+const settle = () => new Promise((done) => setImmediate(done));
+
+/** 시험이 끝낼 때까지 끝나지 않는 전송 */
+function setup() {
+  type Sending = { name: string; progress(sent: number): void; done(id?: string): Promise<unknown>; fail(error: unknown): Promise<unknown>; signal: AbortSignal };
+  const sent: Sending[] = [];
+  const uploader = createUploader({
+    concurrency: 2,
+    send: (sending, onProgress, signal) =>
+      new Promise((resolve, reject) => {
+        sent.push({
+          name: sending.name,
+          progress: onProgress,
+          done: (id = sending.name) => (resolve(photo(id)), settle()),
+          fail: (error) => (reject(error), settle()),
+          signal,
+        });
+      }),
+  });
+  const names = () => sent.map(({ name }) => name);
+  const states = () => [...uploader.uploads().values()].map(({ file, status }) => `${file.name} ${status}`);
+  return { uploader, sent, names, states };
+}
+
+test("사진은 두 장씩, 고른 순서대로 자리를 잡는다", async () => {
+  const { uploader, sent, names, states } = setup();
+  const keys = uploader.add(["1", "2", "3", "4"].map(file));
+
+  expect(new Set(keys).size).toBe(4);
+  expect([...uploader.uploads().keys()]).toEqual(keys);
+  expect(names()).toEqual(["1", "2"]);
+  expect(states()).toEqual(["1 sending", "2 sending", "3 waiting", "4 waiting"]);
+
+  // 둘째가 먼저 끝나도 자리는 그대로이고, 기다리던 셋째가 나간다.
+  await sent[1]!.done();
+  expect(names()).toEqual(["1", "2", "3"]);
+  expect(states()).toEqual(["1 sending", "2 done", "3 sending", "4 waiting"]);
+  expect(uploader.uploads().get(keys[1]!)!.photo).toEqual(photo("2"));
+
+  uploader.add([file("5")]);
+  await sent[0]!.done();
+  await sent[2]!.done();
+  expect(names()).toEqual(["1", "2", "3", "4", "5"]);
+});
+
+test("한 장이 실패해도 나머지는 올라가고, 그 장만 다시 시도한다", async () => {
+  const { uploader, sent, names, states } = setup();
+  const keys = uploader.add(["1", "2", "3"].map(file));
+  const error = new UploadError("retry", "문제가 생겼어요");
+  await sent[0]!.fail(error);
+  await sent[1]!.done();
+  await sent[2]!.done();
+  expect(states()).toEqual(["1 failed", "2 done", "3 done"]);
+  expect(uploader.uploads().get(keys[0]!)!.error).toBe(error);
+
+  uploader.retry(keys[0]!);
+  expect(names()).toEqual(["1", "2", "3", "1"]);
+  expect(uploader.uploads().get(keys[0]!)).toMatchObject({ status: "sending", progress: 0, error: null });
+  await sent[3]!.done("다시");
+  expect(states()).toEqual(["1 done", "2 done", "3 done"]);
+  expect(uploader.uploads().get(keys[0]!)!.photo).toEqual(photo("다시"));
+});
+
+test("실패하지 않은 사진은 다시 보내지 않는다", async () => {
+  const { uploader, sent, names } = setup();
+  const [key] = uploader.add([file("1")]);
+  uploader.retry(key!);
+  await sent[0]!.done();
+  uploader.retry(key!);
+  uploader.retry("없는 사진");
+  expect(names()).toEqual(["1"]);
+});
+
+test("뜻밖의 오류도 다시 시도할 수 있는 실패가 된다", async () => {
+  const { uploader, sent } = setup();
+  const [key] = uploader.add([file("1")]);
+  await sent[0]!.fail(new TypeError("boom"));
+  const { error } = uploader.uploads().get(key!)!;
+  expect(error).toMatchObject({ kind: "retry", message: "사진을 올리지 못했어요. 다시 시도해 주세요." });
+});
+
+describe("지운 사진", () => {
+  test("보내는 중이면 멈추고, 다음 사진이 나간다", async () => {
+    const { uploader, sent, names, states } = setup();
+    const keys = uploader.add(["1", "2", "3"].map(file));
+    uploader.remove(keys[0]!);
+    expect(sent[0]!.signal.aborted).toBe(true);
+    expect(sent[1]!.signal.aborted).toBe(false);
+    await sent[0]!.fail(new DOMException("멈춤", "AbortError"));
+    expect(names()).toEqual(["1", "2", "3"]);
+    expect(states()).toEqual(["2 sending", "3 sending"]);
+  });
+
+  test("뒤늦게 끝나도 되살아나지 않고, 기다리던 사진은 보내지 않는다", async () => {
+    const { uploader, sent, names, states } = setup();
+    const keys = uploader.add(["1", "2", "3"].map(file));
+    uploader.remove(keys[2]!);
+    uploader.remove(keys[0]!);
+    await sent[0]!.done();
+    await sent[1]!.done();
+    expect(names()).toEqual(["1", "2"]);
+    expect(states()).toEqual(["2 done"]);
+  });
+});
+
+test("바뀔 때마다 알리고, 그때마다 새 목록을 준다", async () => {
+  const { uploader, sent } = setup();
+  const seen: string[] = [];
+  let before = uploader.uploads();
+  const stop = uploader.subscribe(() => {
+    expect(uploader.uploads()).not.toBe(before);
+    before = uploader.uploads();
+    seen.push([...before.values()].map(({ status, progress }) => `${status} ${progress}`).join());
+  });
+  uploader.add([file("1")]);
+  sent[0]!.progress(0.5);
+  await sent[0]!.done();
+  stop();
+  uploader.add([file("2")]);
+  expect(seen).toEqual(["sending 0", "sending 0.5", "done 1"]);
+  // 바뀐 것이 없으면 같은 목록이다.
+  expect(uploader.uploads()).toBe(uploader.uploads());
+});

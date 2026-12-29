@@ -7,7 +7,9 @@ import { TIMES, WEATHERS, type PostInput } from "./types";
 
 const FIRST_DATE = "1900-01-01";
 const MIN_SONG_SECONDS = 10;
-const MAX_TEXT_LENGTH = 20_000;
+
+/** 글자 수와 개수의 한도. 글쓰기 화면도 이 값으로 미리 알려준다. */
+export const LIMITS = { title: 100, text: 20_000, runs: 2000, caption: 200, heading: 100, blocks: 300 } as const;
 
 /** server/photo-files.ts의 사진 ID와 같은 모양 */
 const photoId = z.string().regex(/^[A-Za-z0-9]{22}$/);
@@ -20,15 +22,15 @@ const run = z
 
 const runs = z
   .array(run)
-  .max(2000)
-  .refine((list) => list.reduce((sum, { text }) => sum + text.length, 0) <= MAX_TEXT_LENGTH, "글 조각 하나는 20,000자까지 쓸 수 있어요")
+  .max(LIMITS.runs)
+  .refine((list) => list.reduce((sum, { text }) => sum + text.length, 0) <= LIMITS.text, "글 조각 하나는 20,000자까지 쓸 수 있어요")
   .transform((list) => list.filter(({ text }) => text !== ""));
 
 const block = z.discriminatedUnion("type", [
   z.object({ id: blockId, type: z.literal("text"), runs }),
-  z.object({ id: blockId, type: z.literal("photo"), photoId, caption: z.string().max(200) }),
+  z.object({ id: blockId, type: z.literal("photo"), photoId, caption: z.string().max(LIMITS.caption) }),
   z.object({ id: blockId, type: z.literal("pair"), photoIds: z.tuple([photoId, photoId]) }),
-  z.object({ id: blockId, type: z.literal("heading"), text: z.string().min(1).max(100) }),
+  z.object({ id: blockId, type: z.literal("heading"), text: z.string().min(1).max(LIMITS.heading) }),
   z.object({ id: blockId, type: z.literal("divider") }),
 ]);
 
@@ -51,7 +53,7 @@ const song = z
 export const postInputSchema: z.ZodType<PostInput> = z
   .object({
     boardId: z.string(),
-    title: z.string().trim().min(1).max(100),
+    title: z.string().trim().min(1).max(LIMITS.title),
     date: z.string().refine((value) => isDate(value) && value >= FIRST_DATE, "날짜를 확인해 주세요"),
     time: z.enum(TIMES),
     weather: z.enum(WEATHERS).nullable(),
@@ -60,7 +62,7 @@ export const postInputSchema: z.ZodType<PostInput> = z
     song: song.nullable(),
     blocks: z
       .array(block)
-      .max(300)
+      .max(LIMITS.blocks)
       .refine((list) => new Set(list.map(({ id }) => id)).size === list.length, "본문 조각의 ID가 겹쳐요"),
     coverPhotoId: photoId.nullable(),
   })

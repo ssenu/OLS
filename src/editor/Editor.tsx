@@ -1,0 +1,208 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Sky, SkyScope } from "../components/Sky";
+import { skyOf, type SkyKey } from "../lib/sky";
+import type { Board, Post } from "../lib/types";
+import { BlockEditor } from "./BlockEditor";
+import { Confirm } from "./Confirm";
+import { loadDraft } from "./draft";
+import { attachPhotos, publishProblems, startPost, titleProblem, type PostState } from "./post-state";
+import { createUploader, sendPhoto } from "./upload";
+import type { ChangePost } from "./use-block-actions";
+import { useDraft } from "./use-draft";
+import "./editor.css";
+
+type Props = {
+  /** 고칠 글. 새 글이면 null */
+  initial: Post | null;
+  boards: Board[];
+};
+
+/** 글쓰기 화면. 새 글과 고치는 글에 함께 쓴다. */
+export function Editor({ initial, boards }: Props) {
+  const draftKey = initial?.id ?? "new";
+  const [start, setStart] = useState<{ post: PostState; resumed: boolean; round: number } | null>(null);
+
+  const begin = (round: number) => {
+    const draft = loadDraft(draftKey);
+    setStart({ post: startPost({ initial, draft, boards, today: today() }), resumed: draft !== null, round });
+  };
+  // 보관본은 브라우저에만 있다. 서버는 빈 종이만 그리고, 입력 칸은 이어 쓸 글을 읽은 뒤에 나온다.
+  useEffect(() => begin(0), []);
+
+  if (!start) {
+    return (
+      <Frame sky={skyOf(initial)}>
+        <div className="write-body ols-card" aria-busy="true" />
+      </Frame>
+    );
+  }
+  return (
+    <Desk
+      // 비우면 올리던 사진과 되돌리기 기록까지 모두 새로 시작한다.
+      key={start.round}
+      start={start.post}
+      resumed={start.resumed}
+      restarted={start.round > 0}
+      draftKey={draftKey}
+      editing={initial !== null}
+      onRestart={() => begin(start.round + 1)}
+    />
+  );
+}
+
+/** 이 기기의 오늘. 스웨덴의 날짜 표기가 YYYY-MM-DD이다. */
+const today = () => new Date().toLocaleDateString("sv-SE");
+
+function Frame({ sky, children }: { sky: SkyKey; children: ReactNode }) {
+  return (
+    <SkyScope sky={sky} className="write">
+      <div className="write-sky">
+        <Sky />
+      </div>
+      <main className="write-grid">{children}</main>
+    </SkyScope>
+  );
+}
+
+type DeskProps = { start: PostState; resumed: boolean; restarted: boolean; draftKey: string; editing: boolean; onRestart: () => void };
+
+function Desk({ start, resumed, restarted, draftKey, editing, onRestart }: DeskProps) {
+  // 쓰는 중인 글은 여기 한 곳에만 있다.
+  const [post, setPost] = useState(start);
+  const change = useCallback<ChangePost>((next) => {
+    setPost((current) => {
+      const patch = typeof next === "function" ? next(current) : next;
+      return patch === current ? current : { ...current, ...patch };
+    });
+  }, []);
+
+  const [uploader] = useState(() => createUploader({ concurrency: 2, send: sendPhoto }));
+  const uploads = useSyncExternalStore(uploader.subscribe, uploader.uploads);
+  useEffect(() => {
+    change((current) => {
+      const blocks = attachPhotos(current.blocks, uploads);
+      return blocks === current.blocks ? current : { blocks };
+    });
+  }, [uploads, change]);
+  useEffect(() => () => [...uploader.uploads().keys()].forEach(uploader.remove), [uploader]);
+
+  /** 서버에서 찾을 수 없던 사진 */
+  const [missing, setMissing] = useState<ReadonlySet<string>>(new Set());
+  const reportMissing = useCallback((photoId: string) => setMissing((known) => new Set(known).add(photoId)), []);
+
+  const { failed: notKept, discard } = useDraft(draftKey, post);
+  // 떠나면 잃는 사진. 사파리는 "뒤로"에서 묻기도 전에 보내던 것을 멈추므로, 다시 보낼 수 있는 사진까지 센다.
+  const unsent = [...uploads.values()].some(({ status, error }) => status === "waiting" || status === "sending" || error?.kind === "retry");
+  useLeaveGuard(unsent || notKept);
+  useDropGuard();
+
+  const [asking, setAsking] = useState(false);
+  const titleRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (restarted) titleRef.current!.focus();
+  }, [restarted]);
+
+  const titleTrouble = titleProblem(post.title);
+  const problems = publishProblems(post, uploads, missing);
+
+  return (
+    <Frame sky={skyOf(post)}>
+      <section className="write-body ols-card" aria-labelledby="write-heading">
+        <h1 id="write-heading" className="ols-sr">
+          {editing ? "글 고치기" : "글쓰기"}
+        </h1>
+        <header className="write-head">
+          {/* Link가 아니라서, 사진을 올리는 중이면 떠나기 전에 브라우저가 묻는다. */}
+          <a href="/blog">나가기</a>
+          {resumed && (
+            <p>
+              쓰던 글을 이어서 쓰고 있어요
+              <button
+                type="button"
+                onClick={(event) => {
+                  // 사파리에서도 묻는 창이 닫히면 초점이 여기로 돌아온다.
+                  event.currentTarget.focus();
+                  setAsking(true);
+                }}
+              >
+                {editing ? "원래 글로" : "비우기"}
+              </button>
+            </p>
+          )}
+        </header>
+        <p className="write-problem" role="status">
+          {notKept && "이 기기에 글을 보관하지 못하고 있어요. 다 올릴 때까지 이 화면을 닫지 마세요."}
+        </p>
+        <input
+          ref={titleRef}
+          className="write-title"
+          aria-label="제목"
+          placeholder="제목"
+          autoComplete="off"
+          aria-invalid={titleTrouble !== null}
+          value={post.title}
+          onChange={(event) => change({ title: event.target.value })}
+        />
+        {titleTrouble && <p className="write-problem">{titleTrouble}</p>}
+        <BlockEditor blocks={post.blocks} change={change} uploader={uploader} missing={missing} onMissing={reportMissing} />
+      </section>
+
+      <aside className="write-info ols-card" aria-labelledby="write-info-heading">
+        <h2 id="write-info-heading">글 정보</h2>
+        <div className="write-publish">
+          <div role="status">
+            {problems.map((problem) => (
+              <p key={problem}>{problem}</p>
+            ))}
+          </div>
+          <button type="button" disabled={problems.length > 0}>
+            올리기
+          </button>
+        </div>
+      </aside>
+
+      {asking && (
+        <Confirm
+          title={editing ? "고치던 것을 버릴까요?" : "쓰던 글을 비울까요?"}
+          text={editing ? "원래 글로 돌아가고, 고치던 것은 되돌릴 수 없어요." : "쓴 글과 고른 사진이 모두 사라지고, 되돌릴 수 없어요."}
+          action={editing ? "버리기" : "비우기"}
+          onClose={() => setAsking(false)}
+          onConfirm={() => {
+            discard();
+            onRestart();
+          }}
+        />
+      )}
+    </Frame>
+  );
+}
+
+/** active인 동안 화면을 떠나려 하면 브라우저가 묻는다. */
+function useLeaveGuard(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [active]);
+}
+
+/** 파일이나 링크를 떨어뜨리면 브라우저가 그것을 열면서 이 화면을 떠난다. 글자를 입력 칸에 떨어뜨리는 것만 둔다. */
+function useDropGuard() {
+  useEffect(() => {
+    const guard = (event: DragEvent) => {
+      const intoField = event.target instanceof Element && event.target.closest("input, [contenteditable]") !== null;
+      if (intoField && !event.dataTransfer?.types.includes("Files")) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
+    };
+    window.addEventListener("dragover", guard);
+    window.addEventListener("drop", guard);
+    return () => {
+      window.removeEventListener("dragover", guard);
+      window.removeEventListener("drop", guard);
+    };
+  }, []);
+}
