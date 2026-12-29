@@ -1,0 +1,14 @@
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** 실제로 있는 YYYY-MM-DD 날짜인지. */
+export function isDate(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const date = new Date(`${s}T00:00:00Z`);
+  // 2026-02-30 같은 날짜는 다음 달로 넘어가서 글자가 달라진다.
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(s);
+}
+
+/** date가 now의 UTC 날짜보다 며칠 전인지. 앞날이면 음수. */
+export function daysAgo(date: string, now: Date): number {
+  return Math.floor(now.getTime() / DAY_MS) - Date.parse(`${date}T00:00:00Z`) / DAY_MS;
+}

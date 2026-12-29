@@ -37,3 +37,20 @@ export function handle(fn: (req: Request, ctx: Context) => Promise<Response>) {
     }
   };
 }
+
+/** 외부 서비스 호출. 사이트를 알리고, 8초 안에 답(본문까지)이 없으면 포기한다. 로그인 정보는 보내지 않는다. */
+export function fetchOutside(endpoint: string, query: Record<string, string>): Promise<Response> {
+  const url = new URL(endpoint);
+  url.search = new URLSearchParams(query).toString();
+  const site = env().siteUrl.href.replace(/\/$/, "");
+  return fetch(url, { headers: { "User-Agent": `OLS/1.0 (+${site})` }, signal: AbortSignal.timeout(8000) });
+}
+
+/** 라우트의 모든 답(401, 500 포함)을 저장하지 않게 한다. */
+export function noStore<A extends unknown[]>(route: (...args: A) => Promise<Response>) {
+  return async (...args: A): Promise<Response> => {
+    const res = await route(...args);
+    res.headers.set("Cache-Control", "no-store");
+    return res;
+  };
+}
