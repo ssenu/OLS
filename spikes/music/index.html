@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>노래 시험</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; line-height: 1.5; color: #1c1c1e; background: #fff; }
+  main { max-width: 480px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 22px; margin: 0 0 8px; }
+  h2 { font-size: 18px; margin: 24px 0 8px; }
+  ol { padding-left: 22px; margin: 0 0 16px; }
+  .box { display: flex; justify-content: center; margin: 12px 0; }
+  .player { width: 280px; height: 200px; }
+  button { display: block; width: 100%; min-height: 56px; margin: 8px 0 0; padding: 8px 12px;
+    font: inherit; font-size: 18px; font-weight: 700; color: #fff; background: #2f55c4; border: 0; border-radius: 12px; }
+  button:disabled { background: #6b6b70; }
+  button small { display: block; font-size: 14px; font-weight: 400; }
+  #close { background: #b3261e; margin-top: 16px; }
+  #close:disabled { background: #6b6b70; }
+  .q p { margin: 16px 0 0; font-weight: 700; }
+  .q button { background: #e8e8ed; color: #1c1c1e; font-weight: 400; }
+  .q button[aria-pressed="true"] { background: #1b6e3a; color: #fff; }
+  details { margin: 16px 0; }
+  summary { min-height: 56px; padding: 16px 0; }
+  label { display: block; margin-top: 8px; }
+  input { display: block; width: 100%; min-height: 56px; font: inherit; padding: 8px; }
+  pre { margin: 0; padding: 10px; font-size: 13px; background: #f2f2f7; border-radius: 8px;
+    white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+  <h1>노래 시험</h1>
+  <p><strong>이렇게 해 주세요</strong></p>
+  <ol>
+    <li>무음 스위치(무음 모드)를 끄고, 미디어 음량을 올려요.</li>
+    <li><b>A</b>를 누르고 들어 본 뒤 <b>닫기</b>를 눌러요. 질문 두 개에 답해요.</li>
+    <li><b>B</b>도 똑같이 해요.</li>
+    <li><b>C</b>도 똑같이 해요.</li>
+    <li>맨 아래 <b>기록</b>을 스크린샷으로 보내 주세요. 폰 기종도 알려 주세요.</li>
+  </ol>
+
+  <div class="box"><div class="player"><div id="player-ab"></div></div></div>
+
+  <button id="a" disabled>A. 바로<small>누르자마자 소리가 나는지 들어요</small></button>
+  <button id="b" disabled>B. 0.4초 뒤<small>잠깐 뒤에도 소리가 나는지 들어요</small></button>
+  <button id="c" disabled>C. 누를 때 만들기<small>바로 아래 새 화면에서 소리가 나는지 들어요</small></button>
+  <div class="box" id="box-c" hidden><div class="player" id="host-c"></div></div>
+  <button id="close" disabled>닫기<small>소리가 서서히 작아지는지 들어요</small></button>
+
+  <div class="q" id="q-in" data-key="in" hidden>
+    <p><span class="run-name"></span> 소리가 서서히 커졌나요?</p>
+    <button>네</button>
+    <button>아니요, 바로 컸어요</button>
+    <button>소리가 안 났어요</button>
+  </div>
+  <div class="q" id="q-out" data-key="out" hidden>
+    <p><span class="run-name"></span> 닫을 때 서서히 작아졌나요?</p>
+    <button>네</button>
+    <button>아니요, 바로 꺼졌어요</button>
+    <button>안 꺼졌어요</button>
+  </div>
+
+  <details>
+    <summary>영상 바꾸기 (안 바꿔도 돼요)</summary>
+    <label>영상 ID <input id="video" value="dQw4w9WgXcQ" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+    <label>시작 (초) <input id="start" type="number" inputmode="numeric" min="0" value="30"></label>
+    <label>끝 (초, 비우면 끝까지) <input id="end" type="number" inputmode="numeric" min="0" value="120"></label>
+  </details>
+
+  <h2>기록</h2>
+  <pre id="log" aria-live="polite"></pre>
+  <details>
+    <summary>자세한 기록</summary>
+    <pre id="events"></pre>
+  </details>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const STATE = { "-1": "시작 전", 0: "끝남", 1: "재생 중(playing)", 2: "멈춤", 3: "불러오는 중", 5: "준비됨" };
+const TARGET = 60;
+
+const runs = [];
+let run = null;        // 지금 열려 있거나 마지막으로 연 시험
+let open = false;      // A/B/C를 누르고 아직 닫지 않음
+let apiReady = false;
+let playerAB = null, playerABReady = false;
+let playerC = null;
+const loadedAt = performance.now();
+
+function shortUA(ua) {
+  const ver = (re) => { const m = ua.match(re); return m ? m[1].replace(/_/g, ".") : ""; };
+  let os = "기타 OS";
+  if (/iPhone|iPad|iPod/.test(ua)) os = (/iPad/.test(ua) ? "iPad" : "iPhone") + " iOS " + ver(/OS (\d+(?:_\d+)*)/);
+  else if (/Android/.test(ua)) os = "Android " + ver(/Android (\d+(?:\.\d+)*)/);
+  else if (/Windows/.test(ua)) os = "Windows";
+  else if (/Mac OS X/.test(ua)) os = "Mac";
+  const list = [
+    ["카카오톡 안", /KAKAOTALK[ \/](\d+)/], ["네이버 앱", /NAVER\(inapp; \w+; \d+; (\d+)/],
+    ["인스타그램 안", /Instagram (\d+)/], ["삼성 인터넷", /SamsungBrowser\/(\d+)/],
+    ["Edge", /Edg(?:A|iOS)?\/(\d+)/], ["Whale", /Whale\/(\d+)/],
+    ["Chrome(iOS)", /CriOS\/(\d+)/], ["Firefox", /(?:Firefox|FxiOS)\/(\d+)/],
+    ["Chrome", /Chrome\/(\d+)/], ["Safari", /Version\/(\d+(?:\.\d+)?).*Safari/],
+  ];
+  const found = list.find(([, re]) => re.test(ua));
+  return os + " · " + (found ? found[0] + " " + ver(found[1]) : "알 수 없는 브라우저");
+}
+
+function event(text) {
+  const sec = ((performance.now() - loadedAt) / 1000).toFixed(2);
+  $("events").textContent += `${sec}s ${run ? run.name + " " : ""}${text}\n`;
+}
+
+function render() {
+  const lines = [shortUA(navigator.userAgent)];
+  for (const r of runs) {
+    const reached = r.playingAfter === null ? "재생 안 됨" : `재생됨(${r.playingAfter}초 뒤)`;
+    lines.push("",
+      `[${r.name}] ${reached} · ${r.blocked ? "자동재생 막힘" : "막힘 없음"}${r.error ? " · 오류 " + r.error : ""}`,
+      ` 0으로 둔 뒤: ${r.zero ?? "-"}`,
+      ` 커질 때: ${r.fadeIn.join(" ") || "-"}`,
+      ` 작아질 때: ${r.fadeOut.join(" ") || "-"}`,
+      ` 끈 뒤: ${r.after.join(" ") || "-"}`,
+      ` 들은 것: 커짐=${r.heard.in ?? "-"} / 작아짐=${r.heard.out ?? "-"}`);
+  }
+  if (!runs.length) lines.push("", apiReady ? "A를 눌러 주세요." : "유튜브를 불러오는 중이에요…");
+  $("log").textContent = lines.join("\n");
+}
+
+function buttons() {
+  $("a").disabled = $("b").disabled = open || !playerABReady;
+  $("c").disabled = open || !apiReady;
+  $("close").disabled = !open;
+}
+
+function showQuestion(id) {
+  const box = $(id);
+  box.hidden = false;
+  box.querySelector(".run-name").textContent = run.name + ":";
+  box.querySelectorAll("button").forEach((btn) => btn.setAttribute("aria-pressed", "false"));
+}
+
+document.querySelectorAll(".q button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const box = btn.parentElement;
+    box.querySelectorAll("button").forEach((o) => o.setAttribute("aria-pressed", String(o === btn)));
+    run.heard[box.dataset.key] = btn.textContent;
+    event(`답(${box.dataset.key}): ${btn.textContent}`);
+    render();
+  });
+});
+
+function later(r, fn, ms) { r.timers.push(setTimeout(fn, ms)); }
+function stopTimers(r) {
+  r.timers.forEach(clearTimeout);
+  r.timers = [];
+  clearInterval(r.ramp);
+  clearInterval(r.sampler);
+}
+
+function sample(r, list) {
+  const v = Math.round(r.player.getVolume());
+  list.push(v);
+  event(`getVolume ${v}`);
+  render();
+}
+
+// from에서 to까지 ms 동안 음량을 바꾸고, 0.5초마다 getVolume을 적는다.
+function fade(r, from, to, ms, list, done) {
+  clearInterval(r.ramp);
+  clearInterval(r.sampler);
+  const began = performance.now();
+  r.ramp = setInterval(() => {
+    const p = Math.min(1, (performance.now() - began) / ms);
+    r.level = from + (to - from) * p;
+    r.player.setVolume(Math.round(r.level));
+    if (p === 1) {
+      clearInterval(r.ramp);
+      clearInterval(r.sampler);
+      sample(r, list);
+      if (done) done();
+    }
+  }, 50);
+  r.sampler = setInterval(() => sample(r, list), 500);
+}
+
+function segment() {
+  const id = $("video").value.trim();
+  const startSeconds = Math.max(0, Number($("start").value) || 0);
+  const endSeconds = Number($("end").value) || 0;
+  return endSeconds > startSeconds
+    ? { videoId: id, startSeconds, endSeconds }
+    : { videoId: id, startSeconds };
+}
+
+// 음량을 0으로 맞추고 영상을 불러온다. 커지는 것은 playing 상태가 되면 시작한다.
+function load(r, player) {
+  r.player = player;
+  player.unMute();
+  player.setVolume(0);
+  r.loaded = true;
+  event(`setVolume(0) 직후 getVolume ${Math.round(player.getVolume())}`);
+  const video = segment();
+  event(`loadVideoById ${video.videoId} ${video.startSeconds}~${video.endSeconds ?? "끝"}`);
+  player.loadVideoById(video);
+  render();
+}
+
+function onState(player, state) {
+  event(`상태: ${STATE[state] ?? state}`);
+  if (state !== 1 || !run || run.player !== player) return;
+  if (!open) { player.pauseVideo(); event("닫은 뒤에 재생이 시작돼서 다시 멈춤"); return; }
+  if (run.playingAfter !== null) return;
+  run.playingAfter = ((performance.now() - run.tappedAt) / 1000).toFixed(1);
+  // setVolume 직후의 값은 예전 값일 수 있어서, 재생이 시작된 때의 값을 적는다.
+  run.zero = Math.round(player.getVolume());
+  event(`setVolume(0) 뒤 재생 시작 때 getVolume ${run.zero}`);
+  fade(run, 0, TARGET, 3000, run.fadeIn);
+  render();
+}
+
+function eventsFor(which) {
+  const mine = (e) => run && run.player === e.target;
+  return {
+    onStateChange: (e) => onState(e.target, e.data),
+    onAutoplayBlocked: (e) => {
+      event(`onAutoplayBlocked (${which})`);
+      if (mine(e)) { run.blocked = true; render(); }
+    },
+    onError: (e) => {
+      event(`onError ${e.data} (${which})`);
+      if (mine(e)) { run.error = e.data; render(); }
+    },
+  };
+}
+
+function start(name) {
+  run = { name, tappedAt: performance.now(), player: null, playingAfter: null, blocked: false, error: null,
+    loaded: false, zero: null, level: 0, fadeIn: [], fadeOut: [], after: [], heard: {}, timers: [], ramp: 0, sampler: 0 };
+  const count = runs.filter((r) => r.name.startsWith(name)).length;
+  if (count) run.name = `${name}(${count + 1}번째)`;
+  runs.push(run);
+  open = true;
+  $("q-out").hidden = true;
+  showQuestion("q-in");
+  event("누름");
+  buttons();
+  render();
+  return run;
+}
+
+$("a").addEventListener("click", () => load(start("A"), playerAB));
+
+$("b").addEventListener("click", () => {
+  const r = start("B");
+  later(r, () => load(r, playerAB), 400);
+});
+
+$("c").addEventListener("click", () => {
+  const r = start("C");
+  if (playerC) playerC.destroy();
+  const target = document.createElement("div");
+  $("host-c").replaceChildren(target);
+  $("box-c").hidden = false;
+  playerC = new YT.Player(target, {
+    width: 280, height: 200,
+    playerVars: { playsinline: 1 },
+    events: {
+      ...eventsFor("C"),
+      onReady: (e) => {
+        event("새 플레이어 준비됨");
+        if (run === r && open) load(r, e.target);
+      },
+    },
+  });
+  r.player = playerC;
+});
+
+$("close").addEventListener("click", () => {
+  const r = run;
+  open = false;
+  stopTimers(r);
+  event("닫기 누름");
+  showQuestion("q-out");
+  buttons();
+  render();
+  // 아직 불러오기 전이면 멈출 것이 없다.
+  if (!r.loaded) return;
+  if (r.playingAfter === null) { r.player.pauseVideo(); return; }
+  fade(r, r.level, 0, 1500, r.fadeOut, () => {
+    r.player.pauseVideo();
+    event("pauseVideo");
+    later(r, () => sample(r, r.after), 500);
+    later(r, () => sample(r, r.after), 1000);
+  });
+});
+
+window.onYouTubeIframeAPIReady = () => {
+  apiReady = true;
+  event("유튜브 API 준비됨");
+  playerAB = new YT.Player("player-ab", {
+    width: 280, height: 200,
+    videoId: segment().videoId,
+    playerVars: { playsinline: 1 },
+    events: {
+      ...eventsFor("A/B"),
+      onReady: () => { playerABReady = true; event("미리 만든 플레이어 준비됨"); buttons(); },
+    },
+  });
+  buttons();
+  render();
+};
+
+render();
+const api = document.createElement("script");
+api.src = "https://www.youtube.com/iframe_api";
+api.onerror = () => { $("log").textContent += "\n유튜브를 불러오지 못했어요. 인터넷을 확인하고 새로고침해 주세요."; };
+document.head.append(api);
+</script>
+</body>
+</html>
