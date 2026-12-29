@@ -56,5 +56,6 @@ test("답이 없으면 기다리다 그만둔다", async () => {
 });
 
 test("날씨를 묻는 주소", () => {
-  expect(weatherPath({ lat: 37.5, lng: -127.25 }, "2026-12-01", "night")).toBe("/api/weather?lat=37.5&lng=-127.25&date=2026-12-01&time=night");
+  // 날씨에는 정확한 곳이 필요 없다.
+  expect(weatherPath({ lat: 37.5038, lng: -127.2511 }, "2026-12-01", "night")).toBe("/api/weather?lat=37.5&lng=-127.25&date=2026-12-01&time=night");
 });

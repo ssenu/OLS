@@ -1,7 +1,7 @@
-import { randomInt } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { newId } from "../lib/id";
 import { env } from "./env";
 
 /** 처음 설치할 때 있는 게시판. 순서대로 놓인다. */
@@ -19,12 +19,6 @@ CREATE TABLE posts (id TEXT PRIMARY KEY, board_id TEXT NOT NULL REFERENCES board
 CREATE INDEX posts_order ON posts (date DESC, created_at DESC, id DESC);
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
-
-const ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-
-export function newId(length = 10): string {
-  return Array.from({ length }, () => ALPHABET[randomInt(ALPHABET.length)]).join("");
-}
 
 /** 여러 줄을 바꿀 때 모두 되거나 모두 안 되게 한다. */
 export function transaction<T>(database: DatabaseSync, work: () => T): T {

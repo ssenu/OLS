@@ -37,8 +37,10 @@ export type PostInput = {
 
 export type Post = PostInput & { id: string; author: string; createdAt: string; updatedAt: string };
 
-export type PostSummary = Pick<Post, "id" | "boardId" | "title" | "date" | "time" | "weather" | "temp" | "place" | "song"> & {
+export type PostSummary = Pick<Post, "id" | "boardId" | "title" | "date" | "time" | "weather" | "temp" | "song"> & {
   boardName: string;
+  /** 좌표는 핀에만 있다. */
+  place: Pick<Place, "name"> | null;
   /** 사진 ID */
   cover: string | null;
   excerpt: string;

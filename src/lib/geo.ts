@@ -31,3 +31,6 @@ export function boundsOf(points: LngLat[]): Bounds {
   }
   return [west, Math.min(...lats), east, Math.max(...lats)];
 }
+
+/** 날씨를 찾을 좌표. 소수 둘째 자리(약 1km)면 넉넉해서, 바깥 서비스에는 정확한 곳을 알리지 않는다. */
+export const coarse = (degrees: number) => Math.round(degrees * 100) / 100;

@@ -1,5 +1,6 @@
+import { newId } from "../lib/id";
 import type { Board } from "../lib/types";
-import { db, newId, transaction } from "./db";
+import { db, transaction } from "./db";
 
 type BoardRow = { id: string; slug: string; name: string; position: number; show_pins: number };
 

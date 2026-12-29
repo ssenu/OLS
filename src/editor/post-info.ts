@@ -3,6 +3,7 @@ import { isDate } from "../lib/dates";
 import { FIRST_DATE, LIMITS, MAX_SONG_SECONDS, MIN_SONG_SECONDS, TEMPS } from "../lib/post-schema";
 import type { Board, Weather } from "../lib/types";
 import { parseYouTubeUrl } from "../lib/youtube-url";
+import { weatherPath, type FoundWeather } from "./lookups";
 import { over, type PostState } from "./post-state";
 
 // 글 정보 칸의 규칙: 쓴 글자를 값으로 바꾸고, 올릴 수 없는 까닭을 찾는다. 화면은 모른다.
@@ -36,21 +37,40 @@ function parseTemp(text: string): number | null | undefined {
   return temp >= TEMPS.min && temp <= TEMPS.max ? temp : undefined;
 }
 
-export const typeTemp = ({ typed }: PostState, text: string): Patch => ({ temp: parseTemp(text) ?? null, typed: { ...typed, temp: text }, weatherMode: "manual" });
+/** 이 글의 장소와 때의 날씨를 찾는 주소. 장소가 없으면 null */
+const pathOf = ({ place, date, time }: PostState) => place && weatherPath(place, date, time);
+
+/** 지금 찾아야 할 날씨의 주소. 직접 정했거나, 장소나 날짜가 없으면 null */
+export const wantedWeather = (post: PostState, today: string) => (post.weatherMode === "auto" && !dateProblem(post.date, today) ? pathOf(post) : null);
+
+/** 다른 장소나 다른 때에 찾은 날씨다. 새로 찾을 때까지 배경으로만 남아 있다. */
+export const isStaleWeather = (post: PostState) => post.weatherMode === "auto" && post.weather !== null && post.weatherFrom !== pathOf(post);
+
+/** 하나를 직접 정한다. 나머지 하나가 다른 곳이나 때의 것이면 함께 남기지 않는다. */
+const byHand = (post: PostState): Pick<PostState, "weather" | "temp" | "weatherMode" | "weatherFrom"> => {
+  const { weather, temp } = isStaleWeather(post) ? { weather: null, temp: null } : post;
+  return { weather, temp, weatherMode: "manual", weatherFrom: null };
+};
+
+export const typeTemp = (post: PostState, text: string): Patch => ({ ...byHand(post), temp: parseTemp(text) ?? null, typed: { ...post.typed, temp: text } });
 
 /** 기온 칸을 떠났다. 읽은 글자는 값이 대신한다. */
 export const leaveTemp = (post: PostState): Patch => leave(post, "temp", parseTemp);
 
 /** null이면 날씨 없음. 그러면 기온도 쓰이지 않는다. */
-export const chooseWeather = ({ temp, typed }: PostState, weather: Weather | null): Patch =>
-  weather === null ? { weather, temp: null, typed: without(typed, "temp"), weatherMode: "manual" } : { weather, temp, weatherMode: "manual" };
+export const chooseWeather = (post: PostState, weather: Weather | null): Patch =>
+  weather === null ? { ...byHand(post), weather, temp: null, typed: without(post.typed, "temp") } : { ...byHand(post), weather };
 
-/** 그곳, 그때의 날씨를 찾았다. */
-export const fillWeather = (post: PostState, { weather, temp }: { weather: Weather | null; temp: number | null }): Patch =>
-  post.weather === weather && post.temp === temp ? post : { weather, temp, typed: without(post.typed, "temp") };
+/** path의 날씨를 찾았다. 못 찾았으면(null) 전에 바로 그 path에서 찾은 것만 남긴다. */
+export function fillWeather(post: PostState, found: FoundWeather | null, path: string): Patch {
+  const { weather, temp } = found ?? (post.weatherFrom === path ? post : { weather: null, temp: null });
+  const weatherFrom = weather && path;
+  if (post.weatherFrom === weatherFrom && post.weather === weather && post.temp === temp) return post;
+  return { weather, temp, weatherFrom, typed: without(post.typed, "temp") };
+}
 
 /** 자동으로 찾은 날씨는 그곳의 것이라서 함께 지운다. */
-export const removePlace = ({ weatherMode }: PostState): Patch => (weatherMode === "auto" ? { place: null, weather: null, temp: null } : { place: null });
+export const removePlace = ({ weatherMode }: PostState): Patch => (weatherMode === "auto" ? { place: null, weather: null, temp: null, weatherFrom: null } : { place: null });
 
 /* ---------- 노래 ---------- */
 

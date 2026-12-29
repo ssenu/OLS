@@ -1,3 +1,4 @@
+import { coarse } from "../lib/geo";
 import type { Song, TimeOfDay, Weather } from "../lib/types";
 
 // 장소, 날씨, 노래를 우리 서버에 묻는다. 바깥 서비스에 직접 묻지 않는다.
@@ -10,8 +11,9 @@ export type SongStatus = "ok" | "blocked" | "not-found" | "unavailable";
 export type FoundSong = { status: "ok"; title: string; artist: string } | { status: Exclude<SongStatus, "ok"> };
 
 export const placesPath = (query: string) => `/api/places?${new URLSearchParams({ q: query })}`;
+/** 핀을 조금 옮긴 것은 같은 주소라서 다시 묻지 않는다. */
 export const weatherPath = ({ lat, lng }: { lat: number; lng: number }, date: string, time: TimeOfDay) =>
-  `/api/weather?${new URLSearchParams({ lat: String(lat), lng: String(lng), date, time })}`;
+  `/api/weather?${new URLSearchParams({ lat: String(coarse(lat)), lng: String(coarse(lng)), date, time })}`;
 export const songPath = (url: string) => `/api/song?${new URLSearchParams({ url })}`;
 /** 영상 하나의 짧은 링크 */
 export const songLink = ({ videoId }: Pick<Song, "videoId">) => `https://youtu.be/${videoId}`;

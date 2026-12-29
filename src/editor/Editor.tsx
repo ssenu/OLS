@@ -112,12 +112,18 @@ function Desk({ start, savedAt, revived, restarted, draftKey, editingId, boards,
   const [missing, setMissing] = useState<ReadonlySet<string>>(new Set());
   const reportMissing = useCallback((photoId: string) => setMissing((known) => new Set(known).add(photoId)), []);
 
-  const { failed: notKept, keep, discard } = useDraft(draftKey, post, { savedAt, revived, onOutdated });
-  const { reasons, setTyping, sending, published, refused, publish, overwrite } = usePublish({ post, boards, editingId, keep, discard });
+  const weather = useWeather(post, change);
+  const song = useSong(change);
+  const waiting = publishProblems(post, uploads, missing);
+  if (weather === "looking") waiting.push("날씨를 찾는 중이에요");
+  if (song.checked?.status === "looking") waiting.push("노래를 확인하는 중이에요");
+
+  const { failed: notKept, keep, discard, finish } = useDraft(draftKey, post, { savedAt, revived, onOutdated });
+  const { reasons, setTyping, sending, published, refused, ready, publish, overwrite } = usePublish({ post, boards, waiting, keep, finish });
   // 떠나면 잃는 사진. 사파리는 "뒤로"에서 묻기도 전에 보내던 것을 멈추므로, 다시 보낼 수 있는 사진까지 센다.
   const unsent = [...uploads.values()].some(({ status, error }) => status !== "done" && error?.kind !== "refused");
-  useLeaveGuard(unsent && !published);
-  useFreshPost(editingId);
+  useLeaveGuard((unsent || sending) && !published);
+  useFreshPost(editingId, keep);
   useDropGuard();
 
   const [asking, setAsking] = useState(false);
@@ -126,12 +132,6 @@ function Desk({ start, savedAt, revived, restarted, draftKey, editingId, boards,
     // 되살아난 화면이 이어 쓸 글을 다시 읽었을 때는 초점을 옮기지 않는다.
     if (restarted && !resumed) titleRef.current!.focus();
   }, [restarted, resumed]);
-
-  const weather = useWeather(post, change);
-  const song = useSong(change);
-  const waiting = publishProblems(post, uploads, missing);
-  if (weather === "looking") waiting.push("날씨를 찾는 중이에요");
-  if (song.checked?.status === "looking") waiting.push("노래를 확인하는 중이에요");
 
   const titleTrouble = titleProblem(post.title) ?? reasons.title;
 
@@ -177,7 +177,7 @@ function Desk({ start, savedAt, revived, restarted, draftKey, editingId, boards,
       <aside className="write-info ols-card" aria-labelledby="write-info-heading">
         <h2 id="write-info-heading">글 정보</h2>
         <PostInfo post={post} change={change} boards={boards} missing={missing} weather={weather} song={song} reasons={reasons} onTyping={setTyping} locked={sending} />
-        <PublishBar waiting={waiting} sending={sending} refused={refused} notKept={notKept} editingId={editingId} onPublish={publish} onOverwrite={overwrite} />
+        <PublishBar waiting={waiting} sending={sending} refused={refused} notKept={notKept} postId={post.postId} editing={editing} ready={ready} onPublish={publish} onOverwrite={overwrite} />
       </aside>
 
       {asking && (
@@ -198,15 +198,16 @@ function Desk({ start, savedAt, revived, restarted, draftKey, editingId, boards,
 
 /**
  * 고치는 화면이 뒤로 가기로 되살아났는데 보관본이 없으면 새로 받는다. 처음에 받은 글은 그 사이 옛 글이 되었을 수 있다.
- * 보관본이 있으면 거기에서 이어 쓴다(useDraft). editingId: 고치는 글. 새 글이면 null
+ * 보관본이 있으면 거기에서 이어 쓴다(useDraft). 보관하지 못한 글이 화면에 있으면 그것이 하나뿐이라서 그대로 둔다.
+ * editingId: 고치는 글. 새 글이면 null. keep: 지금 글을 보관한다. 못 했으면 false
  */
-function useFreshPost(editingId: string | null) {
+function useFreshPost(editingId: string | null, keep: () => boolean) {
   useEffect(() => {
     if (editingId === null) return;
-    const onPageShow = (event: PageTransitionEvent) => event.persisted && loadDraft(editingId) === null && location.reload();
+    const onPageShow = (event: PageTransitionEvent) => event.persisted && keep() && loadDraft(editingId) === null && location.reload();
     window.addEventListener("pageshow", onPageShow);
     return () => window.removeEventListener("pageshow", onPageShow);
-  }, [editingId]);
+  }, [editingId, keep]);
 }
 
 /** active인 동안 화면을 떠나려 하면 브라우저가 묻는다. */

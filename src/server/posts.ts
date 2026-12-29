@@ -1,5 +1,6 @@
+import { newId } from "../lib/id";
 import type { Block, Place, Post, PostInput, PostLink, PostSummary } from "../lib/types";
-import { db, newId, transaction } from "./db";
+import { db, transaction } from "./db";
 
 const PAGE_SIZE = 12;
 const EXCERPT_LENGTH = 120;
@@ -24,6 +25,8 @@ type PostRow = {
 };
 type SummaryRow = PostRow & { board_name: string };
 
+const placeOf = (row: PostRow): Place | null => (row.lat === null ? null : { name: row.place_name!, lat: row.lat, lng: row.lng! });
+
 const toPost = (row: PostRow): Post => ({
   id: row.id,
   boardId: row.board_id,
@@ -32,7 +35,7 @@ const toPost = (row: PostRow): Post => ({
   time: row.time,
   weather: row.weather,
   temp: row.temp,
-  place: row.lat === null ? null : { name: row.place_name!, lat: row.lat, lng: row.lng! },
+  place: placeOf(row),
   song: row.song === null ? null : JSON.parse(row.song),
   blocks: JSON.parse(row.blocks),
   coverPhotoId: row.cover_photo_id,
@@ -70,9 +73,11 @@ export function excerptOf(blocks: Block[]): string {
   return excerpt;
 }
 
+/** 누구나 읽는다. 핀을 끈 게시판의 정확한 곳이 알려지지 않게 좌표는 넣지 않는다. */
 function toSummary(row: SummaryRow): PostSummary {
   const post = toPost(row);
-  const { id, boardId, title, date, time, weather, temp, place, song } = post;
+  const { id, boardId, title, date, time, weather, temp, song } = post;
+  const place = post.place && { name: post.place.name };
   return { id, boardId, boardName: row.board_name, title, date, time, weather, temp, place, song, cover: coverOf(post), excerpt: excerptOf(post.blocks) };
 }
 
@@ -92,6 +97,12 @@ const inputValues = (input: PostInput) => [
   input.coverPhotoId,
 ];
 
+/** 저장된 글이 이 내용 그대로인지. 답을 못 받은 화면은 이미 저장된 글을 다시 보낸다. */
+export function isSamePost(post: Post, input: PostInput): boolean {
+  const values = inputValues(input);
+  return inputValues(post).every((value, i) => value === values[i]);
+}
+
 /** 지금 시각. 단, previous보다는 항상 뒤다. */
 function timeAfter(previous: string | null): string {
   const floor = previous === null ? 0 : Date.parse(previous) + 1;
@@ -103,7 +114,7 @@ export function getPost(id: string): Post | null {
   return row ? toPost(row) : null;
 }
 
-export function createPost(input: PostInput, author: string): Post {
+export function createPost(input: PostInput, author: string, id = newId()): Post {
   return transaction(db(), () => {
     // 같은 순간에 올려도 나중에 쓴 글이 뒤가 되게 만든 시각을 겹치지 않게 한다.
     const { latest } = db().prepare("SELECT MAX(created_at) AS latest FROM posts").get() as { latest: string | null };
@@ -114,16 +125,17 @@ export function createPost(input: PostInput, author: string): Post {
            id, author, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
       )
-      .get(...inputValues(input), newId(), author, now, now) as PostRow;
+      .get(...inputValues(input), id, author, now, now) as PostRow;
     return toPost(row);
   });
 }
 
+/** expectedUpdatedAt 뒤에 바뀌었으면 "conflict". 단, 지금 글이 이미 이 내용이면 쓰지 않고 그대로 준다. */
 export function updatePost(id: string, input: PostInput, expectedUpdatedAt: string): Post | "conflict" | "not-found" {
   return transaction(db(), () => {
     const current = getPost(id);
     if (!current) return "not-found";
-    if (current.updatedAt !== expectedUpdatedAt) return "conflict";
+    if (current.updatedAt !== expectedUpdatedAt) return isSamePost(current, input) ? current : "conflict";
     const row = db()
       .prepare(
         `UPDATE posts SET board_id = ?, title = ?, date = ?, time = ?, weather = ?, temp = ?, place_name = ?, lat = ?, lng = ?,
@@ -209,5 +221,5 @@ export function neighbors(id: string): { prev: PostLink | null; next: PostLink |
 
 export function listPins(): (PostSummary & { place: Place })[] {
   const rows = db().prepare(`${SUMMARY} WHERE boards.show_pins = 1 AND lat IS NOT NULL ${NEWEST_FIRST}`).all() as SummaryRow[];
-  return rows.map(toSummary) as (PostSummary & { place: Place })[];
+  return rows.map((row) => ({ ...toSummary(row), place: placeOf(row)! }));
 }

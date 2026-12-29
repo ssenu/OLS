@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest";
 import {
   chooseWeather,
+  fillWeather,
   infoProblems,
+  isStaleWeather,
   leaveClock,
   leaveTemp,
   removePlace,
@@ -9,11 +11,12 @@ import {
   takeLink,
   typeClock,
   typeTemp,
+  wantedWeather,
   type InfoField,
 } from "../../src/editor/post-info";
 import { startPost, toDraft, toPostInput, type PostState } from "../../src/editor/post-state";
 import { postInputSchema } from "../../src/lib/post-schema";
-import type { Board, Song } from "../../src/lib/types";
+import type { Board, Song, Weather } from "../../src/lib/types";
 
 const TODAY = "2026-12-29";
 const boards: Board[] = [
@@ -58,7 +61,7 @@ describe("필수 항목", () => {
 });
 
 describe("기온", () => {
-  const rainy = post({ weather: "rain", temp: 3 });
+  const rainy = post({ weather: "rain", temp: 3, weatherMode: "manual" });
 
   test.each([
     ["-5", -5],
@@ -88,9 +91,12 @@ describe("기온", () => {
   });
 });
 
+/** 그 글의 장소와 때에 찾은 날씨를 채운 글 */
+const filled = (state: PostState, weather: Weather = "rain", temp = 12) => after(state, fillWeather(state, { weather, temp }, wantedWeather(state, TODAY)!));
+
 describe("날씨", () => {
   test("고르면 직접 정한 것이 된다. 기온은 그대로 두고, '없음'이면 기온도 지운다", () => {
-    const auto = post({ weather: "rain", temp: 12 });
+    const auto = filled(post());
     expect(after(auto, chooseWeather(auto, "snow"))).toMatchObject({ weather: "snow", temp: 12, weatherMode: "manual" });
     const half = after(auto, typeTemp(auto, "-"));
     expect(after(half, chooseWeather(half, null))).toMatchObject({ weather: null, temp: null, weatherMode: "manual", typed: {} });
@@ -101,6 +107,45 @@ describe("날씨", () => {
     expect(after(auto, removePlace(auto))).toMatchObject({ place: null, weather: null, temp: null });
     const manual = post({ weather: "rain", temp: 12, weatherMode: "manual" });
     expect(after(manual, removePlace(manual))).toMatchObject({ place: null, weather: "rain", temp: 12 });
+  });
+
+  test("장소와 날짜가 있고 자동일 때만 찾는다. 핀을 조금 옮긴 것은 같은 날씨다", () => {
+    const wanted = wantedWeather(post(), TODAY);
+    expect(wanted).toBe("/api/weather?lat=37.5&lng=127&date=2026-12-29&time=day");
+    expect(wantedWeather(post({ place: { ...place, name: "옆 골목", lat: 37.5038, lng: 126.9962 } }), TODAY)).toBe(wanted);
+    expect(wantedWeather(post({ place: { ...place, lat: 37.52 } }), TODAY)).not.toBe(wanted);
+    for (const none of [{ place: null }, { weatherMode: "manual" as const }, { date: "" }, { date: "2026-12-30" }]) expect(wantedWeather(post(none), TODAY)).toBeNull();
+  });
+
+  test("찾은 날씨는 그 날짜, 시간대, 장소에서만 믿는다", () => {
+    const rainy = filled(post());
+    expect(isStaleWeather(rainy)).toBe(false);
+    for (const change of [{ date: "2026-12-01" }, { time: "night" as const }, { place: { ...place, lat: 35 } }, { date: "" }]) expect(isStaleWeather({ ...rainy, ...change })).toBe(true);
+    expect(isStaleWeather({ ...rainy, place: { ...place, name: "이름만" } })).toBe(false);
+    // 어느 때의 것인지 모르는 날씨도 믿지 않는다. 직접 정한 것은 언제나 그 글의 것이다.
+    expect(isStaleWeather(post({ weather: "rain", temp: 12 }))).toBe(true);
+    expect(isStaleWeather({ ...post({ weather: "rain", temp: 12 }), weatherMode: "manual" })).toBe(false);
+  });
+
+  test("못 찾았으면 그때의 날씨만 남기고, 다른 때의 것은 지운다", () => {
+    const rainy = filled(post());
+    expect(fillWeather(rainy, null, wantedWeather(rainy, TODAY)!)).toBe(rainy);
+    const empty = post();
+    expect(fillWeather(empty, null, wantedWeather(empty, TODAY)!)).toBe(empty);
+    // 이어 쓰는 글에 같은 날씨를 또 찾았으면 바뀐 것이 없어서, 보관본을 새로 쓰지 않는다.
+    expect(fillWeather(rainy, { weather: "rain", temp: 12 }, wantedWeather(rainy, TODAY)!)).toBe(rainy);
+    // 날짜를 바꿨다가 되돌렸는데 두 번째에 못 찾은 것
+    const other = filled({ ...rainy, date: "2026-12-02" }, "snow", -9);
+    const back = { ...other, date: rainy.date };
+    expect(after(back, fillWeather(back, null, wantedWeather(back, TODAY)!))).toMatchObject({ weather: null, temp: null, weatherMode: "auto" });
+  });
+
+  test("다른 때의 날씨가 남아 있을 때 하나를 직접 정하면, 나머지 하나는 버린다", () => {
+    const stale = { ...filled(post()), date: "2026-07-01" };
+    expect(after(stale, chooseWeather(stale, "clear"))).toMatchObject({ weather: "clear", temp: null, weatherMode: "manual" });
+    expect(after(stale, typeTemp(stale, "30"))).toMatchObject({ weather: null, temp: 30, weatherMode: "manual" });
+    const current = filled(post());
+    expect(after(current, typeTemp(current, "9"))).toMatchObject({ weather: "rain", temp: 9 });
   });
 });
 

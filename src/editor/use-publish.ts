@@ -10,19 +10,19 @@ import { today } from "./today";
 type Options = {
   post: PostState;
   boards: Board[];
-  /** 고치는 글. 새 글이면 null */
-  editingId: string | null;
+  /** 사진, 날씨, 노래를 기다리느라 지금 올릴 수 없는 까닭 */
+  waiting: string[];
   /** 지금 글을 바로 보관한다. 못 했으면 false */
   keep(): boolean;
-  /** 보관본을 지우고, 더 보관하지 않는다. */
-  discard(): void;
+  /** 글이 올라갔으니 보관을 끝낸다. */
+  finish(): void;
 };
 
 /** kept: 글이 이 기기에 보관되어 있어서, 이 화면을 떠났다 와도 된다. */
 export type Refused = Refusal & { kept: boolean };
 
 /** 올리기. 빠지거나 틀린 칸을 찾아 주고, 글을 보내고, 올라가면 그 글로 간다. */
-export function usePublish({ post, boards, editingId, keep, discard }: Options) {
+export function usePublish({ post, boards, waiting, keep, finish }: Options) {
   const [tried, setTried] = useState(false);
   const [typing, setTyping] = useState<InfoField | null>(null);
   const [sending, setSending] = useState(false);
@@ -38,29 +38,29 @@ export function usePublish({ post, boards, editingId, keep, discard }: Options) 
     if (publishedId !== null) location.replace(`/post/${publishedId}`);
   }, [publishedId]);
 
-  /** expectedUpdatedAt: 내가 보고 고친 글의 updatedAt. 새 글이면 쓰이지 않는다. */
+  /** 빠지거나 틀린 칸이 없는지. 있으면 까닭을 보이고 그 칸으로 데려간다. */
+  function ready(): boolean {
+    flushSync(() => setTried(true));
+    const [first] = problems;
+    if (first) goToField(first.field);
+    return !first;
+  }
+
+  /** expectedUpdatedAt: 내가 보고 고친 글의 updatedAt. 새 글이면 null */
   async function send(expectedUpdatedAt: string | null) {
-    if (busy.current) return;
+    if (busy.current || waiting.length > 0 || !ready()) return;
     busy.current = true;
     setSending(true);
     setRefused(null);
-    const editing = editingId === null ? null : { id: editingId, expectedUpdatedAt: expectedUpdatedAt ?? "" };
-    const outcome = await sendPost(toPostInput(post), editing);
+    const outcome = await sendPost(toPostInput(post), { id: post.postId, expectedUpdatedAt });
     if (outcome.kind === "done") {
       // 누를 수 없는 채로 둔다.
-      discard();
+      finish();
       return setPublishedId(outcome.id);
     }
     busy.current = false;
     setSending(false);
     setRefused({ ...outcome, kept: keep() });
-  }
-
-  function publish() {
-    flushSync(() => setTried(true));
-    const [first] = problems;
-    if (first) return goToField(first.field);
-    void send(post.baseUpdatedAt);
   }
 
   return {
@@ -71,8 +71,9 @@ export function usePublish({ post, boards, editingId, keep, discard }: Options) 
     sending,
     published: publishedId !== null,
     refused,
-    publish,
-    /** 그 사이 바뀐 글을 보았고, 그 위에 저장한다. */
+    ready,
+    publish: () => void send(post.baseUpdatedAt),
+    /** 서버에 있는 다른 내용의 글을 알고도, 그 위에 저장한다. */
     overwrite: () => void (refused?.kind === "conflict" && send(refused.updatedAt)),
   };
 }

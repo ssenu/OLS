@@ -3,7 +3,7 @@ import { WeatherIcon } from "../components/WeatherIcon";
 import { TIME_LABEL, WEATHER_LABEL } from "../lib/sky";
 import { TIMES, WEATHERS } from "../lib/types";
 import { fieldProps, Pill, Reason } from "./fields";
-import { chooseWeather, leaveTemp, typeTemp } from "./post-info";
+import { chooseWeather, isStaleWeather, leaveTemp, typeTemp } from "./post-info";
 import type { InfoProps } from "./PostInfo";
 import type { WeatherLookup } from "./use-weather";
 
@@ -42,7 +42,8 @@ export function WeatherPicker({ post, change, reasons, lookup }: InfoProps & { l
           {...fieldProps("temp", reasons)}
           type="text"
           autoComplete="off"
-          disabled={weather === null}
+          // 곧 새로 채울 날씨에는 기온을 적을 수 없다.
+          disabled={weather === null || isStaleWeather(post)}
           value={typed.temp ?? temp ?? ""}
           onChange={(event) => change((current) => typeTemp(current, event.target.value))}
           onBlur={() => change(leaveTemp)}

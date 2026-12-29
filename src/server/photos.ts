@@ -1,6 +1,7 @@
 import convert from "heic-convert";
 import sharp from "sharp";
-import { db, newId } from "./db";
+import { newId } from "../lib/id";
+import { db } from "./db";
 import { heicProfile, withProfile } from "./heic-profile";
 import { clearLeftoverFiles, removePhotoFiles, writePhotoFiles } from "./photo-files";
 import { usedPhotoIds } from "./posts";

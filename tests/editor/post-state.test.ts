@@ -94,6 +94,24 @@ describe("시작", () => {
   });
 });
 
+describe("글의 id", () => {
+  test("새 글은 시작할 때 서버와 같은 모양의 id를 얻고, 보관본에서 이어 써도 그대로다", () => {
+    const state = { ...fresh(), title: "제목" };
+    expect(state.postId).toMatch(/^[0-9A-Za-z]{10}$/);
+    expect(fresh().postId).not.toBe(state.postId);
+    const draft = toDraft(state, "2026-12-29T00:00:00.000Z");
+    expect(startPost({ initial: null, draft, boards, today: "2027-01-01" }).postId).toBe(state.postId);
+    // id가 없는 보관본이면 새로 만든다.
+    expect(startPost({ initial: null, draft: { ...draft, postId: undefined }, boards, today: "2027-01-01" }).postId).toMatch(/^[0-9A-Za-z]{10}$/);
+  });
+
+  test("고치는 글은 그 글의 id", () => {
+    const state = startPost({ initial: post, draft: null, boards, today: "2026-12-29" });
+    expect(state.postId).toBe("post1");
+    expect(startPost({ initial: post, draft: { ...toDraft(state, "x"), postId: undefined }, boards, today: "2026-12-29" }).postId).toBe("post1");
+  });
+});
+
 describe("보관", () => {
   test("올라간 사진만 남고, 설명과 빈 자리는 그대로 돌아온다", () => {
     const state = withBlocks(photo("1", saved("a"), "창가"), photo("2", uploading("u1"), "아직"), pair("3", uploading("u2"), saved("b")), heading("4", ""), text("5", "끝\n"));
@@ -143,8 +161,7 @@ describe("저장할 글", () => {
       { id: "9", type: "photo", photoId: id("d"), caption: "" },
       { id: "10", type: "photo", photoId: id("e"), caption: "" },
     ]);
-    expect(input).not.toHaveProperty("weatherMode");
-    expect(input).not.toHaveProperty("baseUpdatedAt");
+    for (const ours of ["weatherMode", "weatherFrom", "baseUpdatedAt", "typed", "postId"]) expect(input).not.toHaveProperty(ours);
     expect(postInputSchema.safeParse(input).data).toEqual(input);
   });
 

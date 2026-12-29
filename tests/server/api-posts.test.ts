@@ -135,7 +135,6 @@ describe("글 쓰기", () => {
     const id = await made({
       ...extra,
       author: "mallory",
-      id: "chosen",
       boardId: date.id,
       place: { ...place, ...extra },
       song: { ...song, ...extra },
@@ -146,9 +145,9 @@ describe("글 쓰기", () => {
         { id: "d", type: "divider", ...extra },
       ],
     });
-    expect(id).not.toBe("chosen");
-    const row = db().prepare("SELECT * FROM posts").get();
-    expect(JSON.stringify(row)).not.toMatch(/href|html|mallory|chosen|javascript/);
+    const row = db().prepare("SELECT * FROM posts").get() as { id: string };
+    expect(row.id).toBe(id);
+    expect(JSON.stringify(row)).not.toMatch(/href|html|mallory|javascript/);
   });
   test("빈 글자 조각은 버리고 bold는 true만 남긴다", async () => {
     const id = await made({ blocks: [text([{ text: "" }, { text: "가", bold: false }, { text: "", bold: true }, { text: "나", bold: true }])] });
@@ -168,6 +167,36 @@ describe("글 쓰기", () => {
     expect(getPost(id)!.temp).toBeNull();
     const other = await made({ weather: "clear", temp: null });
     expect(getPost(other)).toMatchObject({ weather: "clear", temp: null });
+  });
+});
+
+// 답을 못 받은 화면은 같은 글을 같은 id로 다시 보낸다.
+describe("브라우저가 정한 id", () => {
+  const id = "0aB1cD2eF3";
+
+  test("그 id로 저장한다. 없으면 서버가 만든다", async () => {
+    expect(await create({ id })).toEqual({ status: 201, id });
+    expect(getPost(id)).toMatchObject({ title: "제목", author: "one" });
+    expect(await made()).toMatch(/^[0-9A-Za-z]{10}$/);
+  });
+  test.each(["", "chosen", "0aB1cD2eF3x", "0aB1cD2eF-", "../../../..", 1, null])("%j는 id의 모양이 아니다", (bad) => refused({ id: bad }));
+  test("같은 글을 다시 보내면 201이고, 아무것도 쓰지 않는다", async () => {
+    // 저장할 때 다듬는 것(앞뒤 공백, 날씨 없는 기온, 빈 글자 조각)은 다른 글로 보지 않는다.
+    const again = { id, title: " 제목 ", temp: 3, boardId: date.id, place: { ...place, name: "서울숲 " }, song, blocks: [text([{ text: "" }, { text: "가", bold: false }])] };
+    await made(again);
+    const first = getPost(id);
+    expect(await create(again)).toEqual({ status: 201, id });
+    expect(getPost(id)).toEqual(first);
+    expect(listPosts({}).items).toHaveLength(1);
+  });
+  test("다른 글이면 409와 지금 글의 updatedAt이고, 덮지 않는다", async () => {
+    await made({ id });
+    for (const over of [{ title: "다른 제목" }, { place }, { weather: "clear" }, { song }, { blocks: [text([{ text: "가" }])] }, { boardId: "지운 게시판" }]) {
+      expect(await create({ id, ...over })).toEqual({ status: 409, error: "이 글은 이미 올라가 있어요", updatedAt: getPost(id)!.updatedAt });
+    }
+    expect(getPost(id)).toMatchObject({ title: "제목", place: null });
+    expect(await put(id, { title: "다른 제목" })).toMatchObject({ status: 200 });
+    expect(getPost(id)!.title).toBe("다른 제목");
   });
 });
 
@@ -366,6 +395,15 @@ describe("글 고치기", () => {
     expect(getPost(id)!.title).toBe("제목");
     expect((await put(id, { expectedUpdatedAt: updatedAt, title: "덮기" })).status).toBe(200);
     expect(getPost(id)!.title).toBe("덮기");
+  });
+  test("이미 저장된 것과 같은 글이면, 옛 updatedAt이어도 200과 지금의 updatedAt", async () => {
+    const id = await made();
+    const before = getPost(id)!.updatedAt;
+    await put(id, { title: "고친 제목", weather: "rain", temp: 3 });
+    const now = getPost(id)!;
+    expect(now.updatedAt).not.toBe(before);
+    expect(await put(id, { title: "고친 제목 ", weather: "rain", temp: 3, expectedUpdatedAt: before })).toEqual({ status: 200, id, updatedAt: now.updatedAt });
+    expect(getPost(id)).toEqual(now);
   });
   test("expectedUpdatedAt이 없으면 400", async () => {
     const id = await made();

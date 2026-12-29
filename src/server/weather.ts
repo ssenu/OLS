@@ -1,4 +1,5 @@
 import { daysAgo } from "../lib/dates";
+import { coarse } from "../lib/geo";
 import type { TimeOfDay, Weather } from "../lib/types";
 import { env } from "./env";
 import { badShape, badStatus, fetchOutside, logOutsideFailure } from "./http";
@@ -34,8 +35,8 @@ export async function lookupWeather(i: {
   const url = daysAgo(i.date, new Date()) <= FORECAST_DAYS ? env().urls.forecast : env().urls.archive;
   try {
     const res = await fetchOutside(url, {
-      latitude: String(i.lat),
-      longitude: String(i.lng),
+      latitude: String(coarse(i.lat)),
+      longitude: String(coarse(i.lng)),
       hourly: "temperature_2m,weather_code",
       daily: "sunset",
       timezone: "auto",

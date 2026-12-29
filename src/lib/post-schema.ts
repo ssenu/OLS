@@ -71,6 +71,9 @@ export const postInputSchema: z.ZodType<PostInput> = z
   })
   .transform((post) => (post.weather === null ? { ...post, temp: null } : post));
 
+/** 새 글의 id는 브라우저가 정해서 보낼 수 있다. lib/id.ts의 newId()와 같은 모양 */
+export const postCreateSchema = z.intersection(postInputSchema, z.object({ id: z.string().regex(/^[0-9A-Za-z]{10}$/).optional() }));
+
 /** 고칠 때는 고치기 시작한 글의 updatedAt도 받는다. */
 export const postUpdateSchema = z.intersection(postInputSchema, z.object({ expectedUpdatedAt: z.string() }));
 

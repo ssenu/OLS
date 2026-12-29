@@ -70,13 +70,13 @@ describe("날씨", () => {
     expect((await lookupWeather(at))!.temp).toBe(temp);
   });
 
-  test("정해진 조건으로 부른다", async () => {
+  test("정해진 조건으로 부른다. 정확한 좌표는 알리지 않는다", async () => {
     const fetch = answer();
     await lookupWeather(at);
     const url = new URL(String(fetch.mock.calls[0]![0]));
     expect(Object.fromEntries(url.searchParams)).toEqual({
-      latitude: "37.5445",
-      longitude: "127.0582",
+      latitude: "37.54",
+      longitude: "127.06",
       hourly: "temperature_2m,weather_code",
       daily: "sunset",
       timezone: "auto",

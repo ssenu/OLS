@@ -4,6 +4,9 @@ import { card, link, summary } from "./landing-page";
 
 // 로그인 아이디는 로그인의 절반이다. 로그인하지 않은 사람에게 가는 어떤 답에도 없어야 한다.
 const IDS = ["e2e-one", "e2e-two"];
+// 핀을 끈 게시판의 글은 정확한 곳을 알리지 않는다. 장소의 이름은 보인다.
+const HIDDEN = { name: "둘만 아는 언덕", lat: 37.123456, lng: 126.654321 };
+const SECRETS = [...IDS, "37.1234", "126.6543"];
 
 let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
@@ -14,8 +17,8 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(() => expect(pageErrors).toEqual([]));
 test.afterAll(() => resetData());
 
-function expectNoIds(where: string, text: string) {
-  for (const id of IDS) expect(text.includes(id), `${where}에 ${id}가 들어 있어요`).toBe(false);
+function expectNoSecrets(where: string, text: string) {
+  for (const secret of SECRETS) expect(text.includes(secret), `${where}에 ${secret}가 들어 있어요`).toBe(false);
 }
 
 /**
@@ -37,12 +40,12 @@ function record(page: Page, origin: string) {
   });
   return async () => {
     const got = await Promise.all(bodies);
-    for (const { url, text } of got) expectNoIds(url.pathname + url.search, text);
+    for (const { url, text } of got) expectNoSecrets(url.pathname + url.search, text);
     return got.filter((body) => body.text !== "" && body.status === 200);
   };
 }
 
-test("로그인하지 않은 사람에게는 계정 아이디가 가지 않는다", async ({ page, playwright, baseURL, isMobile }) => {
+test("로그인하지 않은 사람에게는 계정 아이디와, 핀을 끈 게시판의 좌표가 가지 않는다", async ({ page, playwright, baseURL, isMobile }) => {
   const { savePost, savePhoto, dailyBoard } = await writer(page);
   const photoId = await savePhoto(400, 300);
   // 블로그의 두 번째 쪽이 생기게 12개보다 많이 쓴다.
@@ -55,7 +58,9 @@ test("로그인하지 않은 사람에게는 계정 아이디가 가지 않는�
   const origin = new URL(baseURL!).origin;
   const two = await page.request.post("/api/login", { data: { id: IDS[1], password: "e2e-password-two" }, headers: { origin } });
   expect(two.ok()).toBe(true);
-  await savePost({ title: "둘째가 쓴 글", date: "2024-05-04", place: null, boardId: dailyBoard });
+  const hidden = await savePost({ title: "둘째가 쓴 글", date: "2024-05-04", place: HIDDEN, boardId: dailyBoard });
+  // 고치는 화면은 그 좌표를 받는다.
+  expect(await (await page.request.get(`/post/${hidden}/edit`)).text()).toContain(String(HIDDEN.lat));
   await page.context().clearCookies();
 
   // 화면을 거치지 않고 받는 것: 쿠키 없는 새 손님
@@ -67,8 +72,8 @@ test("로그인하지 않은 사람에게는 계정 아이디가 가지 않는�
     expect(response.status(), path).toBe(status);
     if (rsc) expect(response.headers()["content-type"], path).toContain("text/x-component");
     const text = await response.text();
-    expectNoIds(path, text);
-    expectNoIds(`${path}의 머리글`, JSON.stringify(response.headers()));
+    expectNoSecrets(path, text);
+    expectNoSecrets(`${path}의 머리글`, JSON.stringify(response.headers()));
     return text;
   };
 
@@ -85,7 +90,9 @@ test("로그인하지 않은 사람에게는 계정 아이디가 가지 않는�
   }
   expect(await fetchText("/", 200)).toContain("비 오는 날 전시회");
   expect(await fetchText(`/post/${id}`, 200)).toContain("우산 하나를 같이 썼다.");
-  for (const path of ["/", "/blog", `/post/${id}`, "/login"]) await fetchText(path, 200, { rsc: "1" });
+  expect(await fetchText(`/post/${hidden}`, 200)).toContain(HIDDEN.name);
+  expect(JSON.stringify(first.items)).toContain(HIDDEN.name);
+  for (const path of ["/", "/blog", `/post/${id}`, `/post/${hidden}`, "/login"]) await fetchText(path, 200, { rsc: "1" });
   await fetchText("/api/posts?board=nope", 404);
   await fetchText("/api/health", 200);
   await fetchText("/post/nope", 404);
@@ -94,7 +101,7 @@ test("로그인하지 않은 사람에게는 계정 아이디가 가지 않는�
   await fetchText("/login", 200);
   // 로그인이 필요한 곳은 거절만 한다.
   for (const path of ["/api/places?q=a", "/api/weather?lat=1&lng=1&date=2024-01-01&time=day", "/api/song?url=x"]) await fetchText(path, 401);
-  for (const path of ["/write", "/manage", `/post/${id}/edit`]) expectNoIds(path, await (await visitor.get(path, { maxRedirects: 0 })).text());
+  for (const path of ["/write", "/manage", `/post/${id}/edit`, `/post/${hidden}/edit`]) expectNoSecrets(path, await (await visitor.get(path, { maxRedirects: 0 })).text());
   await visitor.dispose();
 
   // 화면에서 눌러 다니며 받는 것
@@ -107,7 +114,7 @@ test("로그인하지 않은 사람에게는 계정 아이디가 가지 않는�
   await link(isMobile ? summary(page) : card(page), "비 오는 날 전시회").click();
   const heading = page.locator(".post-shell").getByRole("heading", { level: 1 });
   await expect(heading).toHaveText("비 오는 날 전시회");
-  expectNoIds("지도에서 연 글", await page.content());
+  expectNoSecrets("지도에서 연 글", await page.content());
 
   await page.locator(".post-shell").getByRole("button", { name: "닫기" }).click();
   await expect(heading).toHaveCount(0);
@@ -120,7 +127,7 @@ test("로그인하지 않은 사람에게는 계정 아이디가 가지 않는�
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await expect(list).toHaveCount(15, { timeout: 1000 });
   }).toPass();
-  expectNoIds("블로그", await page.content());
+  expectNoSecrets("블로그", await page.content());
 
   const got = await check();
   // 검사한 것에 정말 Next의 자료와 다음 쪽이 들어 있었는지

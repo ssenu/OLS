@@ -1,3 +1,4 @@
+import { newId } from "../lib/id";
 import { LIMITS } from "../lib/post-schema";
 import type { Block, Board, Post, PostInput, Run } from "../lib/types";
 import type { Draft } from "./draft";
@@ -26,16 +27,13 @@ export type EditorBlock = { id: string } & (
 export type BlockType = EditorBlock["type"];
 
 /** 쓰는 중인 글의 모든 것. 글 정보 칸들도 여기를 읽고 바꾼다. */
-export type PostState = Omit<PostInput, "blocks"> & { blocks: EditorBlock[]; weatherMode: Draft["weatherMode"]; baseUpdatedAt: Draft["baseUpdatedAt"]; typed: NonNullable<Draft["typed"]> };
+export type PostState = Omit<PostInput, "blocks"> & { blocks: EditorBlock[] } & Required<Pick<Draft, "postId" | "weatherMode" | "weatherFrom" | "baseUpdatedAt" | "typed">>;
 
 /** 고칠 글. 누가 썼는지는 화면에 필요 없어서 브라우저로 보내지 않는다. */
 export type EditedPost = Omit<Post, "author" | "createdAt">;
 
-/** crypto.randomUUID는 https에서만 있어서 쓰지 않는다. */
-const newBlockId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => byte.toString(16).padStart(2, "0")).join("");
-
 export function newBlock(type: BlockType): EditorBlock {
-  const id = newBlockId();
+  const id = newId();
   switch (type) {
     case "text":
       return { id, type, runs: [] };
@@ -56,11 +54,13 @@ export const slotsOf = (block: EditorBlock): PhotoSlot[] => ("photos" in block ?
 
 /** 보관본, 고칠 글, 빈 글의 순서로 고른다. today는 이 기기의 YYYY-MM-DD */
 export function startPost({ initial, draft, boards, today }: { initial: EditedPost | null; draft: Draft | null; boards: Board[]; today: string }): PostState {
+  // 새 글의 id를 여기서 정해 두면, 답을 못 받아서 다시 보내도 글이 둘이 되지 않는다.
+  const postId = initial?.id ?? draft?.postId ?? newId();
   const state = draft
-    ? fromInput(draft.input, draft)
+    ? fromInput(postId, draft.input, draft)
     : initial
-      ? fromInput(initial, { weatherMode: "manual", baseUpdatedAt: initial.updatedAt })
-      : fromInput(blankInput(boards, today), { weatherMode: "auto", baseUpdatedAt: null });
+      ? fromInput(postId, initial, { weatherMode: "manual", baseUpdatedAt: initial.updatedAt })
+      : fromInput(postId, blankInput(boards, today), { weatherMode: "auto", baseUpdatedAt: null });
   return state.blocks.length > 0 ? state : { ...state, blocks: [newBlock("text")] };
 }
 
@@ -77,9 +77,9 @@ const blankInput = (boards: Board[], today: string): PostInput => ({
   coverPhotoId: null,
 });
 
-function fromInput(input: PostInput, { weatherMode, baseUpdatedAt, typed = {} }: Pick<Draft, "weatherMode" | "baseUpdatedAt" | "typed">): PostState {
+function fromInput(postId: string, input: PostInput, { weatherMode, weatherFrom = null, baseUpdatedAt, typed = {} }: Pick<Draft, "weatherMode" | "weatherFrom" | "baseUpdatedAt" | "typed">): PostState {
   const { boardId, title, date, time, weather, temp, place, song, coverPhotoId } = input;
-  return { boardId, title, date, time, weather, temp, place, song, coverPhotoId, weatherMode, baseUpdatedAt, typed, blocks: input.blocks.map(fromBlock) };
+  return { postId, boardId, title, date, time, weather, temp, place, song, coverPhotoId, weatherMode, weatherFrom, baseUpdatedAt, typed, blocks: input.blocks.map(fromBlock) };
 }
 
 /** 보관본에서는 ""가 빈자리다. */
@@ -96,8 +96,8 @@ function fromBlock(block: Block): EditorBlock {
   }
 }
 
-export function toDraft({ weatherMode, baseUpdatedAt, typed, blocks, ...rest }: PostState, savedAt: string): Draft {
-  return { input: { ...rest, blocks: blocks.map(keptBlock) }, weatherMode, baseUpdatedAt, typed, savedAt };
+export function toDraft({ postId, weatherMode, weatherFrom, baseUpdatedAt, typed, blocks, ...rest }: PostState, savedAt: string): Draft {
+  return { postId, input: { ...rest, blocks: blocks.map(keptBlock) }, weatherMode, weatherFrom, baseUpdatedAt, typed, savedAt };
 }
 
 function keptBlock(block: EditorBlock): Block {
@@ -139,7 +139,7 @@ export const isBlank = ({ title, weather, place, song, typed, blocks }: PostStat
 /* ---------- 저장할 글 ---------- */
 
 /** 서버에 보낼 글. 빈 조각은 빠지고, 한 장만 채운 나란히는 사진 한 장이 된다. */
-export function toPostInput({ weatherMode: _mode, baseUpdatedAt: _base, typed: _typed, blocks, coverPhotoId, ...rest }: PostState): PostInput {
+export function toPostInput({ postId: _id, weatherMode: _mode, weatherFrom: _from, baseUpdatedAt: _base, typed: _typed, blocks, coverPhotoId, ...rest }: PostState): PostInput {
   const photoIds = blocks.flatMap(slotsOf).map(({ id }) => id);
   return {
     ...rest,

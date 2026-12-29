@@ -164,7 +164,8 @@ describe("목록", () => {
       time: "day",
       weather: "rain",
       temp: 12,
-      place,
+      // 좌표는 핀에만 있다. 핀을 끈 게시판의 정확한 곳을 목록에서 읽을 수 없어야 한다.
+      place: { name: "서울숲" },
       song: null,
       cover: null,
       excerpt: "안녕",

@@ -148,6 +148,21 @@ describe("한 화면이 보관하는 일", () => {
     expect(loadDraft("new")).toBeNull();
   });
 
+  test("글을 올렸으면 이 화면이 아는 보관본만 지운다. 다른 화면에서 더 쓴 글은 남긴다", () => {
+    saveDraft("new", at("1"));
+    const mine = draftKeeper("new", "1");
+    mine.finish();
+    expect(loadDraft("new")).toBeNull();
+    expect(mine.outdated()).toBe(true);
+    expect(mine.keep(at("2"))).toBe(true);
+    expect(loadDraft("new")).toBeNull();
+
+    const other = draftKeeper("new", null);
+    saveDraft("new", at("3"));
+    other.finish();
+    expect(loadDraft("new")).toEqual(at("3"));
+  });
+
   test("그만두면 보관본을 건드리지 않는다", () => {
     saveDraft("new", at("2"));
     const keeper = draftKeeper("new", "1");

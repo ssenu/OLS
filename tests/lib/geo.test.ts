@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { boundsOf, kmBetween, wrapNear } from "../../src/lib/geo";
+import { boundsOf, coarse, kmBetween, wrapNear } from "../../src/lib/geo";
 
 const seoul = { lng: 126.978, lat: 37.5665 };
 const busan = { lng: 129.0756, lat: 35.1796 };
@@ -30,4 +30,8 @@ test("날짜 변경선을 넘는 편이 좁으면 넘어서 담는다", () => {
   const [w, s, e, n] = boundsOf([honolulu, seoul]);
   expect([w, s, n]).toEqual([seoul.lng, honolulu.lat, seoul.lat]);
   expect(e).toBeCloseTo(202.1417, 4);
+});
+
+test("날씨를 물을 좌표는 소수 둘째 자리까지", () => {
+  expect([37.5443878, 127.0374424, -33.8688, -0.001, 180].map(coarse).map(String)).toEqual(["37.54", "127.04", "-33.87", "0", "180"]);
 });
