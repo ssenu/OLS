@@ -4,14 +4,25 @@ import { useState } from "react";
 import { Modal } from "./Modal";
 import { usePostShell } from "./PostShell";
 
+const TIMEOUT_MS = 30_000;
+
 /** 지우고 null을, 못 지웠으면 보여줄 이유를 준다. */
 async function deletePost(id: string): Promise<string | null> {
   const failed = "지우지 못했어요. 잠시 뒤에 다시 해 주세요.";
+  const sending = new AbortController();
+  // 그만둔 까닭은 여기에 적어 둔다. 사파리의 오류는 까닭을 알려주지 않는다.
+  let tooLong = false;
+  const timer = setTimeout(() => {
+    tooLong = true;
+    sending.abort();
+  }, TIMEOUT_MS);
   try {
-    const res = await fetch(`/api/posts/${id}`, { method: "DELETE" });
+    const res = await fetch(`/api/posts/${id}`, { method: "DELETE", signal: sending.signal });
     return res.ok ? null : ((await res.json()).error ?? failed);
   } catch {
-    return failed;
+    return tooLong ? "답이 오지 않아서 글이 지워졌는지 알 수 없어요. 이 화면을 새로고침해서 글이 남아 있는지 확인해 주세요." : failed;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

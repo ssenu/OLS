@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { deleteBoard, listBoards, updateBoard } from "../../src/server/boards";
-import { openDb, setDb } from "../../src/server/db";
+import { openDb, setDb, transaction } from "../../src/server/db";
 
 let dir: string;
 beforeEach(() => {
@@ -17,6 +17,18 @@ test("없는 폴더는 만들고, WAL과 외래 키를 켠다", () => {
   const database = openDb(join(dir, "a", "b", "ols.db"));
   expect(database.prepare("PRAGMA journal_mode").get()).toMatchObject({ journal_mode: "wal" });
   expect(database.prepare("PRAGMA foreign_keys").get()).toMatchObject({ foreign_keys: 1 });
+  database.close();
+});
+
+test("되돌리기까지 실패해도 처음 오류를 알린다", () => {
+  const database = openDb(":memory:");
+  const work = () => {
+    // 디스크가 가득 찬 것 같은 오류에서는 SQLite가 먼저 되돌려 놓는다.
+    database.exec("ROLLBACK");
+    throw new Error("디스크가 가득 찼어요");
+  };
+  expect(() => transaction(database, work)).toThrow("디스크가 가득 찼어요");
+  expect(transaction(database, () => "다음 것")).toBe("다음 것");
   database.close();
 });
 

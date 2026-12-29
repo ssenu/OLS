@@ -48,6 +48,12 @@ test("서버가 준 까닭을 전하고, 까닭이 없으면 비워 둔다", asy
   expect(await answer(new Response("<html>", { status: 502 }))).toEqual({ problem: "" });
 });
 
+test("로그인이 풀렸으면 못 찾은 것과 다르게 알린다", async () => {
+  const asked = createAsker().ask("/a");
+  held[0]!.reply(Response.json({ error: "로그인해 주세요." }, { status: 401 }));
+  expect(await asked).toEqual({ problem: "", login: true });
+});
+
 test("답이 없으면 기다리다 그만둔다", async () => {
   vi.useFakeTimers();
   const asked = createAsker().ask("/a");

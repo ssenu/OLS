@@ -85,23 +85,27 @@ export async function clearLeftoverFiles(before: Date, hasRow: (id: string) => b
     throw error;
   }
   let moved = 0;
-  for (const name of names) {
-    const temporary = TEMPORARY_NAME.test(name);
-    const id = FILE_NAME.exec(name)?.[1];
-    if (!temporary && !(id && !hasRow(id))) continue;
-    const path = join(/*turbopackIgnore: true*/ directory(), name);
-    try {
-      if ((await stat(path)).mtime >= before) continue;
-      if (temporary) {
-        await removeFile(path);
-      } else {
-        await setAside(path);
-        moved++;
+  try {
+    for (const name of names) {
+      const temporary = TEMPORARY_NAME.test(name);
+      const id = FILE_NAME.exec(name)?.[1];
+      if (!temporary && !(id && !hasRow(id))) continue;
+      const path = join(/*turbopackIgnore: true*/ directory(), name);
+      try {
+        if ((await stat(path)).mtime >= before) continue;
+        if (temporary) {
+          await removeFile(path);
+        } else {
+          await setAside(path);
+          moved++;
+        }
+      } catch (error) {
+        // 그 사이 이름이 바뀌었거나 지워졌으면 그만이다.
+        if (!isMissing(error)) console.error(`남은 사진 파일을 치우지 못했어요: ${name} (${(error as NodeJS.ErrnoException).code})`);
       }
-    } catch (error) {
-      // 그 사이 이름이 바뀌었거나 지워졌으면 그만이다.
-      if (!isMissing(error)) console.error(`남은 사진 파일을 치우지 못했어요: ${name} (${(error as NodeJS.ErrnoException).code})`);
     }
+  } finally {
+    // 도중에 멈춰도 옮긴 것은 알린다.
+    if (moved) console.log(`행이 없는 사진 파일 ${moved}개를 ${ASIDE} 폴더로 옮겼어요.`);
   }
-  if (moved) console.log(`행이 없는 사진 파일 ${moved}개를 ${ASIDE} 폴더로 옮겼어요.`);
 }

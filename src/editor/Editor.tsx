@@ -54,7 +54,7 @@ export function Editor({ initial, boards }: Props) {
       revived={start.revived}
       restarted={start.round > 0}
       draftKey={draftKey}
-      editingId={initial?.id ?? null}
+      stored={initial}
       boards={boards}
       onRestart={() => begin(start.round + 1)}
       onOutdated={() => begin(start.round + 1, true)}
@@ -80,14 +80,16 @@ type DeskProps = {
   revived: boolean;
   restarted: boolean;
   draftKey: string;
-  editingId: string | null;
+  /** 고칠 글의 저장된 모습. 새 글이면 null */
+  stored: EditedPost | null;
   boards: Board[];
   onRestart: () => void;
   onOutdated: () => void;
 };
 
-function Desk({ start, savedAt, revived, restarted, draftKey, editingId, boards, onRestart, onOutdated }: DeskProps) {
+function Desk({ start, savedAt, revived, restarted, draftKey, stored, boards, onRestart, onOutdated }: DeskProps) {
   const resumed = savedAt !== null;
+  const editingId = stored?.id ?? null;
   const editing = editingId !== null;
   // 쓰는 중인 글은 여기 한 곳에만 있다.
   const [post, setPost] = useState(start);
@@ -115,11 +117,11 @@ function Desk({ start, savedAt, revived, restarted, draftKey, editingId, boards,
   const weather = useWeather(post, change);
   const song = useSong(change);
   const waiting = publishProblems(post, uploads, missing);
-  if (weather === "looking") waiting.push("날씨를 찾는 중이에요");
+  if (weather.state === "looking") waiting.push("날씨를 찾는 중이에요");
   if (song.checked?.status === "looking") waiting.push("노래를 확인하는 중이에요");
 
   const { failed: notKept, keep, discard, finish } = useDraft(draftKey, post, { savedAt, revived, onOutdated });
-  const { reasons, setTyping, sending, published, refused, ready, publish, publishAsNew, overwrite } = usePublish({ post, change, boards, waiting, keep, finish });
+  const { reasons, setTyping, sending, published, refused, ready, publish, publishAsNew, overwrite } = usePublish({ post, change, boards, stored, waiting, keep, finish });
   // 떠나면 잃는 사진. 사파리는 "뒤로"에서 묻기도 전에 보내던 것을 멈추므로, 다시 보낼 수 있는 사진까지 센다.
   const unsent = [...uploads.values()].some(({ status, error }) => status !== "done" && error?.kind !== "refused");
   useLeaveGuard((unsent || sending) && !published);
@@ -176,7 +178,7 @@ function Desk({ start, savedAt, revived, restarted, draftKey, editingId, boards,
 
       <aside className="write-info ols-card" aria-labelledby="write-info-heading">
         <h2 id="write-info-heading">글 정보</h2>
-        <PostInfo post={post} change={change} boards={boards} missing={missing} weather={weather} song={song} reasons={reasons} onTyping={setTyping} locked={sending} />
+        <PostInfo post={post} change={change} boards={boards} stored={stored} missing={missing} weather={weather} song={song} reasons={reasons} onTyping={setTyping} locked={sending} />
         <PublishBar waiting={waiting} sending={sending} refused={refused} notKept={notKept} postId={post.postId} editing={editing} ready={ready} onPublish={publish} onPublishAsNew={publishAsNew} onOverwrite={overwrite} />
       </aside>
 

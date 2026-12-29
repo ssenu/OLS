@@ -13,8 +13,9 @@ export const PUT = handle(async (req, { params }) => {
   if (input instanceof Response) return input;
   // 검사부터 저장까지는 await 없이 이어진다.
   // 지워진 글은 사진도 지워졌을 수 있어서, "사진이 없다"보다 먼저 알린다.
-  if (!getPost(params.id!)) return missing();
-  const refused = checkPost(input, new Date());
+  const stored = getPost(params.id!);
+  if (!stored) return missing();
+  const refused = checkPost(input, new Date(), stored);
   if (refused) return refused;
 
   const post = updatePost(params.id!, input, input.expectedUpdatedAt);

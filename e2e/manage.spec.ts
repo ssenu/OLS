@@ -459,14 +459,17 @@ test("끝에서 누른 ↑가 나중에 초점을 빼앗지 않는다", async ({
 test("지우기를 그만두거나 거절당하면 초점이 삭제 단추로, 지우면 게시판 제목으로 간다", async ({ page }) => {
   const { savePost, dailyBoard } = await writer(page);
   await open(page, "여행");
+  // 닫힌 창은 조금 뒤에 사라진다. 그 전에 다른 "삭제"를 누르면 새 창이 뜨지 않아서, 사라지기를 기다린다.
+  const confirm = page.locator(".manage-confirm");
   await button(page, "여행 삭제").press("Enter");
   await page.keyboard.press("Escape");
+  await expect(confirm).toHaveCount(0);
   await expect(button(page, "여행 삭제")).toBeFocused();
 
   await button(page, "일상 삭제").press("Enter");
   await savePost({ boardId: dailyBoard, place: null });
   await dialog(page).getByRole("button", { name: "삭제" }).press("Enter");
-  await expect(dialog(page)).toHaveCount(0);
+  await expect(confirm).toHaveCount(0);
   await expect(button(page, "일상 삭제")).toBeFocused();
 
   await button(page, "여행 삭제").press("Enter");

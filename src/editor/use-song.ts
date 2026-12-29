@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { parseYouTubeUrl } from "../lib/youtube-url";
-import { createAsker, songPath, type FoundSong, type SongStatus } from "./lookups";
+import { createAsker, songLink, songPath, type FoundSong, type SongStatus } from "./lookups";
 import { removeSong, takeLink } from "./post-info";
 import type { ChangePost } from "./use-block-actions";
 
+/** looking: 아직 답이 없다. login: 로그인이 풀려서 확인하지 못했다. */
+export type SongCheck = SongStatus | "looking" | "login";
+
 export type SongLookup = {
-  /** 마지막에 확인한 영상과 그 답. 아직 답이 없으면 "looking" */
-  checked: { videoId: string; status: SongStatus | "looking" } | null;
+  /** 마지막에 확인한 영상과 그 답 */
+  checked: { videoId: string; status: SongCheck } | null;
   /** 링크를 확인하고 노래로 삼는다. 비었으면 노래를 지우고, 영상 링크가 아니면 그대로 둔다. */
   take(text: string): void;
   remove(): void;
@@ -35,6 +38,11 @@ export function useSong(change: ChangePost): SongLookup {
       setChecked({ videoId, status: "looking" });
       const answer = await asker.ask<FoundSong>(songPath(url));
       if (!answer) return;
+      if (answer.login) {
+        // 확인하지 못한 링크로 되돌려서, 로그인하러 이 화면을 떠났다 와도 다시 확인하게 한다.
+        change((current) => (current.song?.videoId === videoId ? { typed: { link: songLink(current.song), ...current.typed } } : current));
+        return setChecked({ videoId, status: "login" });
+      }
       const found = answer.found ?? { status: "unavailable" as const };
       setChecked({ videoId, status: found.status });
       if (found.status !== "ok") return;

@@ -1,10 +1,13 @@
 import { isIPv4, isIPv6 } from "node:net";
 
+/** 누구인지 가릴 수 없을 때, 모두를 한 곳으로 세는 키 */
+export const EVERYONE = "everyone";
+
 /** 로그인 시도를 세는 키. IPv6는 한 사람이 /64를 통째로 쓰므로 그만큼을 하나로 센다. 주소가 아니면 모두를 한 곳으로. */
 export function limiterKey(address: string | null): string {
-  if (!address) return "everyone";
+  if (!address) return EVERYONE;
   if (isIPv4(address)) return address;
-  if (!isIPv6(address)) return "everyone";
+  if (!isIPv6(address)) return EVERYONE;
   // URL은 같은 주소의 여러 표기를 하나로 바꾼다 (소문자, 앞의 0 없음, 긴 0 묶음은 ::).
   const canonical = new URL(`http://[${address.split("%")[0]}]`).hostname.slice(1, -1);
   const [left = [], right] = canonical.split("::").map((part) => (part ? part.split(":") : []));
@@ -22,8 +25,8 @@ export function createLimiter({ max, windowMs }: { max: number; windowMs: number
   const windows = new Map<string, { count: number; until: number }>();
 
   return {
-    /** 시도를 하나 적고, 해도 되면 true. */
-    hit(key: string, now: number): boolean {
+    /** 시도를 하나 적고, 해도 되면 null. 막았으면 풀리는 때와, 막기 시작한 첫 시도인지. */
+    hit(key: string, now: number): { until: number; first: boolean } | null {
       for (const [oldKey, { until }] of windows) {
         if (until > now) break;
         windows.delete(oldKey);
@@ -31,11 +34,10 @@ export function createLimiter({ max, windowMs }: { max: number; windowMs: number
       const current = windows.get(key);
       if (!current) {
         windows.set(key, { count: 1, until: now + windowMs });
-        return true;
+        return null;
       }
-      if (current.count >= max) return false;
       current.count += 1;
-      return true;
+      return current.count > max ? { until: current.until, first: current.count === max + 1 } : null;
     },
     clear(key: string): void {
       windows.delete(key);

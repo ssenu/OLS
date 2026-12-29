@@ -48,6 +48,16 @@ describe("필수 항목", () => {
     expect(infoProblems(post({ title: "", place: null }), boards, TODAY).every(({ missing }) => missing)).toBe(true);
   });
 
+  test("장소 없이 올렸던 글은 그 게시판에 있는 동안 장소가 없어도 된다", () => {
+    const old = { boardId: "b1", place: null };
+    const edited = (change: Partial<PostState>, stored: Parameters<typeof infoProblems>[3]) => infoProblems(post(change), boards, TODAY, stored).map(({ field }) => field);
+    expect(edited({ place: null }, old)).toEqual([]);
+    expect(edited({ place: null }, { boardId: "b1", place })).toEqual(["place"]);
+    expect(edited({ place: null }, { boardId: "b2", place: null })).toEqual(["place"]);
+    expect(edited({ place: null }, null)).toEqual(["place"]);
+    expect(edited({ place: { ...place, name: "" } }, old)).toEqual(["placeName"]);
+  });
+
   test("손으로 찍은 핀에는 이름이 필요하다. 장소가 선택인 게시판에서도", () => {
     expect(problems(post({ boardId: "b2", place: { ...place, name: " " } }))).toEqual([["placeName", "장소 이름을 적어 주세요"]]);
     expect(problems(post({ place: { ...place, name: "가".repeat(101) } }))).toEqual([["placeName", "장소 이름은 100자까지 쓸 수 있어요 (지금 101자)"]]);

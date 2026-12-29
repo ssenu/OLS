@@ -73,6 +73,11 @@ describe("로그인", () => {
 });
 
 describe("연달아 틀리기", () => {
+  let log: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    log = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
   test("15분에 5번 틀리면 429, 맞는 비밀번호도 막고, 15분 뒤에 풀린다", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: 0 });
     await wrong(5);
@@ -98,6 +103,26 @@ describe("연달아 틀리기", () => {
     await wrong(5, { "cf-connecting-ip": "1.1.1.1" });
     expect((await login("a", "correct-horse", { "cf-connecting-ip": "1.1.1.1" })).status).toBe(429);
     expect((await login("a", "correct-horse", { "cf-connecting-ip": "2.2.2.2" })).status).toBe(200);
+  });
+  test("막으면 몇 초 뒤에 풀리는지 알리고, 막기 시작할 때만 주소 없이 한 줄 적는다", async () => {
+    app = await load({ TRUST_CLOUDFLARE_IP: "true" });
+    vi.useFakeTimers({ toFake: ["Date"], now: 0 });
+    const from = { "cf-connecting-ip": "1.1.1.1" };
+    await wrong(5, from);
+    expect(log).not.toHaveBeenCalled();
+    vi.setSystemTime(5 * MINUTE + 1);
+    for (let i = 0; i < 3; i++) expect((await login("a", "wrong", from)).headers.get("retry-after")).toBe("600");
+    expect(log.mock.calls).toEqual([["로그인을 너무 많이 틀려서 10분 동안 막아요 (한 주소)"]]);
+    // 풀린 뒤에 또 막으면 또 적는다.
+    vi.setSystemTime(15 * MINUTE);
+    await wrong(5, from);
+    expect((await login("a", "wrong", from)).headers.get("retry-after")).toBe("900");
+    expect(log).toHaveBeenCalledTimes(2);
+  });
+  test("모두를 한 곳으로 셀 때는, 모든 사람을 막는다고 적는다", async () => {
+    await wrong(5);
+    await login("a", "wrong");
+    expect(log.mock.calls).toEqual([["로그인을 너무 많이 틀려서 15분 동안 막아요 (모든 사람)"]]);
   });
   test("IPv6는 /64를 한 사람으로 센다", async () => {
     app = await load({ TRUST_CLOUDFLARE_IP: "true" });
@@ -132,7 +157,7 @@ describe("연달아 틀리기", () => {
     const limiter = app.createLimiter({ max: 1, windowMs: 100 });
     for (let i = 0; i < 50; i++) limiter.hit(`k${i}`, i);
     expect(limiter.size).toBe(50);
-    expect(limiter.hit("k49", 120)).toBe(false);
+    expect(limiter.hit("k49", 120)).toEqual({ until: 149, first: true });
     expect(limiter.size).toBe(29);
     limiter.hit("new", 1000);
     expect(limiter.size).toBe(1);

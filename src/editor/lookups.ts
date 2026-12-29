@@ -18,8 +18,8 @@ export const songPath = (url: string) => `/api/song?${new URLSearchParams({ url 
 /** 영상 하나의 짧은 링크 */
 export const songLink = ({ videoId }: Pick<Song, "videoId">) => `https://youtu.be/${videoId}`;
 
-/** found가 없으면 problem은 보여줄 까닭이다. 서버가 까닭을 주지 않았으면 비어 있다. */
-export type Answer<T> = { found: T } | { found?: undefined; problem: string };
+/** found가 없으면 problem은 보여줄 까닭이다. 서버가 까닭을 주지 않았으면 비어 있다. login: 로그인이 풀려서 찾지 못했다. */
+export type Answer<T> = { found: T; login?: undefined } | { found?: undefined; problem: string; login?: true };
 
 export type Asker = {
   /** 앞에 물은 것을 그만두고 새로 묻는다. 답이 오기 전에 또 묻거나 그만두면 null */
@@ -53,6 +53,7 @@ export function createAsker(): Asker {
 async function get<T>(path: string, signal: AbortSignal): Promise<Answer<T>> {
   try {
     const res = await fetch(path, { signal });
+    if (res.status === 401) return { problem: "", login: true };
     const body = await res.json();
     return res.ok ? { found: body as T } : { problem: typeof body?.error === "string" ? body.error : "" };
   } catch {

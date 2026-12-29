@@ -3,17 +3,19 @@ import { WeatherIcon } from "../components/WeatherIcon";
 import { TIME_LABEL, WEATHER_LABEL } from "../lib/sky";
 import { TIMES, WEATHERS } from "../lib/types";
 import { fieldProps, Pill, Reason } from "./fields";
+import { LoginExpired } from "./LoginExpired";
 import { chooseWeather, isStaleWeather, leaveTemp, typeTemp } from "./post-info";
 import type { InfoProps } from "./PostInfo";
 import type { WeatherLookup } from "./use-weather";
 
-const NOTES: Record<NonNullable<WeatherLookup>, string> = {
+const NOTES = {
   looking: "날씨를 찾는 중이에요",
   missing: "그날의 날씨를 찾지 못했어요. 직접 골라 주세요",
+  login: "",
 };
 
 /** 날씨, 기온, 시간대. 장소와 날짜로 저절로 채우고, 손대면 그대로 둔다. */
-export function WeatherPicker({ post, change, reasons, lookup }: InfoProps & { lookup: WeatherLookup }) {
+export function WeatherPicker({ post, change, reasons, lookup: { state, retry } }: InfoProps & { lookup: WeatherLookup }) {
   const { weather, temp, time, place, weatherMode, typed } = post;
   const auto = weatherMode === "auto";
   const section = useRef<HTMLElement>(null);
@@ -33,8 +35,9 @@ export function WeatherPicker({ post, change, reasons, lookup }: InfoProps & { l
         </Pill>
       </div>
       <p className="info-note" role="status">
-        {lookup ? NOTES[lookup] : auto && !place && "장소를 정하면 자동으로 채워요"}
+        {state ? NOTES[state] : auto && !place && "장소를 정하면 자동으로 채워요"}
       </p>
+      {state === "login" && <LoginExpired onRetry={retry} />}
       <div className="info-temp">
         <label htmlFor="info-temp">기온</label>
         {/* 아이폰의 숫자 자판에는 빼기가 없어서 보통 자판을 쓴다. */}

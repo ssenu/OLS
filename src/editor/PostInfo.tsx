@@ -1,8 +1,9 @@
+import { needsPlace } from "../lib/place-rule";
 import type { Board } from "../lib/types";
 import { CoverPicker } from "./CoverPicker";
 import { fieldOf, fieldProps, Reason } from "./fields";
 import { PlacePicker } from "./PlacePicker";
-import type { InfoField, Reasons } from "./post-info";
+import type { InfoField, Reasons, Stored } from "./post-info";
 import type { PostState } from "./post-state";
 import { SongPicker } from "./SongPicker";
 import { today } from "./today";
@@ -17,6 +18,7 @@ export type InfoProps = { post: PostState; change: ChangePost; reasons: Reasons 
 
 type Props = InfoProps & {
   boards: Board[];
+  stored: Stored;
   /** 서버에서 찾을 수 없던 사진 */
   missing: ReadonlySet<string>;
   weather: WeatherLookup;
@@ -28,7 +30,7 @@ type Props = InfoProps & {
 };
 
 /** 글 정보: 게시판, 날짜, 장소, 날씨, 노래, 대표 사진. */
-export function PostInfo({ boards, missing, weather, song, onTyping, locked, ...info }: Props) {
+export function PostInfo({ boards, stored, missing, weather, song, onTyping, locked, ...info }: Props) {
   const { post, change, reasons } = info;
   const board = boards.find(({ id }) => id === post.boardId);
   return (
@@ -56,7 +58,7 @@ export function PostInfo({ boards, missing, weather, song, onTyping, locked, ...
           <Reason field="date" reasons={reasons} />
         </div>
       </div>
-      <PlacePicker {...info} required={board?.showPins ?? false} />
+      <PlacePicker {...info} required={board !== undefined && needsPlace(board, stored)} />
       <WeatherPicker {...info} lookup={weather} />
       <SongPicker {...info} lookup={song} />
       <CoverPicker {...info} missing={missing} />

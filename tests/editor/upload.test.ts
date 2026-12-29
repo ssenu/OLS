@@ -9,6 +9,7 @@ const settle = () => new Promise((done) => setImmediate(done));
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 /** 시험이 끝낼 때까지 끝나지 않는 전송 */
@@ -186,9 +187,11 @@ describe("얼마나 보냈는지", () => {
   });
 });
 
-test("듣는 쪽 하나가 오류를 내도, 나머지는 모두 듣고 사진은 계속 나간다", async () => {
+// 사파리에는 15.4부터 reportError가 있다.
+test.each(["reportError", "console.error"])("듣는 쪽 하나가 오류를 내도, 나머지는 모두 듣고 사진은 계속 나간다: %s", async (name) => {
   const report = vi.fn();
-  vi.stubGlobal("reportError", report);
+  vi.stubGlobal("reportError", name === "reportError" ? report : undefined);
+  if (name === "console.error") vi.spyOn(console, "error").mockImplementation(report);
   const { uploader, sent, names, states } = setup();
   const error = new Error("그리다가 난 오류");
   let heard = 0;

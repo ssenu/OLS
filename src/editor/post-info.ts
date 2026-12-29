@@ -1,7 +1,8 @@
 import { formatClock, parseClock } from "../lib/clock";
 import { isDate } from "../lib/dates";
+import { needsPlace } from "../lib/place-rule";
 import { FIRST_DATE, LIMITS, MAX_SONG_SECONDS, MIN_SONG_SECONDS, TEMPS } from "../lib/post-schema";
-import type { Board, Weather } from "../lib/types";
+import type { Board, Post, Weather } from "../lib/types";
 import { parseYouTubeUrl } from "../lib/youtube-url";
 import { weatherPath, type FoundWeather } from "./lookups";
 import { over, type PostState } from "./post-state";
@@ -115,8 +116,11 @@ export function clockText({ song, typed }: PostState, which: Clock): string {
 
 /* ---------- 까닭 ---------- */
 
+/** 고치는 글의 저장된 모습 가운데 여기서 보는 것. 새 글이면 null */
+export type Stored = Pick<Post, "boardId" | "place"> | null;
+
 /** 지금 이대로는 올릴 수 없는 까닭. 데려갈 순서대로다. today는 이 기기의 YYYY-MM-DD */
-export function infoProblems(post: PostState, boards: Board[], today: string): InfoProblem[] {
+export function infoProblems(post: PostState, boards: Board[], today: string, stored: Stored = null): InfoProblem[] {
   const { title, boardId, date, place, song, typed } = post;
   const board = boards.find(({ id }) => id === boardId);
   const missing = (field: InfoField, reason: string) => ({ field, reason, missing: true });
@@ -126,7 +130,7 @@ export function infoProblems(post: PostState, boards: Board[], today: string): I
     title.trim() === "" && missing("title", "제목을 적어 주세요"),
     !board && missing("board", "게시판을 골라 주세요"),
     date === "" ? missing("date", "날짜를 골라 주세요") : wrong("date", dateProblem(date, today)),
-    board?.showPins && !place && missing("place", "이 게시판은 장소가 필요해요. 찾아서 고르거나 지도에서 찍어 주세요"),
+    board && !place && needsPlace(board, stored) && missing("place", "이 게시판은 장소가 필요해요. 찾아서 고르거나 지도에서 찍어 주세요"),
     place && (place.name.trim() === "" ? missing("placeName", "장소 이름을 적어 주세요") : wrong("placeName", over("장소 이름은", place.name.trim().length, LIMITS.placeName))),
     wrong("temp", parseTemp(typed.temp ?? "") === undefined && `기온은 ${TEMPS.min}에서 ${TEMPS.max} 사이의 숫자로 적어 주세요`),
     wrong("link", !!link && !parseYouTubeUrl(link) && "유튜브 링크를 넣어 주세요"),

@@ -6,6 +6,8 @@ import { card, link, summary } from "./landing-page";
 const IDS = ["e2e-one", "e2e-two"];
 // 핀을 끈 게시판의 글은 정확한 곳을 알리지 않는다. 장소의 이름은 보인다.
 const HIDDEN = { name: "둘만 아는 언덕", lat: 37.123456, lng: 126.654321 };
+// 글을 열어야만 받는 말. 목록의 짧은 소개에는 없다. Chromium은 Next의 자료에 든 한글을 깨뜨려 돌려줘서 영어로 적는다.
+const CAPTION = "one umbrella for two";
 const SECRETS = [...IDS, "37.1234", "126.6543"];
 
 let pageErrors: Error[];
@@ -52,7 +54,7 @@ test("로그인하지 않은 사람에게는 계정 아이디와, 핀을 끈 게
   for (let n = 1; n <= 13; n++) await savePost({ title: `옛 글 ${n}`, date: "2024-01-01", place: null, boardId: dailyBoard });
   const id = await savePost({
     title: "비 오는 날 전시회",
-    blocks: [{ id: "t", type: "text", runs: [{ text: "우산 하나를 같이 썼다." }] }, { id: "p", type: "photo", photoId, caption: "" }],
+    blocks: [{ id: "t", type: "text", runs: [{ text: "우산 하나를 같이 썼다." }] }, { id: "p", type: "photo", photoId, caption: CAPTION }],
   });
   // 두 번째 계정이 쓴 글도 하나
   const origin = new URL(baseURL!).origin;
@@ -70,6 +72,9 @@ test("로그인하지 않은 사람에게는 계정 아이디와, 핀을 끈 게
     const rsc = headers.rsc === "1";
     const response = await visitor.get(path, { headers, maxRedirects: rsc ? 1 : 0 });
     expect(response.status(), path).toBe(status);
+    // 다른 사이트가 우리 화면을 자기 화면 안에 띄우지 못하고, 브라우저가 파일의 종류를 짐작하지 않는다.
+    expect(response.headers(), path).toMatchObject({ "x-frame-options": "DENY", "x-content-type-options": "nosniff" });
+    expect(response.headers(), path).not.toHaveProperty("x-powered-by");
     if (rsc) expect(response.headers()["content-type"], path).toContain("text/x-component");
     const text = await response.text();
     expectNoSecrets(path, text);
@@ -88,7 +93,9 @@ test("로그인하지 않은 사람에게는 계정 아이디와, 핀을 끈 게
     await fetchText(`/api/posts?board=${slug}`, 200);
     await fetchText(`/blog/${slug}`, 200, { rsc: "1" });
   }
-  expect(await fetchText("/", 200)).toContain("비 오는 날 전시회");
+  const home = await fetchText("/", 200);
+  expect(home).toContain("비 오는 날 전시회");
+  await fetchText(/\/_next\/static\/[^"]+\.js/.exec(home)![0], 200);
   expect(await fetchText(`/post/${id}`, 200)).toContain("우산 하나를 같이 썼다.");
   expect(await fetchText(`/post/${hidden}`, 200)).toContain(HIDDEN.name);
   expect(JSON.stringify(first.items)).toContain(HIDDEN.name);
@@ -98,6 +105,8 @@ test("로그인하지 않은 사람에게는 계정 아이디와, 핀을 끈 게
   await fetchText("/post/nope", 404);
   await fetchText(`/photos/${photoId}-view.webp`, 200);
   await fetchText(`/photos/${photoId}-thumb.webp`, 200);
+  // Next의 그림 줄이기는 꺼 둔다. 누구나 서버에 일을 시킬 수 있고, 지운 사진도 줄여 둔 것이 계속 나간다.
+  await fetchText(`/_next/image?url=${encodeURIComponent(`/photos/${photoId}-view.webp`)}&w=1920&q=75`, 404);
   await fetchText("/login", 200);
   // 로그인이 필요한 곳은 거절만 한다.
   for (const path of ["/api/places?q=a", "/api/weather?lat=1&lng=1&date=2024-01-01&time=day", "/api/song?url=x"]) await fetchText(path, 401);
@@ -130,7 +139,8 @@ test("로그인하지 않은 사람에게는 계정 아이디와, 핀을 끈 게
   expectNoSecrets("블로그", await page.content());
 
   const got = await check();
-  // 검사한 것에 정말 Next의 자료와 다음 쪽이 들어 있었는지
-  expect(got.some((body) => body.rsc && body.url.pathname === `/post/${id}`)).toBe(true);
+  // 검사한 것에 정말 글이 다 든 Next의 자료와 다음 쪽이 들어 있었는지. 미리 받는 작은 자료만으로는 모자란다.
+  const opened = got.filter((body) => body.rsc && body.url.pathname === `/post/${id}`);
+  expect(opened.some(({ text }) => text.includes(CAPTION))).toBe(true);
   expect(got.some((body) => body.url.pathname === "/api/posts" && body.url.searchParams.has("cursor"))).toBe(true);
 });

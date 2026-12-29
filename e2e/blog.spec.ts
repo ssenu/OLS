@@ -122,7 +122,7 @@ test("게시판의 글도 끝까지 내리면 그 게시판 글만 이어서 불
 test("없는 게시판은 404", async ({ page }) => {
   const res = await page.goto("/blog/nothing");
   expect(res!.status()).toBe(404);
-  await expect(page.getByText("찾는 화면이 없어요.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "찾는 화면이 없어요" })).toBeVisible();
 });
 
 test("끝까지 내리면 이어서 불러온다", async ({ page, request }) => {
@@ -202,6 +202,25 @@ test("불러오지 못하면 '더 보기'를 누르면 이어진다", async ({ p
   await expect(rows(page)).toHaveCount(14);
   await expect(more(page)).toHaveCount(0);
   await expect(behind(page).getByRole("alert")).toHaveCount(0);
+});
+
+test("답이 오지 않으면 기다리다 그만두고, '더 보기'로 다시 받을 수 있다", async ({ page }) => {
+  await savePosts(page, 14);
+  await page.route(isMore, () => {});
+  const requests = moreRequests(page);
+  await page.clock.install();
+  await page.goto("/blog");
+  await toBottom(page);
+  await expect(behind(page).getByRole("status")).toHaveText("불러오는 중");
+  await expect.poll(() => requests.length).toBe(1);
+  await page.clock.fastForward(15_000);
+  await expect(more(page)).toBeVisible();
+  await expect(behind(page).getByRole("status")).toHaveText("");
+
+  await page.unroute(isMore);
+  await more(page).click();
+  await expect(rows(page)).toHaveCount(14);
+  await expect(more(page)).toHaveCount(0);
 });
 
 test("글을 열었다 닫아도 불러온 만큼과 위치가 그대로", async ({ page }) => {

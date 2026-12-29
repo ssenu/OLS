@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import { newId } from "../lib/id";
 import type { Board } from "../lib/types";
 import { goToField } from "./fields";
-import { infoProblems, shownReasons, type InfoField } from "./post-info";
+import { infoProblems, shownReasons, type InfoField, type Stored } from "./post-info";
 import { toPostInput, type PostState } from "./post-state";
 import { sendPost, type Refusal } from "./publish";
 import { today } from "./today";
@@ -13,6 +13,7 @@ type Options = {
   post: PostState;
   change: ChangePost;
   boards: Board[];
+  stored: Stored;
   /** 사진, 날씨, 노래를 기다리느라 지금 올릴 수 없는 까닭 */
   waiting: string[];
   /** 지금 글을 바로 보관한다. 못 했으면 false */
@@ -25,7 +26,7 @@ type Options = {
 export type Refused = Refusal & { kept: boolean };
 
 /** 올리기. 빠지거나 틀린 칸을 찾아 주고, 글을 보내고, 올라가면 그 글로 간다. */
-export function usePublish({ post, change, boards, waiting, keep, finish }: Options) {
+export function usePublish({ post, change, boards, stored, waiting, keep, finish }: Options) {
   const [tried, setTried] = useState(false);
   const [typing, setTyping] = useState<InfoField | null>(null);
   const [sending, setSending] = useState(false);
@@ -34,7 +35,7 @@ export function usePublish({ post, change, boards, waiting, keep, finish }: Opti
   /** 화면이 다시 그려지기 전에 또 누른 것까지 막는다. */
   const busy = useRef(false);
 
-  const problems = infoProblems(post, boards, today());
+  const problems = infoProblems(post, boards, today(), stored);
 
   // 떠날 때 묻는 것이 꺼진 뒤에 간다. 뒤로 가도 글쓰기 화면이 나오지 않게 자리를 바꾼다.
   useEffect(() => {

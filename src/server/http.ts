@@ -78,15 +78,17 @@ export const badShape = () => new BadReply("답이 예상한 모양이 아니에
 
 /**
  * 바깥 서비스의 실패를 한 줄로 남긴다. 다른 오류의 메시지에는 검색어, 좌표, 링크가 든 주소나
- * 답의 일부가 섞일 수 있어서 종류(와 접속 오류 코드)만 적는다.
+ * 답의 일부가 섞일 수 있어서 까닭의 종류만 적는다. fetch의 오류는 모두 TypeError라서 cause를 봐야 안다.
  */
 export function logOutsideFailure(service: string, error: unknown): void {
-  const { name, cause } = (error ?? {}) as { name?: string; cause?: { code?: unknown } };
+  const { name, cause } = (error ?? {}) as { name?: string; cause?: { code?: unknown; message?: unknown } };
   const reason =
     error instanceof BadReply ? error.message
     : error instanceof SyntaxError ? "답이 JSON이 아니에요"
     : name === "TimeoutError" ? "시간 안에 답이 없었어요"
-    : [name, cause?.code].filter(Boolean).join(" ");
+    : cause?.message === "unexpected redirect" ? "다른 주소로 보내서 따라가지 않았어요"
+    : cause?.code ? `연결이 안 됐거나 끊겼어요 (${cause.code})`
+    : name;
   console.error(`${service} 실패: ${reason}`);
 }
 

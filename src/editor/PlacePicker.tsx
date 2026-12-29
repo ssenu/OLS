@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { LIMITS } from "../lib/post-schema";
 import { fieldProps, goToField, isEnter, Reason } from "./fields";
+import { LoginExpired } from "./LoginExpired";
 import { createAsker, placesPath, type FoundPlace } from "./lookups";
 import { PlaceMap } from "./PlaceMap";
 import { removePlace } from "./post-info";
@@ -15,6 +16,7 @@ export function PlacePicker({ post: { place }, change, reasons, required }: Info
   const [query, setQuery] = useState("");
   const [places, setPlaces] = useState<FoundPlace[]>([]);
   const [note, setNote] = useState("");
+  const [expired, setExpired] = useState(false);
   /** 장소 없이 지도를 열었다. */
   const [picking, setPicking] = useState(false);
   const [asker] = useState(createAsker);
@@ -24,6 +26,7 @@ export function PlacePicker({ post: { place }, change, reasons, required }: Info
   async function search() {
     const text = query.trim();
     setPlaces([]);
+    setExpired(false);
     if (text === "") {
       asker.stop();
       setNote("찾을 곳을 적어 주세요");
@@ -32,7 +35,8 @@ export function PlacePicker({ post: { place }, change, reasons, required }: Info
     setNote("찾는 중…");
     const answer = await asker.ask<{ places: FoundPlace[] }>(placesPath(text));
     if (!answer) return;
-    if (!answer.found) return setNote(answer.problem || FAILED);
+    setExpired(answer.login === true);
+    if (!answer.found) return setNote(answer.login ? "" : answer.problem || FAILED);
     setPlaces(answer.found.places);
     setNote(answer.found.places.length > 0 ? "" : NOTHING);
   }
@@ -88,6 +92,7 @@ export function PlacePicker({ post: { place }, change, reasons, required }: Info
       <p className="info-note" role="status">
         {note}
       </p>
+      {expired && <LoginExpired onRetry={search} />}
       {places.length > 0 && (
         <>
           <ul className="info-places" aria-label="찾은 곳">

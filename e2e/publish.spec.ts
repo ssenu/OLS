@@ -156,7 +156,7 @@ type FakeWindow = { __yt?: { calls: { method: string; args: unknown[] }[]; error
 const LINK = "https://youtu.be/dQw4w9WgXcQ";
 const VIDEO = "dQw4w9WgXcQ";
 
-/** 글쓰기 화면 안의 플레이어. 글 화면의 플레이어는 숨어서 따로 있다. */
+/** 글쓰기 화면 안의 플레이어. 글 화면의 플레이어는 따로 있고, 글을 열어야 생긴다. */
 async function preview<T>(page: Page, look: (player: FakePlayer) => T): Promise<T> {
   await expect(page.locator(".write-player iframe")).toBeVisible();
   return page.evaluate(`(${look.toString()})(window.__yt.players.find((player) => player.iframe.closest(".write-player")))`) as Promise<T>;
@@ -592,6 +592,71 @@ test.describe("날씨", () => {
     await expectPublished(page, "날씨는 비밀");
     await expect(post(page).locator(".post-chips .ols-chip")).toHaveCount(2);
     expect((await saved(page))[0]).toMatchObject({ weather: null, temp: null });
+  });
+});
+
+/* ---------- 찾아보는 사이 로그인이 풀림 ---------- */
+
+test.describe("로그인이 풀린 채 찾아보면, 못 찾은 것과 다르게 알리고 로그인한 뒤 이어서 찾는다", () => {
+  const part = (page: Page, name: string) => info(page).getByRole("region", { name });
+  const expired = (page: Page, name: string) => part(page, name).getByText("로그인이 풀렸어요. 새 탭에서 로그인한 뒤, 여기로 돌아와 ‘다시 시도’를 눌러 주세요.");
+
+  /** 알림을 보고, 로그인하고, 다시 찾는다. */
+  async function loginAndRetry(page: Page, name: string) {
+    await expect(expired(page, name)).toBeVisible();
+    await login(page);
+    await part(page, name).getByRole("button", { name: "다시 시도", exact: true }).click();
+    await expect(expired(page, name)).toHaveCount(0);
+    // 사라진 단추의 초점은 그 부분에 남는다.
+    await expect(part(page, name)).toBeFocused();
+  }
+
+  test.beforeEach(({ page }) => login(page));
+
+  test("장소", async ({ page }) => {
+    await open(page);
+    await title(page).fill("쓰던 글");
+    await page.context().clearCookies();
+    await search(page, "서울숲");
+    const link = part(page, "장소").getByRole("link", { name: "로그인", exact: true });
+    const [other] = await Promise.all([page.waitForEvent("popup"), link.click()]);
+    await expect(other).toHaveURL("/login?next=/blog");
+    await other.close();
+    await loginAndRetry(page, "장소");
+    await expect(results(page).getByRole("button")).toHaveCount(2);
+    await expect(field(page, "장소 검색")).toHaveValue("서울숲");
+    await expect(title(page)).toHaveValue("쓰던 글");
+  });
+
+  test("날씨", async ({ page }) => {
+    await open(page);
+    await choosePlace(page);
+    await expect(field(page, "기온")).toHaveValue("12");
+    await page.context().clearCookies();
+    await field(page, "날짜").fill("2026-12-01");
+    await expect(expired(page, "날씨")).toBeVisible();
+    await expect(info(page).getByText("그날의 날씨를 찾지 못했어요")).toHaveCount(0);
+    await loginAndRetry(page, "날씨");
+    await expect(field(page, "기온")).toHaveValue("12");
+    await expect(pick(page, "비")).toBeChecked();
+  });
+
+  test("노래", async ({ page }) => {
+    await openDaily(page);
+    await page.context().clearCookies();
+    await giveLink(page, `${LINK}?t=65`);
+    await expect(expired(page, "노래")).toBeVisible();
+    await expect(info(page).getByText("노래 정보를 가져오지 못했어요")).toHaveCount(0);
+    await field(page, "시작").fill("1:30");
+    await field(page, "시작").blur();
+    // 이 화면을 떠났다 와도 다시 확인하게, 확인하지 못한 링크로 보관한다.
+    await expect.poll(async () => (await readDraft(page))?.typed?.link).toBe(LINK);
+    await loginAndRetry(page, "노래");
+    await expect(field(page, "곡 제목")).toHaveValue("시험 노래");
+    await expect(field(page, "시작")).toHaveValue("1:30");
+    await publish(page).click();
+    await expectPublished(page, "집에서 보낸 날");
+    expect((await saved(page))[0]!.song).toMatchObject({ videoId: VIDEO, title: "시험 노래", start: 90 });
   });
 });
 
@@ -1290,6 +1355,22 @@ test.describe("고치기", () => {
     const posts = await saved(page);
     expect(posts).toHaveLength(1);
     expect(posts[0]).toMatchObject({ id, ...dinner, title: "저녁 먹고 걸은 날", date: "2026-12-02" });
+  });
+
+  test("장소 없이 쓴 글은, 그 뒤에 게시판에 핀을 켰어도 장소 없이 고친다", async ({ page }) => {
+    const { savePost, dailyBoard } = await writer(page);
+    const id = await savePost({ title: "집에서 보낸 날", boardId: dailyBoard, place: null });
+    withDb((database) => database.prepare("UPDATE boards SET show_pins = 1 WHERE id = ?").run(dailyBoard));
+    await open(page, `/post/${id}/edit`);
+    const heading = (need: string) => info(page).getByRole("heading", { name: `장소 · ${need}` });
+    await expect(heading("선택")).toBeVisible();
+    await field(page, "게시판").selectOption("데이트");
+    await expect(heading("필수")).toBeVisible();
+    await field(page, "게시판").selectOption("일상");
+    await expect(heading("선택")).toBeVisible();
+    await title(page).fill("집에서 푹 쉰 날");
+    await publish(page).click();
+    await expectPublished(page, "집에서 푹 쉰 날");
   });
 
   test("다른 사람이 먼저 고쳤으면 알려주고, 내 내용은 화면에 남는다", async ({ page }) => {

@@ -199,7 +199,7 @@ describe("GET /api/places", () => {
     [
       "접속",
       () => Promise.reject(new TypeError("fetch failed: ?q=서울숲", { cause: { code: "ECONNREFUSED" } })),
-      "장소 검색 실패: TypeError ECONNREFUSED",
+      "장소 검색 실패: 연결이 안 됐거나 끊겼어요 (ECONNREFUSED)",
     ],
     ["시간", () => Promise.reject(new DOMException("t", "TimeoutError")), "장소 검색 실패: 시간 안에 답이 없었어요"],
   ])("실패는 검색어 없이 한 줄만 적는다: %s", async (_, reply, line) => {

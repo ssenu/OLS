@@ -576,6 +576,30 @@ test("지우는 동안에는 확인 창을 닫을 수 없고, 못 지우면 그 
   await expect(listLink(page, "지울 글")).toHaveCount(0);
 });
 
+test("지우라고 했는데 답이 오지 않으면, 기다리다 알려주고 창을 놓아준다", async ({ page }) => {
+  const { savePost } = await writer(page);
+  const id = await savePost({ title: "지울 글" });
+  await page.clock.install();
+  await openFromHome(page, "지울 글");
+  await page.route(`**/api/posts/${id}`, () => {});
+  const dialog = page.getByRole("dialog");
+  const cancel = dialog.getByRole("button", { name: "취소" });
+  await shell(page).getByRole("button", { name: "삭제" }).click();
+  await dialog.getByRole("button", { name: "삭제" }).click();
+  await expect(cancel).toBeDisabled();
+  await page.clock.fastForward(30_000);
+  await expect(dialog.getByRole("alert")).toHaveText("답이 오지 않아서 글이 지워졌는지 알 수 없어요. 이 화면을 새로고침해서 글이 남아 있는지 확인해 주세요.");
+  await cancel.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(title(page)).toHaveText("지울 글");
+
+  await page.unroute(`**/api/posts/${id}`);
+  await shell(page).getByRole("button", { name: "삭제" }).click();
+  await dialog.getByRole("button", { name: "삭제" }).click();
+  await expect(page).toHaveURL("/");
+  await expectClosed(page);
+});
+
 test("지우는 사이 뒤로 가서 다른 글을 열면, 그 글은 그대로 열려 있다", async ({ page }) => {
   const { savePost } = await writer(page);
   const id = await savePost({ title: "지울 글" });

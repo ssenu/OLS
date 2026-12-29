@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { fieldProps, isEnter, Reason } from "./fields";
-import { songLink, type SongStatus } from "./lookups";
+import { LoginExpired } from "./LoginExpired";
+import { songLink } from "./lookups";
 import { canPlayPart, clockText, leaveClock, setClock, typeClock } from "./post-info";
 import type { InfoProps } from "./PostInfo";
 import { SongPreview, type PreviewHandle } from "./SongPreview";
-import type { SongLookup } from "./use-song";
+import type { SongCheck, SongLookup } from "./use-song";
 
 const BLOCKED = "퍼가기가 막힌 영상이에요";
 const GONE = "지워졌거나 비공개인 영상이에요";
 /** 영상에 문제가 있어서 글에서도 재생되지 않는 까닭 */
-const UNPLAYABLE: Partial<Record<SongStatus | "looking", string>> = { blocked: BLOCKED, "not-found": GONE };
-const NOTES: Partial<Record<SongStatus | "looking", string>> = {
+const UNPLAYABLE: Partial<Record<SongCheck, string>> = { blocked: BLOCKED, "not-found": GONE };
+const NOTES: Partial<Record<SongCheck, string>> = {
   looking: "노래를 확인하는 중이에요",
   ok: "재생할 수 있어요",
   unavailable: "노래 정보를 가져오지 못했어요. 곡 제목과 가수를 직접 적어 주세요",
@@ -47,7 +48,7 @@ export function SongPicker({ post, change, reasons, lookup: { checked, take, rem
   const listenable = song !== null && !unplayable && !failure;
 
   return (
-    <section aria-labelledby="info-song-heading">
+    <section tabIndex={-1} aria-labelledby="info-song-heading">
       <h3 id="info-song-heading">노래 · 선택</h3>
       <input
         {...fieldProps("link", reasons)}
@@ -76,11 +77,12 @@ export function SongPicker({ post, change, reasons, lookup: { checked, take, rem
           </>
         ) : (
           <>
-            {status && <p className="info-note">{NOTES[status]}</p>}
+            {status && NOTES[status] && <p className="info-note">{NOTES[status]}</p>}
             {failure && <p className="info-note">지금은 들어볼 수 없어요. 시간은 직접 적을 수 있어요</p>}
           </>
         )}
       </div>
+      {song && status === "login" && <LoginExpired onRetry={() => check(songLink(song))} />}
 
       {song && (
         <>

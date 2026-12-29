@@ -71,7 +71,9 @@ async function renderHeic(heic: Buffer, jpeg: Buffer) {
     try {
       // sharp가 프로파일을 보고 sRGB로 바꿔서 WebP를 쓴다.
       return await render(withProfile(jpeg, icc));
-    } catch {}
+    } catch (error) {
+      console.error(`색 프로파일을 쓰지 못해서 없이 저장해요 (heic, ${heic.length}바이트): ${(error as Error).name}`);
+    }
   }
   return render(jpeg);
 }

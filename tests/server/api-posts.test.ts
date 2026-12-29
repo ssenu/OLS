@@ -7,7 +7,7 @@ import { DELETE, PUT } from "../../src/app/api/posts/[id]/route";
 import { GET, POST } from "../../src/app/api/posts/route";
 import { latestAllowedDate } from "../../src/lib/dates";
 import type { Board } from "../../src/lib/types";
-import { listBoards } from "../../src/server/boards";
+import { listBoards, updateBoard } from "../../src/server/boards";
 import { db, openDb, setDb } from "../../src/server/db";
 import { photosExist, savePhoto } from "../../src/server/photos";
 import * as photoFiles from "../../src/server/photo-files";
@@ -418,6 +418,21 @@ describe("글 고치기", () => {
     const gone = { status: 404, error: "없는 글이에요" };
     expect(await put("nope", { expectedUpdatedAt: "x" })).toEqual(gone);
     expect(await put("nope", { expectedUpdatedAt: "x", blocks: [photo(missing)] })).toEqual(gone);
+  });
+  test("장소 없이 쓴 글은, 그 게시판에 핀을 켠 뒤에도 장소 없이 고칠 수 있다", async () => {
+    const needed = { status: 400, error: "이 게시판은 장소가 필요해요" };
+    const id = await made();
+    const placed = await made({ place });
+    updateBoard(daily.id, { showPins: true });
+    expect(await put(id, { title: "고친 제목" })).toMatchObject({ status: 200 });
+    expect(getPost(id)).toMatchObject({ title: "고친 제목", place: null });
+    // 새 글, 장소가 있던 글, 다른 게시판으로 옮기는 글에는 그대로 필요하다.
+    expect(await create()).toEqual(needed);
+    expect(await put(placed)).toEqual(needed);
+    expect(await put(id, { boardId: date.id })).toEqual(needed);
+    // 한번 적은 장소는 다시 뺄 수 없다.
+    expect(await put(id, { place })).toMatchObject({ status: 200 });
+    expect(await put(id)).toEqual(needed);
   });
   test("쓸 때와 같은 검사를 한다", async () => {
     const id = await made();

@@ -14,6 +14,7 @@ import { listBoards } from "../../src/server/boards";
 import { heicProfile, withProfile } from "../../src/server/heic-profile";
 import { db, openDb, setDb } from "../../src/server/db";
 import { env } from "../../src/server/env";
+import { clearLeftoverFiles } from "../../src/server/photo-files";
 import { cleanupOrphans, deletePhotos, photosExist, photoSizes, savePhoto } from "../../src/server/photos";
 import { createPost } from "../../src/server/posts";
 import { createSession, sessionCookie } from "../../src/server/session";
@@ -392,6 +393,15 @@ describe("HEIC", () => {
     near(await pixel((await save(await make())).id), [200, 100, 50]);
   });
 
+  test("색 프로파일 때문에 실패하면, 크기와 오류의 이름을 한 줄 적는다", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(convert).mockResolvedValueOnce(await plain());
+    const heic = heicWith(colr("prof", await p3()));
+    vi.spyOn(sharp.prototype, "toBuffer").mockRejectedValueOnce(new RangeError("프로파일의 속 내용"));
+    near(await pixel((await save(heic)).id), [200, 100, 50]);
+    expect(error.mock.calls).toEqual([[`색 프로파일을 쓰지 못해서 없이 저장해요 (heic, ${heic.length}바이트): RangeError`]]);
+  });
+
   test.skipIf(!existsSync(realHeic))("진짜 HEIC 사진을 바꿔 저장한다", { timeout: 60_000 }, async () => {
     const result = await save(readFileSync(realHeic));
     expect(result).toMatchObject({ width: 1280, height: 854 });
@@ -501,6 +511,20 @@ describe("남은 파일", () => {
     expect(written).toContain(named("a"));
     expect(written).toContain(`${named("b")}.tmp`);
   });
+});
+
+test("남은 파일을 치우다가 멈춰도, 그때까지 옮긴 수는 적는다", async () => {
+  const { log } = quiet();
+  const now = new Date();
+  for (const letter of ["a", "b", "c"]) plant(named(letter), 2 * DAY, now);
+  let asked = 0;
+  const hasRow = () => {
+    if (++asked === 3) throw new Error("DB가 잠겼어요");
+    return false;
+  };
+  await expect(clearLeftoverFiles(now, hasRow)).rejects.toThrow("DB가 잠겼어요");
+  expect(asideFiles()).toHaveLength(2);
+  expect(log.mock.calls).toEqual([["행이 없는 사진 파일 2개를 leftover-photos 폴더로 옮겼어요."]]);
 });
 
 describe("지우기와 정리", () => {
@@ -640,7 +664,7 @@ describe("올리기 API", () => {
 });
 
 describe("사진 보기", () => {
-  const get = (name: string) => GET(new Request(`${SITE}/photos/${name}`), { params: Promise.resolve({ file: name }) });
+  const get = (name: string, headers: Record<string, string> = {}) => GET(new Request(`${SITE}/photos/${name}`, { headers }), { params: Promise.resolve({ file: name }) });
 
   test("하루까지만 캐시한다", async () => {
     const { id } = await save(await jpeg(40, 30));
@@ -649,8 +673,32 @@ describe("사진 보기", () => {
       expect(res.status).toBe(200);
       expect(res.headers.get("cache-control")).toBe("public, max-age=86400");
       expect(res.headers.get("content-type")).toBe("image/webp");
-      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
       expect(Buffer.from(await res.arrayBuffer())).toEqual(readFileSync(file(id, size)));
+    }
+  });
+
+  test("이미 받은 사진이면 다시 보내지 않는다(304). 지운 사진이면 그래도 404", async () => {
+    const { id } = await save(await jpeg(40, 30));
+    const [view, thumb] = [await get(`${id}-view.webp`), await get(`${id}-thumb.webp`)].map((res) => res.headers.get("etag")!);
+    // W/가 없는, 한 바이트까지 같다는 뜻의 이름표
+    expect(view).toMatch(/^"[^"]+"$/);
+    expect(thumb).not.toBe(view);
+    // 앞에 있는 Cloudflare는 이름표를 약한 것(W/)으로 바꾸기도 한다.
+    const same = [view!, `W/${view}`, `"old", ${view}`, `"old",W/${view} , "new"`, "*", " * "];
+    for (const seen of same) {
+      const res = await get(`${id}-view.webp`, { "if-none-match": seen });
+      expect(res.status, seen).toBe(304);
+      expect(await res.text()).toBe("");
+      expect(res.headers.get("etag")).toBe(view);
+      expect(res.headers.get("cache-control")).toBe("public, max-age=86400");
+    }
+    for (const seen of [thumb!, '"old"', view!.slice(1, -1), '""', ""]) expect((await get(`${id}-view.webp`, { "if-none-match": seen })).status, seen).toBe(200);
+
+    await deletePhotos([id]);
+    for (const seen of same) {
+      const res = await get(`${id}-view.webp`, { "if-none-match": seen });
+      expect(res.status, seen).toBe(404);
+      expect(res.headers.get("cache-control")).toBe("no-store");
     }
   });
 

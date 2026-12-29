@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import {
   createContext,
   useContext,
@@ -42,6 +43,9 @@ export function useMusicState(): MusicState {
   return useSyncExternalStore(music.subscribe, music.getState, () => ON_SERVER);
 }
 
+/** 노래를 틀지 않는 화면: 로그인, 글쓰기, 관리, 글 고치기. 글쓰기의 미리듣기는 제 플레이어를 따로 쓴다. */
+const QUIET = /^\/(login|write|manage|post\/[^/]+\/edit)$/;
+
 /** 방문 내내 하나뿐인 노래와 플레이어. scrollerRef의 상자 안에 <SongPlayer />를 하나 두어야 한다. */
 export function MusicProvider({ scrollerRef, children }: { scrollerRef: RefObject<HTMLElement | null>; children: ReactNode }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -52,13 +56,22 @@ export function MusicProvider({ scrollerRef, children }: { scrollerRef: RefObjec
   });
 
   // 첫 화면이 다 뜬 뒤 한가할 때 받아 둔다. 그 전에 노래 있는 글이 열리면 그때 바로 받는다.
+  const quiet = QUIET.test(usePathname());
   useEffect(() => {
+    if (quiet) return;
+    let left = false;
+    const prepare = () => {
+      if (!left) player.prepare();
+    };
     // Safari에는 requestIdleCallback이 없다.
-    const whenIdle = () => ("requestIdleCallback" in window ? requestIdleCallback(player.prepare) : setTimeout(player.prepare, 1000));
+    const whenIdle = () => ("requestIdleCallback" in window ? requestIdleCallback(prepare) : setTimeout(prepare, 1000));
     if (document.readyState === "complete") whenIdle();
     else window.addEventListener("load", whenIdle, { once: true });
-    return () => window.removeEventListener("load", whenIdle);
-  }, [player]);
+    return () => {
+      left = true;
+      window.removeEventListener("load", whenIdle);
+    };
+  }, [player, quiet]);
 
   useEffect(() => {
     const update = () => music.setPageHidden(document.hidden);

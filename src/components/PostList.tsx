@@ -12,12 +12,23 @@ type Page = { items: PostSummary[]; next: string | null };
 
 /** 끝이 화면 아래로 이만큼 남았을 때 미리 불러온다. */
 const AHEAD = "0px 0px 400px";
+const TIMEOUT_MS = 15_000;
 
+/** signal이 그만두라고 하거나 너무 오래 걸리면 던진다. */
 async function fetchPage(slug: string | undefined, cursor: string, signal: AbortSignal): Promise<Page> {
   const query = new URLSearchParams(slug ? { board: slug, cursor } : { cursor });
-  const res = await fetch(`/api/posts?${query}`, { signal });
-  if (!res.ok) throw new Error(`글 목록을 받지 못했어요: ${res.status}`);
-  return res.json();
+  const asking = new AbortController();
+  const stop = () => asking.abort();
+  signal.addEventListener("abort", stop);
+  const timer = setTimeout(stop, TIMEOUT_MS);
+  try {
+    const res = await fetch(`/api/posts?${query}`, { signal: asking.signal });
+    if (!res.ok) throw new Error(`글 목록을 받지 못했어요: ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", stop);
+  }
 }
 
 /** 그 사이에 글의 날짜가 바뀌면 이미 있는 글이 다시 올 수 있다. */

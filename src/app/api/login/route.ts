@@ -1,6 +1,6 @@
 import { env } from "../../../server/env";
 import { fail, forbidden, readJson, sameOrigin } from "../../../server/http";
-import { createLimiter, limiterKey } from "../../../server/rate-limit";
+import { createLimiter, EVERYONE, limiterKey } from "../../../server/rate-limit";
 import { createSession, findUser, sessionCookie } from "../../../server/session";
 
 const limiter = createLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
@@ -21,7 +21,15 @@ export async function POST(req: Request) {
 
   const key = clientKey(req);
   const now = new Date();
-  if (!limiter.hit(key, now.getTime())) return fail(429, "로그인을 너무 많이 틀렸어요. 15분 뒤에 다시 해 주세요.");
+  const blocked = limiter.hit(key, now.getTime());
+  if (blocked) {
+    const seconds = Math.ceil((blocked.until - now.getTime()) / 1000);
+    // 막는 동안의 시도마다 적지는 않는다. 주소도 적지 않는다.
+    if (blocked.first) console.warn(`로그인을 너무 많이 틀려서 ${Math.ceil(seconds / 60)}분 동안 막아요 (${key === EVERYONE ? "모든 사람" : "한 주소"})`);
+    const res = fail(429, "로그인을 너무 많이 틀렸어요. 15분 뒤에 다시 해 주세요.");
+    res.headers.set("Retry-After", String(seconds));
+    return res;
+  }
 
   const user = findUser(id, password);
   if (!user) return fail(401, "아이디나 비밀번호가 맞지 않아요");

@@ -2,13 +2,13 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import type { Block, Song } from "../src/lib/types";
 import { openDb } from "../src/server/db";
-import { collectPageErrors, mockBrowserServices, resetData, showRecent, writer } from "./helpers";
+import { collectPageErrors, login, mockBrowserServices, resetData, showRecent, writer } from "./helpers";
 
 /** e2e/fake-youtube.js가 window에 두는 것 가운데 여기서 쓰는 것 */
 type FakePlayer = { time: number; volume: number; state: number; iframe: HTMLIFrameElement; emit(name: string, data?: unknown): void };
 type FakeWindow = {
   __yt?: { calls: { method: string; args: unknown[] }[]; errors: string[]; players: FakePlayer[]; blockAutoplay: boolean };
-  next: { router: { refresh(): void } };
+  next: { router: { refresh(): void; push(path: string): void } };
 };
 
 let pageErrors: Error[];
@@ -107,6 +107,40 @@ test("첫 화면에서는 재생을 부르지 않는다", async ({ page }) => {
   await page.waitForTimeout(5000);
   expect(await calls(page)).toEqual([]);
   await expect(frame(page)).toBeHidden();
+});
+
+test("로그인, 글쓰기, 관리 화면에서는 플레이어를 준비하지 않고, 거기서 글로 옮겨 가도 노래가 켜진다", async ({ page }) => {
+  const { savePost } = await writer(page);
+  const id = await savePost({ title: "노래 글", song: A });
+  // 노래가 있는 글을 고칠 때는 미리듣기가 제 플레이어를 받는다. 그래서 노래 없는 글로 본다.
+  const silent = await savePost({ title: "조용한 글", song: null });
+  // 한가할 때 하는 일을 부른 순서대로 바로 하게 한다. WebKit에는 이 함수가 없어서 앱이 1초를 기다린다.
+  await page.addInitScript(() => void (window.requestIdleCallback = (callback) => window.setTimeout(callback)));
+  const script = page.locator('script[src*="iframe_api"]');
+  const openAndRest = async (path: string) => {
+    await page.goto(path);
+    // PostShell이 뒤쪽 화면의 폭을 쟀으면, 그 안의 MusicProvider도 준비를 마쳤다.
+    await expect.poll(() => page.locator(".post-behind").evaluate((el: HTMLElement) => el.style.getPropertyValue("--scrollbar"))).not.toBe("");
+    await page.evaluate(() => new Promise((done) => requestIdleCallback(done)));
+  };
+  await openAndRest("/blog");
+  await expect(script).toHaveCount(1);
+
+  await page.context().clearCookies();
+  await openAndRest("/login");
+  await expect(script).toHaveCount(0);
+  await login(page);
+  for (const path of ["/write", `/post/${silent}/edit`, "/manage"]) {
+    await openAndRest(path);
+    await expect(page).toHaveURL(path);
+    await expect(script, path).toHaveCount(0);
+  }
+
+  const manage = await page.evaluateHandle(() => document);
+  await page.evaluate((path) => (window as unknown as FakeWindow).next.router.push(path), `/post/${id}`);
+  await expectPlaying(page);
+  expect(await loads(page)).toEqual([["loadVideoById", A.videoId, 0]]);
+  expect(await manage.evaluate((before) => before === document)).toBe(true);
 });
 
 test("글을 열면 정한 지점에서 시작해 서서히 커지고, 끝 지점에서 처음으로 돌아간다", async ({ page }) => {

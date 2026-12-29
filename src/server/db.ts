@@ -28,7 +28,11 @@ export function transaction<T>(database: DatabaseSync, work: () => T): T {
     database.exec("COMMIT");
     return result;
   } catch (error) {
-    database.exec("ROLLBACK");
+    try {
+      database.exec("ROLLBACK");
+    } catch {
+      // 디스크가 가득 찬 것 같은 오류에서는 SQLite가 이미 되돌려 놓아서 실패한다. 알려야 할 것은 처음 오류다.
+    }
     throw error;
   }
 }

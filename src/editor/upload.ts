@@ -81,7 +81,9 @@ export function createUploader({ concurrency, send }: { concurrency: number; sen
         listener();
       } catch (error) {
         // 여기서 멈추면 아래의 사진은 "보내는 중"인 채로 영영 나가지 않는다.
-        reportError(error);
+        // 사파리에는 15.4부터 reportError가 있다.
+        if (typeof reportError === "function") reportError(error);
+        else console.error(error);
       }
     }
     for (const [key, { file }] of starting) void sendOne(key, file, sending.get(key)!);
@@ -125,6 +127,7 @@ export function createUploader({ concurrency, send }: { concurrency: number; sen
   };
 }
 
+export const LOGIN_EXPIRED = "로그인이 풀렸어요. 새 탭에서 로그인한 뒤, 여기로 돌아와 ‘다시 시도’를 눌러 주세요.";
 const FAILED = "사진을 올리지 못했어요. 다시 시도해 주세요.";
 const TOO_LARGE = "사진 한 장은 40MB까지 올릴 수 있어요";
 /** 이만큼 아무 소식이 없으면 끊긴 것으로 본다. 다 보낸 뒤 서버가 HEIC를 바꾸는 시간도 들어간다. */
@@ -133,7 +136,7 @@ const SILENCE_MS = 120_000;
 /** 실패한 답을 사람에게 보일 까닭으로. 서버의 문장이 있으면 그것을 쓴다. */
 function failure(status: number, body: unknown): UploadError {
   const message = typeof (body as { error?: unknown } | null)?.error === "string" ? (body as { error: string }).error : null;
-  if (status === 401) return new UploadError("login", "로그인이 풀렸어요. 새 탭에서 로그인한 뒤, 여기로 돌아와 ‘다시 시도’를 눌러 주세요.");
+  if (status === 401) return new UploadError("login", LOGIN_EXPIRED);
   // 앞에 있는 Cloudflare가 거절하면 우리 문장이 없다.
   if (status === 413) return new UploadError("refused", message ?? TOO_LARGE);
   if (status === 415) return new UploadError("refused", message ?? "이 파일은 올릴 수 없어요");
