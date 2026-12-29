@@ -1,3 +1,5 @@
+import type { ZodType } from "zod";
+import { shapeProblem } from "../lib/post-schema";
 import { env } from "./env";
 import { requestSession } from "./session";
 
@@ -19,6 +21,36 @@ export function safeNext(next: unknown): string {
   // 한글 같은 글자는 Location 헤더에 그대로 넣을 수 없다.
   return next.replace(/[^\u0020-\u007e]+/g, (text) => encodeURIComponent(text));
 }
+
+/** JSON 본문을 maxBytes까지만 읽는다. 읽지 못하면 보낼 답(400, 413)을 돌려준다. */
+export async function readJson(req: Request, maxBytes: number): Promise<{ body: unknown } | Response> {
+  const tooLarge = () => fail(413, "보낸 내용이 너무 커요");
+  if (Number(req.headers.get("content-length")) > maxBytes) return tooLarge();
+  try {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for await (const chunk of req.body ?? []) {
+      size += chunk.byteLength;
+      // 여기서 나가면 남은 본문은 받지 않는다.
+      if (size > maxBytes) return tooLarge();
+      chunks.push(chunk);
+    }
+    return { body: JSON.parse(new TextDecoder().decode(Buffer.concat(chunks))) };
+  } catch {
+    return fail(400, "보낸 내용을 읽을 수 없어요");
+  }
+}
+
+/** JSON 본문을 schema의 모양으로 읽는다. 맞지 않으면 보낼 답(400, 413)을 돌려준다. */
+export async function readInput<T>(req: Request, maxBytes: number, schema: ZodType<T>): Promise<T | Response> {
+  const read = await readJson(req, maxBytes);
+  if (read instanceof Response) return read;
+  const parsed = schema.safeParse(read.body);
+  return parsed.success ? parsed.data : fail(400, shapeProblem(parsed.error));
+}
+
+/** 게시판, 소개 글처럼 작은 요청의 본문 한도 */
+export const SMALL_BODY = 16 * 1024;
 
 type Context = { user: { id: string }; params: Record<string, string> };
 

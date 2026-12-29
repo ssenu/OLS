@@ -1,5 +1,5 @@
 import { env } from "../../../server/env";
-import { fail, forbidden, sameOrigin } from "../../../server/http";
+import { fail, forbidden, readJson, sameOrigin } from "../../../server/http";
 import { createLimiter } from "../../../server/rate-limit";
 import { createSession, findUser, sessionCookie } from "../../../server/session";
 
@@ -13,8 +13,10 @@ function clientKey(req: Request): string {
 export async function POST(req: Request) {
   if (!sameOrigin(req)) return forbidden();
 
-  const body = await req.json().catch(() => null);
-  const { id, password } = body ?? {};
+  const read = await readJson(req, 4 * 1024);
+  if (read instanceof Response && read.status === 413) return read;
+  // 읽을 수 없는 본문은 아이디가 없는 것과 같은 답을 한다.
+  const { id, password } = ((read instanceof Response ? null : read.body) ?? {}) as Record<string, unknown>;
   if (typeof id !== "string" || typeof password !== "string") return fail(400, "아이디와 비밀번호를 적어 주세요.");
 
   const key = clientKey(req);

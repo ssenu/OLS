@@ -12,3 +12,8 @@ export function isDate(s: string): boolean {
 export function daysAgo(date: string, now: Date): number {
   return Math.floor(now.getTime() / DAY_MS) - Date.parse(`${date}T00:00:00Z`) / DAY_MS;
 }
+
+/** 글에 쓸 수 있는 가장 늦은 날짜: 지구에서 가장 이른 시간대(UTC+14)의 오늘. */
+export function latestAllowedDate(now: Date): string {
+  return new Date(now.getTime() + 14 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}

@@ -42,7 +42,7 @@ const toPost = (row: PostRow): Post => ({
 });
 
 /** 글에 놓인 순서대로의 사진 ID */
-const blockPhotoIds = (blocks: Block[]): string[] =>
+export const blockPhotoIds = (blocks: Block[]): string[] =>
   blocks.flatMap((block) => (block.type === "photo" ? [block.photoId] : block.type === "pair" ? block.photoIds : []));
 
 const photoIdsOf = (post: Post): string[] => [
