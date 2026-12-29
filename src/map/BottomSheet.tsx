@@ -7,16 +7,19 @@ import { Sky } from "../components/Sky";
 /** 지도가 화면 전체를 덮고 시트가 있는 모양인지. map.css, landing.css의 @media와 같은 폭이다. */
 export const isPhoneLayout = () => window.matchMedia("(max-width: 800px)").matches;
 
-/** 이만큼은 움직여야 끌기다(px). */
-const SLOP = 6;
-/** 이보다 빠르게 튕기면 조금만 움직여도 그쪽으로 간다(px/ms). */
+/** 이만큼은 움직여야 끌기다(px). 그보다 적으면 누르다가 손가락이 흔들린 것이다. */
+const SLOP = 10;
+/** 안쪽을 이만큼 쓸어내리면 브라우저가 스크롤을 시작하지 못하게 한다(px). 끌기로 보기 전에 막아야 한다. */
+const HOLD = 6;
+/** 이보다 빠르게(px/ms), 이만큼은(px) 튕기면 그쪽으로 간다. */
 const FLICK = 0.4;
+const FLICK_TRAVEL = 24;
 /** 이만큼 멈췄다가 놓으면 튕긴 것이 아니다(ms). */
 const PAUSE = 80;
 /** 천천히 끌면 이만큼은 가야 넘어간다(전체 거리에서의 비율). */
 const ENOUGH = 0.3;
 
-type Drag = { startY: number; inBody: boolean; moving: boolean; travel: number; lastY: number; lastTime: number; speed: number };
+type Drag = { pointerId: number; startY: number; inBody: boolean; moving: boolean; travel: number; lastY: number; lastTime: number; speed: number };
 
 type Props = {
   /** 안쪽 내용의 id. 시트를 여는 다른 단추의 aria-controls에 쓴다. */
@@ -55,6 +58,8 @@ export function BottomSheet({ id, open, onOpenChange, summary, children }: Props
   }, [open, onOpenChange]);
 
   function start(event: PointerEvent) {
+    // 끄는 동안에 닿은 다른 손가락은 보지 않는다.
+    if (drag.current?.moving) return;
     dragged.current = false;
     if (!event.isPrimary || event.button !== 0 || !isPhoneLayout()) return;
     const target = event.target as Element;
@@ -62,12 +67,12 @@ export function BottomSheet({ id, open, onOpenChange, summary, children }: Props
     // 안쪽은 손가락으로, 맨 위에서만 끌어내린다. 목록은 스스로 스크롤된다.
     if (inBody && (event.pointerType === "mouse" || bodyRef.current!.scrollTop > 0)) return;
     if (target.closest(".post-list")) return;
-    drag.current = { startY: event.clientY, inBody, moving: false, travel: 0, lastY: event.clientY, lastTime: event.timeStamp, speed: 0 };
+    drag.current = { pointerId: event.pointerId, startY: event.clientY, inBody, moving: false, travel: 0, lastY: event.clientY, lastTime: event.timeStamp, speed: 0 };
   }
 
-  function follow(y: number, time: number) {
+  function follow({ pointerId, clientY: y, timeStamp: time }: PointerEvent) {
     const now = drag.current;
-    if (!now) return;
+    if (now?.pointerId !== pointerId) return;
     const sheet = sheetRef.current!;
     const moved = y - now.startY;
     if (!now.moving) {
@@ -76,6 +81,7 @@ export function BottomSheet({ id, open, onOpenChange, summary, children }: Props
       now.moving = true;
       now.travel = sheet.offsetHeight - parseFloat(getComputedStyle(sheet).getPropertyValue("--peek"));
       sheet.toggleAttribute("data-dragging", true);
+      sheet.setPointerCapture(pointerId);
     }
     if (time > now.lastTime) now.speed = (y - now.lastY) / (time - now.lastTime);
     now.lastY = y;
@@ -85,10 +91,11 @@ export function BottomSheet({ id, open, onOpenChange, summary, children }: Props
     sheet.style.setProperty("--shown", String(1 - down / now.travel));
   }
 
-  function finish(settle: boolean, time: number) {
+  function finish({ pointerId, timeStamp }: PointerEvent, settle: boolean) {
     const last = drag.current;
+    if (last?.pointerId !== pointerId) return;
     drag.current = null;
-    if (!last?.moving) return;
+    if (!last.moving) return;
     dragged.current = true;
     const sheet = sheetRef.current!;
     sheet.toggleAttribute("data-dragging", false);
@@ -96,8 +103,9 @@ export function BottomSheet({ id, open, onOpenChange, summary, children }: Props
     sheet.style.removeProperty("--shown");
     const toward = open ? 1 : -1;
     const moved = (last.lastY - last.startY) * toward;
-    const speed = time - last.lastTime > PAUSE ? 0 : last.speed * toward;
-    if (settle && (speed > FLICK || (speed > -FLICK && moved > last.travel * ENOUGH))) onOpenChange(!open);
+    const speed = timeStamp - last.lastTime > PAUSE ? 0 : last.speed * toward;
+    const flicked = speed > FLICK && moved > FLICK_TRAVEL;
+    if (settle && (flicked || (speed > -FLICK && moved > last.travel * ENOUGH))) onOpenChange(!open);
   }
 
   // 안쪽을 쓸어내려 시트를 끄는 동안에는 브라우저가 스크롤로 여기지 않게 한다. React의 onTouchMove로는 막을 수 없다.
@@ -106,7 +114,7 @@ export function BottomSheet({ id, open, onOpenChange, summary, children }: Props
     const hold = (event: TouchEvent) => {
       if (event.touches.length !== 1) return;
       const now = drag.current;
-      if (now && (now.moving || event.touches[0]!.clientY - now.startY >= SLOP) && event.cancelable) event.preventDefault();
+      if (now && (now.moving || event.touches[0]!.clientY - now.startY >= HOLD) && event.cancelable) event.preventDefault();
     };
     body.addEventListener("touchmove", hold, { passive: false });
     return () => body.removeEventListener("touchmove", hold);
@@ -118,14 +126,12 @@ export function BottomSheet({ id, open, onOpenChange, summary, children }: Props
       className="sheet"
       data-open={open || undefined}
       onPointerDown={start}
-      onPointerMove={(event) => {
-        follow(event.clientY, event.timeStamp);
-        if (drag.current?.moving && !sheetRef.current!.hasPointerCapture(event.pointerId)) sheetRef.current!.setPointerCapture(event.pointerId);
-      }}
-      onPointerUp={(event) => finish(true, event.timeStamp)}
-      onPointerCancel={(event) => finish(false, event.timeStamp)}
+      onPointerMove={follow}
+      onPointerUp={(event) => finish(event, true)}
+      onPointerCancel={(event) => finish(event, false)}
       onClickCapture={(event) => {
-        if (!dragged.current) return;
+        // 손가락으로 끌면 click이 오지 않을 때가 많다. 그 뒤에 키보드로 누른 것(detail이 0)까지 막지 않는다.
+        if (!dragged.current || event.detail === 0) return;
         dragged.current = false;
         event.preventDefault();
         event.stopPropagation();

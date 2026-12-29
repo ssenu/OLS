@@ -41,6 +41,8 @@ export function Landing({ pins, recent, intro, loggedIn }: Props) {
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const sheetId = useId();
+  /** 폰에서 누른 핀의 카드는 닫힌 시트에 보인다. */
+  const closeSheet = useCallback(() => setSheetOpen(false), []);
   const openPost = useCallback((id: string) => router.push(`/post/${id}`, { scroll: false }), [router]);
 
   return (
@@ -93,7 +95,9 @@ export function Landing({ pins, recent, intro, loggedIn }: Props) {
         </div>
       </SkyScope>
       {/* 지도는 바뀌는 하늘(SkyScope) 밖에 둔다. 안에 있으면 하늘이 바뀌는 동안 지도까지 다시 그린다. */}
-      <div className="landing-map">{mapWanted && <MapView pins={pins} active={active} onActive={setChosen} onOpen={openPost} />}</div>
+      <div className="landing-map">
+        {mapWanted && <MapView pins={pins} active={active} onActive={setChosen} onOpen={openPost} onPinPress={closeSheet} />}
+      </div>
     </main>
   );
 }

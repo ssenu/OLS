@@ -10,7 +10,6 @@ import "./blog.css";
 
 /** /blog와 /blog/<slug>의 화면. board가 없으면 모든 게시판의 글. */
 export async function BlogView({ boards, board }: { boards: Board[]; board?: Board }) {
-  // 쿠키를 먼저 읽어서, 빌드할 때 미리 그려지지 않게 한다.
   const loggedIn = (await currentUser()) !== null;
   return (
     <div className="blog">

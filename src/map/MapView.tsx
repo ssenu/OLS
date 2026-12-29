@@ -6,7 +6,7 @@ import { flushSync } from "react-dom";
 import { MapCredits } from "../components/Credits";
 import { boundsOf, wrapNear, type Bounds } from "../lib/geo";
 import { isPhoneLayout } from "./BottomSheet";
-import { clusterPins, dividingZoom, groupWith, MAX_ZOOM, type PinGroup, type PinPost } from "./cluster";
+import { clusterPins, dividingZoom, groupWith, MAX_ZOOM, refreshGroup, type PinGroup, type PinPost } from "./cluster";
 import { koreanSky } from "./map-theme";
 import { PinMarker } from "./PinMarker";
 import { MapCard, PostCard, PostListCard } from "./PostCard";
@@ -43,6 +43,8 @@ type Props = {
   active: PinGroup | null;
   onActive(group: PinGroup | null): void;
   onOpen(postId: string): void;
+  /** 핀을 누르면 먼저 부른다. 그다음에 카드가 뜨거나, 글이 열리거나, 묶음이 나뉘게 확대한다. */
+  onPinPress(): void;
   ref?: Ref<MapHandle>;
 };
 
@@ -104,7 +106,7 @@ function boundsAround(map: Map): Bounds {
 }
 
 /** 첫 화면의 지도. 핀과, PC에서는 핀 위의 카드까지 보여준다. */
-export function MapView({ pins, active, onActive, onOpen, ref }: Props) {
+export function MapView({ pins, active, onActive, onOpen, onPinPress, ref }: Props) {
   const frameRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const roomRef = useRef<HTMLDivElement>(null);
@@ -150,6 +152,8 @@ export function MapView({ pins, active, onActive, onOpen, ref }: Props) {
       controller.abort();
       setLoaded(null);
       map?.remove();
+      // 못 불러온 뒤에 다시 부르거나 화면을 떠날 때 또 불린다.
+      map = undefined;
     };
     const fail = () => {
       if (controller.signal.aborted) return;
@@ -220,15 +224,21 @@ export function MapView({ pins, active, onActive, onOpen, ref }: Props) {
   // ---------- 카드 ----------
 
   /** 우리가 띄운 카드와 그 까닭. 올리거나 골라서 띄운 카드는 떠나면 사라지고, 눌러서 띄운 카드는 남는다. */
-  const shown = useRef<{ key: string; by: "hover" | "focus" | "press" }>(null);
+  const shown = useRef<{ group: PinGroup; by: "hover" | "focus" | "press" }>(null);
   const leaveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   /** Escape로 카드를 닫고 핀으로 돌아온 초점이 카드를 다시 띄우지 않게 한다. */
   const quiet = useRef(false);
 
   function show(group: PinGroup, by: "hover" | "focus" | "press") {
     clearTimeout(leaveTimer.current);
-    shown.current = { key: group.key, by };
+    shown.current = { group, by };
     onActive(group);
+  }
+
+  /** 떠 있는 카드가 뜬 까닭. 핀을 다시 받아 글이 빠졌어도 같은 카드다. 부모가 띄운 카드면 null. */
+  function shownBy() {
+    const ours = shown.current && refreshGroup(shown.current.group, pins);
+    return ours && ours.key === active?.key ? shown.current!.by : null;
   }
 
   const leave = useCallback(
@@ -243,22 +253,32 @@ export function MapView({ pins, active, onActive, onOpen, ref }: Props) {
 
   // 묶이거나 나뉘어 없어진 핀은 떠났다는 신호를 보내지 않는다. 부모가 띄운 카드는 건드리지 않는다.
   useEffect(() => {
-    if (!active) shown.current = null;
-    else if (shown.current?.key === active.key && shown.current.by !== "press" && !groups.some((group) => group.key === active.key)) onActive(null);
-  }, [groups, active, onActive]);
+    if (!active) return void (shown.current = null);
+    // 핀을 다시 받은 바로 뒤에는 groups가 아직 옛 핀으로 묶여 있다.
+    const holder = groupWith(groups, active.posts[0]!.id);
+    const gone = !holder || refreshGroup(holder, pins)?.key !== active.key;
+    const by = shownBy();
+    if (gone && by && by !== "press") onActive(null);
+  }, [groups, pins, active, onActive]);
 
   /** 여러 글의 핀이고 확대하면 나뉠 때, 나뉘는 확대 */
   const divides = (group: PinGroup) => (group.posts.length > 1 ? dividingZoom(pins, group, loaded!.map.getZoom()) : null);
 
   function point(group: PinGroup, by: "hover" | "focus") {
     if (quiet.current || isPhoneLayout() || divides(group) !== null) return;
-    if (active?.key === group.key && shown.current?.key === group.key && shown.current.by === "press") return;
+    if (active?.key === group.key && shownBy() === "press") return;
     show(group, by);
   }
 
   function press(group: PinGroup, by: "mouse" | "touch" | "keyboard") {
+    onPinPress();
     const zoom = divides(group);
-    if (zoom !== null) return void loaded!.map.easeTo({ ...centeredOn(group), zoom, duration: DIVIDE_MS });
+    if (zoom !== null) {
+      const { map } = loaded!;
+      // 휠로 확대하던 것이 끝나면서 새 움직임까지 멈추지 않게 먼저 끝낸다.
+      map.stop();
+      return void map.easeTo({ ...centeredOn(group), zoom, duration: DIVIDE_MS });
+    }
     const first = by === "touch" && active?.key !== group.key;
     if (group.posts.length === 1 && !isPhoneLayout() && !first) return onOpen(group.posts[0]!.id);
     flushSync(() => show(group, "press"));
@@ -318,7 +338,7 @@ export function MapView({ pins, active, onActive, onOpen, ref }: Props) {
           <PinMarker key={group.key} {...loaded} group={group} active={group === holder} onPoint={point} onLeave={leave} onPress={press} />
         ))}
       {loaded && holder && (
-        <MapCard map={loaded.map} at={holder} onEnter={() => shown.current?.by !== "press" && show(active, "hover")} onLeave={() => leave("hover")}>
+        <MapCard map={loaded.map} at={holder} onEnter={() => shownBy() !== "press" && show(active, "hover")} onLeave={() => leave("hover")}>
           {active.posts.length === 1 ? <PostCard post={active.posts[0]!} /> : <PostListCard posts={active.posts} />}
         </MapCard>
       )}

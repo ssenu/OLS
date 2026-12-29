@@ -3,6 +3,25 @@ import { defineConfig, devices } from "@playwright/test";
 const APP_URL = "http://127.0.0.1:3310";
 const FAKE_URL = "http://127.0.0.1:3311";
 
+/** 앱의 설정. 선택 값까지 모두 적는다. 개발용 .env가 있어도 시험에 섞이지 않게. */
+const SETTINGS = {
+  OLS_USER1_ID: "e2e-one",
+  OLS_USER1_PASSWORD: "e2e-password-one",
+  OLS_USER2_ID: "e2e-two",
+  OLS_USER2_PASSWORD: "e2e-password-two",
+  SESSION_SECRET: "e2e-session-secret-made-up-0123456789",
+  SITE_URL: APP_URL,
+  OLS_DATA_DIR: ".e2e-data",
+  TRUST_CLOUDFLARE_IP: "false",
+  NOMINATIM_URL: `${FAKE_URL}/nominatim`,
+  OPEN_METEO_FORECAST_URL: `${FAKE_URL}/forecast`,
+  OPEN_METEO_ARCHIVE_URL: `${FAKE_URL}/archive`,
+  YOUTUBE_OEMBED_URL: `${FAKE_URL}/oembed`,
+};
+
+/** 배포할 때처럼 설정 없이 빌드한다. 지우지 않고 비워야 개발용 .env의 값도 들어오지 않는다. */
+const BUILD = `node -e "for (const name of '${Object.keys(SETTINGS)}'.split(',')) process.env[name] = ''; child_process.execSync('npm run build', { stdio: 'inherit' })"`;
+
 export default defineConfig({
   testDir: "e2e",
   // 두 프로젝트가 서버와 데이터 폴더를 함께 쓰므로 한 번에 하나씩 돈다.
@@ -24,25 +43,11 @@ export default defineConfig({
     },
     {
       // 지난 실행의 데이터를 지우고, 프로덕션 빌드를 next start로 띄운다 (배포의 standalone server.js와는 다르다).
-      command: `node -e "fs.rmSync('.e2e-data',{recursive:true,force:true})" && npm run build && npm start -- -p ${new URL(APP_URL).port} -H 127.0.0.1`,
+      command: `node -e "fs.rmSync('.e2e-data',{recursive:true,force:true})" && ${BUILD} && npm start -- -p ${new URL(APP_URL).port} -H 127.0.0.1`,
       url: `${APP_URL}/api/health`,
       timeout: 180_000,
       reuseExistingServer: false,
-      // 선택 값까지 모두 적는다. 개발용 .env가 있어도 시험에 섞이지 않게.
-      env: {
-        OLS_USER1_ID: "e2e-one",
-        OLS_USER1_PASSWORD: "e2e-password-one",
-        OLS_USER2_ID: "e2e-two",
-        OLS_USER2_PASSWORD: "e2e-password-two",
-        SESSION_SECRET: "e2e-session-secret-made-up-0123456789",
-        SITE_URL: APP_URL,
-        OLS_DATA_DIR: ".e2e-data",
-        TRUST_CLOUDFLARE_IP: "false",
-        NOMINATIM_URL: `${FAKE_URL}/nominatim`,
-        OPEN_METEO_FORECAST_URL: `${FAKE_URL}/forecast`,
-        OPEN_METEO_ARCHIVE_URL: `${FAKE_URL}/archive`,
-        YOUTUBE_OEMBED_URL: `${FAKE_URL}/oembed`,
-      },
+      env: SETTINGS,
     },
   ],
 });

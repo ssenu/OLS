@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import type { PostInput } from "../src/lib/types";
 import { openDb } from "../src/server/db";
 import { mockBrowserServices, resetData, writer } from "./helpers";
@@ -300,6 +300,15 @@ test.describe("PC", () => {
     await expect(pin(page, PICNIC)).toBeVisible();
     await expect(page).toHaveURL("/");
 
+    // 휠을 돌리자마자 눌러도 나뉠 때까지 확대한다.
+    await page.reload();
+    await group.hover();
+    await page.mouse.wheel(0, -40);
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(pin(page, CAFE)).toBeVisible();
+    await expect(pin(page, PICNIC)).toBeVisible();
+
     await savePost({ ...cafe, title: "성수에서 또 하루", date: "2026-12-24" });
     await savePost({ ...cafe, title: "성수에서 셋째 날", date: "2026-12-26" });
     await refresh(page);
@@ -353,6 +362,42 @@ test.describe("PC", () => {
     await place.click();
     await pin(page, SEA).hover();
     await expect(card(page).getByRole("link")).toHaveText(["겨울 바다"]);
+  });
+
+  test("목록 카드의 글 하나가 지워져도, 누른 카드는 남고 올린 카드는 떠나면 사라진다", async ({ page }) => {
+    const { savePost } = await writer(page);
+    const ids: string[] = [];
+    for (const title of ["하나", "둘", "셋", "넷"]) ids.push(await savePost({ ...cafe, title }));
+    await savePost(sea);
+    const origin = new URL((await page.request.get("/api/health")).url()).origin;
+    const remove = async (id: string) => {
+      expect((await page.request.delete(`/api/posts/${id}`, { headers: { origin } })).status()).toBe(204);
+      await refresh(page);
+    };
+    await page.clock.install(); // 사라질 카드라면 시계를 넘기는 순간 사라진다.
+    await page.goto("/");
+    const spot = await emptySpot(page);
+    const away = () => page.mouse.move(spot.x, spot.y);
+
+    await pin(page, "어니언 성수, 글 4개").hover();
+    await expect(card(page).getByRole("link")).toHaveCount(4);
+    await remove(ids[3]!);
+    await expect(card(page).getByRole("link")).toHaveText(["셋", "둘", "하나"]);
+    const place = pin(page, "어니언 성수, 글 3개");
+    await place.hover();
+    await away();
+    await expect(card(page)).toHaveCount(0);
+
+    await place.click();
+    await away();
+    await remove(ids[2]!);
+    await expect(card(page).getByRole("link")).toHaveText(["둘", "하나"]);
+    await pin(page, "어니언 성수, 글 2개").hover();
+    await away();
+    await page.clock.fastForward(1000);
+    await expect(card(page).getByRole("link")).toHaveText(["둘", "하나"]);
+    await page.keyboard.press("Escape");
+    await expect(card(page)).toHaveCount(0);
   });
 
   test("왼쪽 하늘은 떠 있는 카드의 날씨, 없으면 최근 글", async ({ page }) => {
@@ -581,6 +626,53 @@ test.describe("폰", () => {
     await expectPost(page, "성수 1번째");
   });
 
+  test("시트가 열려 있어도, 핀을 누르면 시트가 닫히고 카드가 보인다", async ({ page }) => {
+    const { savePost } = await writer(page);
+    await savePost({ ...cafe, date: "2026-01-02" });
+    await savePost({ ...picnic, date: "2026-01-01" });
+    await savePost(sea);
+    await savePost({ ...picnic, title: "안목해변", place: { name: "안목해변", lat: 37.7714, lng: 128.9477 } });
+    await page.goto("/");
+    const closed = await settled(sheet(page));
+    await handle(page).tap();
+    await expect(link(sheet(page), "블로그 보기")).toBeVisible();
+    await settled(sheet(page));
+    await pin(page, "안목해변, 2026.10.11").tap();
+    await expect(handle(page)).toHaveAttribute("aria-expanded", "false");
+    await expect(link(summary(page), "안목해변")).toBeInViewport();
+    await link(summary(page), "안목해변").tap();
+    await expectPost(page, "안목해변");
+    await closePost(page);
+
+    // 확대할 핀도, 나뉜 핀이 시트 뒤에 숨지 않게 한다.
+    await handle(page).tap();
+    await settled(sheet(page));
+    await pin(page, CAFE_AND_PICNIC).tap();
+    await expect(handle(page)).toHaveAttribute("aria-expanded", "false");
+    await expect(pins(page)).toHaveCount(2);
+    await expect.poll(async () => (await sheet(page).boundingBox())!.y).toBe(closed.y);
+    for (const one of await pins(page).all()) {
+      const box = await settled(one);
+      expect(box.y + box.height).toBeLessThan(closed.y);
+    }
+  });
+
+  test("카드를 누르다 손가락이 조금 움직여도 글이 열리고, 짧게 튕긴 것으로는 시트가 열리지 않는다", async ({ page }) => {
+    const { savePost } = await writer(page);
+    await savePost(cafe);
+    await page.goto("/");
+    const closed = await settled(sheet(page));
+    const on = middle((await summary(page).boundingBox())!);
+    await drag(page, on, { x: 0, y: -16 });
+    await expect(handle(page)).toHaveAttribute("aria-expanded", "false");
+    expect(await settled(sheet(page))).toEqual(closed);
+    await expect(page).toHaveURL("/");
+    await drag(page, on, { x: 0, y: -8 });
+    await expectPost(page, "성수동 카페 데이트");
+    await closePost(page);
+    await expect(handle(page)).toHaveAttribute("aria-expanded", "false");
+  });
+
   const pull = async (page: Page, by: number) => drag(page, middle(await settled(handle(page))), { x: 0, y: by });
   const ways: [string, (page: Page) => Promise<void>, (page: Page) => Promise<void>][] = [
     ["끌기", (page) => pull(page, -260), (page) => pull(page, 260)],
@@ -740,6 +832,42 @@ test.describe("폰 크기의 터치 화면 (Chromium)", () => {
     await swipe(page, inside, 170);
     await expect(handle(page)).toHaveAttribute("aria-expanded", "false");
     await expect(page).toHaveURL("/");
+  });
+
+  test("손가락으로 시트를 연 뒤에 키보드로 손잡이를 눌러도 닫힌다", async ({ page }) => {
+    const { savePost } = await writer(page);
+    await savePost(cafe);
+    await page.goto("/");
+    await swipe(page, middle(await settled(handle(page))), -220);
+    await expect(handle(page)).toHaveAttribute("aria-expanded", "true");
+    await handle(page).press("Enter");
+    await expect(handle(page)).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("시트를 끄는 동안 다른 손가락이 닿아도 시트는 처음 손가락만 따라간다", async ({ page }) => {
+    const { savePost } = await writer(page);
+    for (const post of [sea, picnic, cafe]) await savePost(post);
+    await page.goto("/");
+    const from = middle(await settled(handle(page)));
+    const touch = await page.context().newCDPSession(page);
+    const send = (type: "touchStart" | "touchMove" | "touchEnd", ...ys: number[]) =>
+      touch.send("Input.dispatchTouchEvent", { type, touchPoints: ys.map((y, id) => ({ x: from.x + id * 60, y, id })) });
+    const closed = (await sheet(page).boundingBox())!.y;
+    const raised = async () => Math.round(closed - (await sheet(page).boundingBox())!.y);
+    await send("touchStart", from.y);
+    for (const moved of [20, 40, 60]) await send("touchMove", from.y - moved);
+    await expect.poll(raised).toBe(60);
+
+    await send("touchStart", from.y - 60, from.y + 40);
+    for (const moved of [20, 40]) await send("touchMove", from.y - 60, from.y + 40 - moved);
+    expect(await raised()).toBe(60);
+    // 둘째 손가락만 뗀다.
+    await send("touchMove", from.y - 60);
+    expect(await raised()).toBe(60);
+    await send("touchMove", from.y - 200);
+    await expect.poll(raised).toBe(200);
+    await send("touchEnd");
+    await expect(handle(page)).toHaveAttribute("aria-expanded", "true");
   });
 
   test("핀을 누르면 시트에 카드가 오고, 핀을 잡고 밀면 지도만 움직인다", async ({ page }) => {
@@ -1093,7 +1221,25 @@ test("타일 몇 장이 안 와도 지도는 그대로 쓰고, 타일 정보가 
       },
     }),
   );
-  await page.route("https://tiles.openfreemap.org/planet", (route) => route.fulfill({ status: 503 }));
+  const refuse = (route: Route) => route.fulfill({ status: 503 });
+  await page.route("https://tiles.openfreemap.org/planet", refuse);
+  // 지도를 만든 뒤의 실패다. 지도를 치울 때마다 그래픽 메모리를 놓으므로, 몇 번 치웠는지 센다.
+  await page.addInitScript(() => {
+    const counter = window as unknown as { cleared: number };
+    counter.cleared = 0;
+    const original = WebGL2RenderingContext.prototype.getExtension as (name: string) => unknown;
+    WebGL2RenderingContext.prototype.getExtension = function (this: WebGL2RenderingContext, name: string) {
+      if (name !== "WEBGL_lose_context") return original.call(this, name);
+      return { loseContext: () => void counter.cleared++ };
+    } as typeof WebGL2RenderingContext.prototype.getExtension;
+  });
   await page.goto("/");
   await expect(page.getByText(FAILED)).toBeVisible();
+  await page.unroute("https://tiles.openfreemap.org/planet", refuse);
+  await page.route("https://tiles.openfreemap.org/planet", (route) => route.fulfill({ json: { tilejson: "3.0.0", tiles: ["https://tiles.openfreemap.org/test/{z}/{x}/{y}.png"], maxzoom: 14 } }));
+  await page.getByRole("button", { name: "다시 불러오기" }).click();
+  await expect(pin(page, CAFE)).toBeVisible();
+  await expect(page.getByText(FAILED)).toHaveCount(0);
+  await expect(canvas(page)).toHaveCount(1);
+  expect(await page.evaluate(() => (window as unknown as { cleared: number }).cleared)).toBe(1);
 });
