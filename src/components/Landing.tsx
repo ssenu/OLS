@@ -2,15 +2,17 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useId, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useRef, useState, type MouseEvent } from "react";
 import { skyOf, WEATHER_LABEL } from "../lib/sky";
 import type { PostSummary } from "../lib/types";
 import { BottomSheet } from "../map/BottomSheet";
 import { refreshGroup, type PinGroup, type PinPost } from "../map/cluster";
-import { MapView } from "../map/MapView";
+import { MapView, type MapHandle } from "../map/MapView";
 import { PostLine, PostListCard } from "../map/PostCard";
+import { useTour } from "../map/useTour";
 import { Credits } from "./Credits";
 import { LoginLink } from "./LoginLink";
+import { usePostShell } from "./PostShell";
 import { SkyScope } from "./Sky";
 import { WeatherIcon } from "./WeatherIcon";
 import "./landing.css";
@@ -34,19 +36,38 @@ export function Landing({ pins, recent, intro, loggedIn }: Props) {
   const [mapWanted, setMapWanted] = useState(visible);
   if (visible && !mapWanted) setMapWanted(true);
 
-  // 카드가 떠 있는 핀. 글을 지우거나 고친 뒤에 서버 화면을 다시 받으면 카드도 새 내용이 된다.
-  const [chosen, setChosen] = useState<PinGroup | null>(null);
+  const mapRef = useRef<MapHandle>(null);
+  const tour = useTour({ pins, mapRef, visible, afterPost: usePostShell().afterPost });
+  const { chosen, stop, resume } = tour;
+
+  // 고른 핀. 글을 지우거나 고친 뒤에 서버 화면을 다시 받으면 카드도 새 내용이 된다.
   const active = useMemo(() => chosen && refreshGroup(chosen, pins), [chosen, pins]);
   const post = active?.posts[0] ?? recent[0] ?? null;
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const sheetId = useId();
-  /** 폰에서 누른 핀의 카드는 닫힌 시트에 보인다. */
+  const changeSheet = useCallback(
+    (open: boolean) => {
+      if (open) stop();
+      setSheetOpen(open);
+    },
+    [stop],
+  );
+  /** 폰에서 누른 핀과 둘러보는 곳의 카드는 닫힌 시트에 보인다. */
   const closeSheet = useCallback(() => setSheetOpen(false), []);
   const openPost = useCallback((id: string) => router.push(`/post/${id}`, { scroll: false }), [router]);
 
+  // 글은 서버의 답이 와야 열린다. 그사이에 지도가 떠나지 않게 누르자마자 멈춘다.
+  const stopForPost = (event: MouseEvent) => (event.target as Element).closest('a[href^="/post/"]') && stop();
+
+  function toggleTour() {
+    if (tour.running) return stop();
+    closeSheet();
+    resume();
+  }
+
   return (
-    <main className="landing">
+    <main className="landing" onClickCapture={stopForPost}>
       <SkyScope sky={skyOf(post)} className="landing-panel">
         <div className="landing-scroll">
           <header className="landing-title">
@@ -58,7 +79,7 @@ export function Landing({ pins, recent, intro, loggedIn }: Props) {
               aria-label="OLS 소개와 최근 기록"
               aria-expanded={sheetOpen}
               aria-controls={sheetId}
-              onClick={() => setSheetOpen(!sheetOpen)}
+              onClick={() => changeSheet(!sheetOpen)}
             />
           </header>
           <div className="landing-top">
@@ -69,7 +90,15 @@ export function Landing({ pins, recent, intro, loggedIn }: Props) {
               </p>
             )}
           </div>
-          <BottomSheet id={sheetId} open={sheetOpen} onOpenChange={setSheetOpen} summary={<Summary active={active} newest={recent[0]} />}>
+          <BottomSheet
+            id={sheetId}
+            open={sheetOpen}
+            onOpenChange={changeSheet}
+            onTouch={stop}
+            summary={<Summary active={active} newest={recent[0]} />}
+            // 둘러보기가 넘어갈 때마다 읽어 주지는 않는다.
+            announce={tour.controlled}
+          >
             <div className="landing-about">
               <p className="landing-intro">{intro}</p>
               <Link href="/blog" className="landing-blog ols-panel">
@@ -96,7 +125,23 @@ export function Landing({ pins, recent, intro, loggedIn }: Props) {
       </SkyScope>
       {/* 지도는 바뀌는 하늘(SkyScope) 밖에 둔다. 안에 있으면 하늘이 바뀌는 동안 지도까지 다시 그린다. */}
       <div className="landing-map">
-        {mapWanted && <MapView pins={pins} active={active} onActive={setChosen} onOpen={openPost} onPinPress={closeSheet} />}
+        {tour.offered && (
+          <button type="button" className="map-tour" aria-label={tour.running ? "자동으로 둘러보는 중, 멈추기" : "다시 둘러보기"} onClick={toggleTour}>
+            {tour.running ? "자동으로 둘러보는 중" : "▶ 다시 둘러보기"}
+          </button>
+        )}
+        {mapWanted && (
+          <MapView
+            ref={mapRef}
+            pins={pins}
+            active={tour.flying ? null : active}
+            onActive={tour.choose}
+            onOpen={openPost}
+            onPinPress={closeSheet}
+            onControl={stop}
+            onReady={tour.onReady}
+          />
+        )}
       </div>
     </main>
   );

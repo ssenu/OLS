@@ -26,8 +26,12 @@ type Props = {
   id: string;
   open: boolean;
   onOpenChange(open: boolean): void;
+  /** 폰에서 시트를 만지거나 요약에 초점이 가면, 하려던 일보다 먼저 부른다. */
+  onTouch(): void;
   /** 닫혀 있을 때 보이는 요약 */
   summary: ReactNode;
+  /** 요약이 바뀌면 화면을 못 보는 사람에게 읽어 줄지 */
+  announce: boolean;
   /** 열면 보이는 내용. PC에서는 늘 보인다. */
   children: ReactNode;
 };
@@ -36,7 +40,7 @@ type Props = {
  * 폰에서 지도 아래에 걸쳐 있는 시트. 끌거나, 손잡이 단추나, Escape(닫기)로 여닫는다.
  * PC에서는 상자가 아무 모양도 갖지 않고 내용만 왼쪽 패널에 놓인다(map.css).
  */
-export function BottomSheet({ id, open, onOpenChange, summary, children }: Props) {
+export function BottomSheet({ id, open, onOpenChange, onTouch, summary, announce, children }: Props) {
   const sheetRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<HTMLButtonElement>(null);
@@ -58,6 +62,7 @@ export function BottomSheet({ id, open, onOpenChange, summary, children }: Props
   }, [open, onOpenChange]);
 
   function start(event: PointerEvent) {
+    if (isPhoneLayout()) onTouch();
     // 끄는 동안에 닿은 다른 손가락은 보지 않는다.
     if (drag.current?.moving) return;
     dragged.current = false;
@@ -146,8 +151,7 @@ export function BottomSheet({ id, open, onOpenChange, summary, children }: Props
           소개와 최근 기록
         </button>
         <div className="sheet-content">
-          {/* 핀을 누르면 여기가 바뀐 것을 화면을 못 보는 사람에게도 알린다. */}
-          <div className="sheet-summary" aria-live="polite">
+          <div className="sheet-summary" aria-live={announce ? "polite" : "off"} onFocus={onTouch}>
             {summary}
           </div>
           <div ref={bodyRef} id={id} className="sheet-body">

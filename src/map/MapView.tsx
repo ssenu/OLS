@@ -1,13 +1,14 @@
 "use client";
 
 import type { ErrorEvent, Map, MapSourceDataEvent, Marker, StyleSpecification } from "maplibre-gl";
-import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type Ref } from "react";
 import { flushSync } from "react-dom";
 import { MapCredits } from "../components/Credits";
-import { boundsOf, wrapNear, type Bounds } from "../lib/geo";
+import { boundsOf, wrapNear, type Bounds, type LngLat } from "../lib/geo";
 import { isPhoneLayout } from "./BottomSheet";
 import { clusterPins, dividingZoom, groupWith, MAX_ZOOM, refreshGroup, type PinGroup, type PinPost } from "./cluster";
 import { koreanSky } from "./map-theme";
+import { watchMouse } from "./mouse";
 import { PinMarker } from "./PinMarker";
 import { MapCard, PostCard, PostListCard } from "./PostCard";
 import "./map.css";
@@ -28,9 +29,14 @@ const MIN_ZOOM = -1;
 const LEAVE_MS = 150;
 const DIVIDE_MS = 800;
 
+/** 초점이 지도에 있을 때 지도를 움직이는 키 */
+const MAP_KEYS = /^(Arrow(Left|Right|Up|Down)|[-+=_])$/;
+
 export type MapHandle = {
-  /** 그곳으로 날아간다. 도착하면 핀이 카드를 띄울 자리의 가운데에 온다. */
-  flyTo(group: PinGroup, ms: number): void;
+  /** 그곳으로 날아간다. 도착하면 핀이 카드를 띄울 자리의 가운데에 온다. 도착하거나 중간에 멈춰서 지도가 멎으면 onEnd를 부른다. */
+  flyTo(group: PinGroup, ms: number, onEnd?: () => void): void;
+  /** 지금 지도의 가운데 */
+  center(): LngLat;
   /** 날아가던 것을 그 자리에서 멈춘다. */
   stopFlight(): void;
   /** 모든 핀이 보이게 한다. 핀이 없으면 한국 전체. */
@@ -45,6 +51,13 @@ type Props = {
   onOpen(postId: string): void;
   /** 핀을 누르면 먼저 부른다. 그다음에 카드가 뜨거나, 글이 열리거나, 묶음이 나뉘게 확대한다. */
   onPinPress(): void;
+  /**
+   * 방문자가 지도, 핀, 카드를 조종하면 하려던 일보다 먼저 부른다: 누르기, 휠, 지도 키, 핀이나 카드에 올리거나 초점 주기, Escape.
+   * 지도가 저절로 움직인 것은 알리지 않는다.
+   */
+  onControl(): void;
+  /** 지도가 처음으로 그려지면 부른다. 못 불러왔다가 다시 불러온 때도 부른다. */
+  onReady(): void;
   ref?: Ref<MapHandle>;
 };
 
@@ -106,7 +119,7 @@ function boundsAround(map: Map): Bounds {
 }
 
 /** 첫 화면의 지도. 핀과, PC에서는 핀 위의 카드까지 보여준다. */
-export function MapView({ pins, active, onActive, onOpen, onPinPress, ref }: Props) {
+export function MapView({ pins, active, onActive, onOpen, onPinPress, onControl, onReady, ref }: Props) {
   const frameRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const roomRef = useRef<HTMLDivElement>(null);
@@ -135,7 +148,15 @@ export function MapView({ pins, active, onActive, onOpen, onPinPress, ref }: Pro
   }
 
   useImperativeHandle(ref, () => ({
-    flyTo: (group, ms) => void loaded?.map.flyTo({ ...centeredOn(group), zoom: PLACE_ZOOM, curve: 1.35, duration: ms }),
+    flyTo(group, ms, onEnd) {
+      if (!loaded) return;
+      const { map } = loaded;
+      // 앞의 움직임이 멎은 것을 이번 것으로 여기지 않게 먼저 끝낸다.
+      map.stop();
+      if (onEnd) map.once("moveend", onEnd);
+      map.flyTo({ ...centeredOn(group), zoom: PLACE_ZOOM, curve: 1.35, duration: ms });
+    },
+    center: () => loaded!.map.getCenter(),
     stopFlight: () => void loaded?.map.stop(),
     fitAll: (ms) => loaded && fitAll(loaded.map, ms),
   }));
@@ -143,6 +164,7 @@ export function MapView({ pins, active, onActive, onOpen, onPinPress, ref }: Pro
   // ---------- 불러오기 ----------
 
   const showStart = useEffectEvent((map: Map) => fitAll(map, 0));
+  const announceReady = useEffectEvent(onReady);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -167,8 +189,10 @@ export function MapView({ pins, active, onActive, onOpen, onPinPress, ref }: Pro
       // 첫 타일이 오거나, 타일이 안 와도 그릴 것을 다 그렸으면 쓸 수 있는 지도다.
       let usable = false;
       const settle = () => {
+        if (usable) return;
         usable = true;
         clearTimeout(timer);
+        announceReady();
       };
       map.on("load", settle);
       map.on("sourcedata", (event: MapSourceDataEvent) => event.tile && settle());
@@ -241,6 +265,12 @@ export function MapView({ pins, active, onActive, onOpen, onPinPress, ref }: Pro
     return ours && ours.key === active?.key ? shown.current!.by : null;
   }
 
+  /** 떠나도 남는 카드인지. 눌러서 띄웠거나 부모가 띄운 것이다. */
+  function isLasting() {
+    const by = shownBy();
+    return by === null || by === "press";
+  }
+
   const leave = useCallback(
     (by: "hover" | "focus") => {
       if (shown.current?.by !== by) return;
@@ -250,6 +280,7 @@ export function MapView({ pins, active, onActive, onOpen, onPinPress, ref }: Pro
     [onActive],
   );
   useEffect(() => () => clearTimeout(leaveTimer.current), []);
+  useEffect(watchMouse, []);
 
   // 묶이거나 나뉘어 없어진 핀은 떠났다는 신호를 보내지 않는다. 부모가 띄운 카드는 건드리지 않는다.
   useEffect(() => {
@@ -257,16 +288,17 @@ export function MapView({ pins, active, onActive, onOpen, onPinPress, ref }: Pro
     // 핀을 다시 받은 바로 뒤에는 groups가 아직 옛 핀으로 묶여 있다.
     const holder = groupWith(groups, active.posts[0]!.id);
     const gone = !holder || refreshGroup(holder, pins)?.key !== active.key;
-    const by = shownBy();
-    if (gone && by && by !== "press") onActive(null);
+    if (gone && !isLasting()) onActive(null);
   }, [groups, pins, active, onActive]);
 
   /** 여러 글의 핀이고 확대하면 나뉠 때, 나뉘는 확대 */
   const divides = (group: PinGroup) => (group.posts.length > 1 ? dividingZoom(pins, group, loaded!.map.getZoom()) : null);
 
   function point(group: PinGroup, by: "hover" | "focus") {
-    if (quiet.current || isPhoneLayout() || divides(group) !== null) return;
-    if (active?.key === group.key && shownBy() === "press") return;
+    if (quiet.current) return;
+    onControl();
+    if (isPhoneLayout() || divides(group) !== null) return;
+    if (active?.key === group.key && isLasting()) return;
     show(group, by);
   }
 
@@ -294,6 +326,7 @@ export function MapView({ pins, active, onActive, onOpen, onPinPress, ref }: Pro
   }
 
   const closeCard = useEffectEvent(() => {
+    onControl();
     const inCard = document.activeElement?.closest(".map-card");
     const pin = inCard && pinWith(active!.posts[0]!.id);
     onActive(null);
@@ -329,8 +362,21 @@ export function MapView({ pins, active, onActive, onOpen, onPinPress, ref }: Pro
 
   const holder = active && (groupWith(groups, active.posts[0]!.id) ?? active);
 
+  function enterCard() {
+    onControl();
+    if (!isLasting()) show(active!, "hover");
+  }
+
+  // 지도와 핀보다 먼저 받는다. 화면 읽기 프로그램이나 키보드로 누르면 click만 온다.
+  const controls = loaded && {
+    onPointerDownCapture: onControl,
+    onClickCapture: onControl,
+    onWheelCapture: onControl,
+    onKeyDownCapture: (event: ReactKeyboardEvent) => MAP_KEYS.test(event.key) && !(event.altKey || event.ctrlKey || event.metaKey) && onControl(),
+  };
+
   return (
-    <div ref={frameRef} className="map" tabIndex={-1}>
+    <div ref={frameRef} className="map" tabIndex={-1} {...controls}>
       <div ref={containerRef} className="map-canvas" />
       <div ref={roomRef} className="map-room" data-empty={pins.length === 0 || undefined} />
       {loaded &&
@@ -338,7 +384,7 @@ export function MapView({ pins, active, onActive, onOpen, onPinPress, ref }: Pro
           <PinMarker key={group.key} {...loaded} group={group} active={group === holder} onPoint={point} onLeave={leave} onPress={press} />
         ))}
       {loaded && holder && (
-        <MapCard map={loaded.map} at={holder} onEnter={() => shownBy() !== "press" && show(active, "hover")} onLeave={() => leave("hover")}>
+        <MapCard map={loaded.map} at={holder} onEnter={enterCard} onLeave={() => leave("hover")}>
           {active.posts.length === 1 ? <PostCard post={active.posts[0]!} /> : <PostListCard posts={active.posts} />}
         </MapCard>
       )}

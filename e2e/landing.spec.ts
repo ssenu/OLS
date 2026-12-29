@@ -1,129 +1,54 @@
-import { fileURLToPath } from "node:url";
-import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
-import type { PostInput } from "../src/lib/types";
-import { openDb } from "../src/server/db";
-import { mockBrowserServices, resetData, writer } from "./helpers";
+import { expect, test, type Page, type Route } from "@playwright/test";
+import { collectPageErrors, mockBrowserServices, openStill, resetData, writer } from "./helpers";
+import {
+  behind,
+  BUSAN,
+  CAFE,
+  cafe,
+  CAFE_AND_PICNIC,
+  canvas,
+  card,
+  closePost,
+  drag,
+  editPost,
+  emptySpot,
+  escapePost,
+  expectInside,
+  expectPost,
+  expectSky,
+  FAILED,
+  handle,
+  JEJU,
+  link,
+  map,
+  middle,
+  PICNIC,
+  picnic,
+  pin,
+  pins,
+  refresh,
+  SEA,
+  sea,
+  SEONGSU,
+  settled,
+  sheet,
+  shell,
+  summary,
+  titleBar,
+  type Box,
+} from "./landing-page";
 
 let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
   await mockBrowserServices(page);
   resetData();
-  pageErrors = [];
-  page.on("pageerror", (error) => pageErrors.push(error));
+  pageErrors = collectPageErrors(page);
 });
 test.afterEach(() => expect(pageErrors).toEqual([]));
 test.afterAll(() => resetData());
 
 const only = (project: "pc" | "phone") =>
   test.beforeEach(({}, info) => test.skip(info.project.name !== project, `${project}만`));
-
-// ---------- 글 ----------
-
-const SEONGSU = { name: "어니언 성수", lat: 37.5447, lng: 127.0586 };
-const FOREST = { name: "서울숲", lat: 37.5444, lng: 127.0374 };
-const BUSAN = { name: "해운대 해수욕장", lat: 35.1587, lng: 129.1604 };
-const JEJU = { name: "협재 해수욕장", lat: 33.3941, lng: 126.2397 };
-
-const cafe: Partial<PostInput> = { title: "성수동 카페 데이트", date: "2026-12-20", place: SEONGSU, weather: "clear", time: "day" };
-const picnic: Partial<PostInput> = { title: "가을 소풍", date: "2026-10-11", place: FOREST, weather: "partly", time: "sunset" };
-const sea: Partial<PostInput> = { title: "겨울 바다", date: "2026-01-17", place: BUSAN, weather: "snow", time: "night" };
-
-const CAFE = "성수동 카페 데이트, 2026.12.20";
-const PICNIC = "가을 소풍, 2026.10.11";
-const SEA = "겨울 바다, 2026.01.17";
-/** 부산까지 보일 만큼 축소하면 성수와 서울숲은 한 핀이다. */
-const CAFE_AND_PICNIC = "어니언 성수 외 1곳, 글 2개";
-
-// ---------- 화면 ----------
-
-const behind = (page: Page) => page.locator(".post-behind");
-const shell = (page: Page) => page.locator(".post-shell");
-const map = (page: Page) => page.locator(".map");
-const canvas = (page: Page) => page.locator(".maplibregl-canvas");
-const pins = (page: Page) => page.locator(".map-pin");
-const pin = (page: Page, name: string) => behind(page).getByRole("button", { name, exact: true });
-const card = (page: Page) => page.locator(".map-card");
-const sheet = (page: Page) => page.locator(".sheet");
-const summary = (page: Page) => page.locator(".sheet-summary");
-const handle = (page: Page) => sheet(page).getByRole("button", { name: "소개와 최근 기록", exact: true });
-const titleBar = (page: Page) => behind(page).getByRole("button", { name: "OLS 소개와 최근 기록", exact: true });
-const link = (box: Locator, name: string) => box.getByRole("link", { name, exact: true });
-const FAILED = "지도를 불러오지 못했어요";
-
-async function expectPost(page: Page, title: string) {
-  await expect(shell(page).getByRole("heading", { level: 1 })).toHaveText(title);
-}
-
-/** 글이 보이고 몇십 ms 뒤에야 PostShell이 키를 듣는다. 그때 방문 기록에 남기는 표시를 기다렸다가 누른다. */
-async function escapePost(page: Page) {
-  await expect.poll(() => page.evaluate(() => "olsOpenedInApp" in (window.history.state ?? {}))).toBe(true);
-  await page.keyboard.press("Escape");
-}
-
-async function closePost(page: Page) {
-  await shell(page).getByRole("button", { name: "닫기" }).click();
-  await expect(shell(page)).toBeHidden();
-}
-
-async function expectSky(page: Page, weather: string, time: string) {
-  const sky = page.locator(".landing .ols-scope");
-  await expect(sky).toHaveAttribute("data-w", weather);
-  await expect(sky).toHaveAttribute("data-t", time);
-}
-
-type Box = { x: number; y: number; width: number; height: number };
-const middle = (box: Box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
-
-/** 움직임이 멎을 때까지 기다렸다가 자리를 준다. */
-async function settled(target: Locator): Promise<Box> {
-  let last = "";
-  await expect
-    .poll(async () => {
-      const now = JSON.stringify(await target.boundingBox());
-      const still = now === last && now !== "null";
-      last = now;
-      return still;
-    })
-    .toBe(true);
-  return JSON.parse(last);
-}
-
-function expectInside(inner: Box, outer: Box) {
-  expect(inner.x).toBeGreaterThanOrEqual(outer.x);
-  expect(inner.y).toBeGreaterThanOrEqual(outer.y);
-  expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
-  expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height);
-}
-
-async function drag(page: Page, from: { x: number; y: number }, by: { x: number; y: number }, holdMs = 0) {
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move(from.x + by.x / 2, from.y + by.y / 2, { steps: 5 });
-  await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 5 });
-  await page.waitForTimeout(holdMs);
-  await page.mouse.up();
-}
-
-/** 핀이 없는 지도의 빈 자리 */
-async function emptySpot(page: Page) {
-  const box = (await map(page).boundingBox())!;
-  return { x: box.x + 30, y: box.y + box.height * 0.4 };
-}
-
-const refresh = (page: Page) => page.evaluate(() => (window as unknown as { next: { router: { refresh(): void } } }).next.router.refresh());
-
-/** 다른 화면에서 글을 고친 것처럼 만든다. 고치는 화면은 아직 없다. */
-function editPost(id: string, change: { title?: string; weather?: string; place?: { name: string; lat: number; lng: number } }) {
-  const database = openDb(fileURLToPath(new URL("../.e2e-data/ols.db", import.meta.url)));
-  const { place, ...rest } = change;
-  const values = Object.entries({ ...rest, ...(place && { place_name: place.name, lat: place.lat, lng: place.lng }) });
-  try {
-    const { changes } = database.prepare(`UPDATE posts SET ${values.map(([name]) => `${name} = ?`).join(", ")} WHERE id = ?`).run(...values.map(([, value]) => value), id);
-    expect(changes).toBe(1);
-  } finally {
-    database.close();
-  }
-}
 
 /** 타일 주소에서 지금 확대와 보이는 곳을 알 수 있는 지도 스타일 */
 async function watchTiles(page: Page): Promise<string[]> {
@@ -192,7 +117,7 @@ test("화면을 채우고 스크롤되지 않으며, 긴 제목도 옆으로 넘
   const { savePost } = await writer(page);
   await savePost({ ...sea, title: "가나다라마바사아자차".repeat(10), place: { ...BUSAN, name: "W".repeat(100) } });
   await savePost({ ...cafe, title: "w".repeat(100), place: { ...SEONGSU, name: "긴 장소 이름 ".repeat(12) } });
-  await page.goto("/");
+  await openStill(page);
   await expect(pins(page)).toHaveCount(2);
   const expectFits = async () => {
     const size = await page.evaluate(() => {
@@ -234,7 +159,7 @@ test.describe("PC", () => {
     const { savePost } = await writer(page);
     await savePost(cafe);
     await savePost(sea);
-    await page.goto("/");
+    await openStill(page);
     await expect(card(page)).toHaveCount(0);
 
     await pin(page, SEA).hover();
@@ -258,7 +183,7 @@ test.describe("PC", () => {
     await savePost(cafe);
     await savePost(sea);
     await page.clock.install(); // 사라질 카드라면 시계를 넘기는 순간 사라진다.
-    await page.goto("/");
+    await openStill(page);
     await pin(page, SEA).hover();
     const from = middle(await settled(pin(page, SEA)));
     const to = middle(await settled(card(page)));
@@ -275,7 +200,7 @@ test.describe("PC", () => {
   test("핀과 카드에서 벗어나면 카드가 사라진다", async ({ page }) => {
     const { savePost } = await writer(page);
     await savePost(cafe);
-    await page.goto("/");
+    await openStill(page);
     await pin(page, CAFE).hover();
     await expect(card(page)).toBeVisible();
     const spot = await emptySpot(page);
@@ -295,7 +220,7 @@ test.describe("PC", () => {
     await savePost(sea);
     await savePost(picnic);
     await savePost(cafe);
-    await page.goto("/");
+    await openStill(page);
     await expect(pins(page)).toHaveCount(2);
     const group = pin(page, CAFE_AND_PICNIC);
     await expect(group.locator(".map-pin-count")).toHaveText("2");
@@ -307,7 +232,7 @@ test.describe("PC", () => {
     await expect(page).toHaveURL("/");
 
     // 휠을 돌리자마자 눌러도 나뉠 때까지 확대한다.
-    await page.reload();
+    await openStill(page);
     await group.hover();
     // MapLibre는 휠이 한 칸 돌면 트랙패드인지 보려고 40ms 기다렸다가 확대한다. 연 지 0.4초가 안 된 화면에서만 기다리지
     // 않아서, 그때 돌리면 이 시험은 늘 통과한다. 그래서 0.5초 뒤에 돌리고, 확대가 시작된 뒤에 누른다.
@@ -339,7 +264,7 @@ test.describe("PC", () => {
     await savePost(sea);
     for (let n = 1; n <= 12; n++) await savePost({ ...cafe, title: `성수 ${n}번째`, date: `2026-11-${String(n).padStart(2, "0")}` });
     await page.clock.install(); // 사라질 카드라면 시계를 넘기는 순간 사라진다.
-    await page.goto("/");
+    await openStill(page);
     const place = pin(page, "어니언 성수, 글 12개");
     const spot = await emptySpot(page);
     const away = () => page.mouse.move(spot.x, spot.y);
@@ -385,7 +310,7 @@ test.describe("PC", () => {
       await refresh(page);
     };
     await page.clock.install(); // 사라질 카드라면 시계를 넘기는 순간 사라진다.
-    await page.goto("/");
+    await openStill(page);
     const spot = await emptySpot(page);
     const away = () => page.mouse.move(spot.x, spot.y);
 
@@ -415,7 +340,7 @@ test.describe("PC", () => {
     await savePost(sea);
     await savePost(cafe);
     await savePost({ boardId: dailyBoard, title: "비 오는 저녁", date: "2026-12-28", place: null, weather: "rain", time: "sunset" });
-    await page.goto("/");
+    await openStill(page);
     const note = page.locator(".landing-now");
     await expectSky(page, "rain", "sunset");
     await expect(note).toHaveText("비 · 최근 글의 날씨");
@@ -431,7 +356,7 @@ test.describe("PC", () => {
 
     // 날씨를 안 고른 글에는 날씨 말이 없다.
     await savePost({ ...cafe, title: "날씨 없는 글", date: "2026-12-28", weather: null });
-    await page.goto("/");
+    await openStill(page);
     await expectSky(page, "clear", "day");
     await expect(note).toHaveCount(0);
   });
@@ -440,7 +365,7 @@ test.describe("PC", () => {
     const { savePost } = await writer(page);
     await savePost(sea);
     await savePost(cafe);
-    await page.goto("/");
+    await openStill(page);
     await expect(pins(page)).toHaveCount(2);
     for (let n = 0; n < 40 && !(await pin(page, SEA).evaluate((el) => el === document.activeElement)); n++) await page.keyboard.press("Tab");
     await expect(pin(page, SEA)).toBeFocused();
@@ -461,12 +386,12 @@ test.describe("PC", () => {
     await savePost(picnic);
     await savePost(cafe);
     await savePost({ ...sea, title: "바다에서 또 하루", date: "2026-01-18" });
-    await page.goto("/");
+    await openStill(page);
     await pin(page, CAFE_AND_PICNIC).focus();
     await page.keyboard.press("Enter");
     await expect(pin(page, CAFE)).toBeFocused();
 
-    await page.reload();
+    await openStill(page);
     const place = pin(page, "해운대 해수욕장, 글 2개");
     await place.focus();
     await page.keyboard.press("Enter");
@@ -481,7 +406,7 @@ test.describe("PC", () => {
   test("가장자리의 핀도 카드가 지도 안에 모두 보인다", async ({ page }) => {
     const { savePost } = await writer(page);
     await savePost(cafe);
-    await page.goto("/");
+    await openStill(page);
     await settled(pin(page, CAFE));
     const outer = (await map(page).boundingBox())!;
     for (const [x, y] of [[24, 24], [outer.width - 24, 24], [24, outer.height - 40], [outer.width - 80, outer.height - 24], [24, outer.height / 2]] as const) {
@@ -502,7 +427,7 @@ test.describe("PC", () => {
   test("핀을 잡고 지도를 끌어도 글이 열리지 않는다", async ({ page }) => {
     const { savePost } = await writer(page);
     await savePost(cafe);
-    await page.goto("/");
+    await openStill(page);
     const before = await settled(pin(page, CAFE));
     await drag(page, middle(before), { x: -120, y: 60 });
     const after = await settled(pin(page, CAFE));
@@ -514,7 +439,7 @@ test.describe("PC", () => {
     const { savePost } = await writer(page);
     await savePost(cafe);
     await savePost(picnic);
-    await page.goto("/");
+    await openStill(page);
     await expect(pins(page)).toHaveCount(2);
     const gap = async () => {
       const [a, b] = [middle(await settled(pin(page, CAFE))), middle(await settled(pin(page, PICNIC)))];
@@ -545,7 +470,7 @@ test.describe("PC", () => {
     const { savePost } = await writer(page);
     for (const post of [sea, picnic, cafe]) await savePost(post);
     await page.context().clearCookies();
-    await page.goto("/");
+    await openStill(page);
     const login = link(behind(page), "로그인");
     await expect(login).not.toBeInViewport();
     await page.mouse.move(100, 200);
@@ -563,7 +488,7 @@ test.describe("넓은 터치 화면", () => {
     const { savePost } = await writer(page);
     await savePost(cafe);
     await savePost(sea);
-    await page.goto("/");
+    await openStill(page);
     await pin(page, SEA).tap();
     await expect(link(card(page), "겨울 바다")).toBeVisible();
     await expect(page).toHaveURL("/");
@@ -593,7 +518,7 @@ test.describe("폰", () => {
     const { savePost } = await writer(page);
     await savePost(sea);
     await savePost(cafe);
-    await page.goto("/");
+    await openStill(page);
     // 고르기 전에는 최근 글
     await expect(link(summary(page), "성수동 카페 데이트")).toBeVisible();
     await expectSky(page, "clear", "day");
@@ -620,7 +545,7 @@ test.describe("폰", () => {
     await savePost(sea);
     await savePost(picnic);
     for (let n = 1; n <= 6; n++) await savePost({ ...cafe, title: `성수 ${n}번째`, date: `2026-12-0${n}` });
-    await page.goto("/");
+    await openStill(page);
     await pin(page, "어니언 성수 외 1곳, 글 7개").tap();
     await expect(pin(page, PICNIC)).toBeInViewport();
     await pin(page, "어니언 성수, 글 6개").tap();
@@ -642,7 +567,7 @@ test.describe("폰", () => {
     await savePost({ ...picnic, date: "2026-01-01" });
     await savePost(sea);
     await savePost({ ...picnic, title: "안목해변", place: { name: "안목해변", lat: 37.7714, lng: 128.9477 } });
-    await page.goto("/");
+    await openStill(page);
     const closed = await settled(sheet(page));
     await handle(page).tap();
     await expect(link(sheet(page), "블로그 보기")).toBeVisible();
@@ -670,7 +595,7 @@ test.describe("폰", () => {
   test("카드를 누르다 손가락이 조금 움직여도 글이 열리고, 짧게 튕긴 것으로는 시트가 열리지 않는다", async ({ page }) => {
     const { savePost } = await writer(page);
     await savePost(cafe);
-    await page.goto("/");
+    await openStill(page);
     const closed = await settled(sheet(page));
     const on = middle((await summary(page).boundingBox())!);
     await drag(page, on, { x: 0, y: -16 });
@@ -695,7 +620,7 @@ test.describe("폰", () => {
       const { savePost } = await writer(page);
       for (const post of [{ ...sea, title: "넷째 글", date: "2025-01-01" }, sea, picnic, cafe]) await savePost(post);
       await page.context().clearCookies();
-      await page.goto("/");
+      await openStill(page);
       const inside = [
         page.getByText("함께 걸은 날들을"),
         link(sheet(page), "블로그 보기"),
@@ -730,7 +655,7 @@ test.describe("폰", () => {
   test("조금 끌다 놓으면 제자리로, 카드를 잡고 끌면 글이 아니라 시트가 열린다", async ({ page }) => {
     const { savePost } = await writer(page);
     await savePost(cafe);
-    await page.goto("/");
+    await openStill(page);
     const closed = await settled(sheet(page));
     const on = middle((await summary(page).boundingBox())!);
     // 빠르게 밀었어도 멈췄다가 놓으면 튕긴 것이 아니다.
@@ -746,7 +671,7 @@ test.describe("폰", () => {
     const { savePost } = await writer(page);
     await savePost(sea);
     await savePost(cafe);
-    await page.goto("/");
+    await openStill(page);
     await handle(page).tap();
     await link(sheet(page), "겨울 바다").tap();
     await expectPost(page, "겨울 바다");
@@ -761,7 +686,7 @@ test.describe("폰", () => {
     await savePost(cafe);
     // 핀은 하나인 채로, 시트가 핀의 자리까지 올라오게 한다.
     for (const title of ["일상 하나", "일상 둘"]) await savePost({ title, boardId: dailyBoard });
-    await page.goto("/");
+    await openStill(page);
     await pin(page, CAFE).tap();
     await expect(pin(page, CAFE)).toHaveAttribute("data-active");
     const spot = middle(await settled(pin(page, CAFE)));
@@ -780,7 +705,7 @@ test.describe("폰", () => {
   test("폰에는 확대, 축소 단추가 없고, 출처는 시트에 가리지 않는다", async ({ page }) => {
     const { savePost } = await writer(page);
     await savePost(cafe);
-    await page.goto("/");
+    await openStill(page);
     await expect(pin(page, CAFE)).toBeVisible();
     await expect(page.getByRole("button", { name: /확대|축소/ })).toHaveCount(0);
     const credits = page.locator(".map-credits").filter({ visible: true });
@@ -796,7 +721,7 @@ test.describe("폰", () => {
     await savePost(cafe);
     await savePost({ ...cafe, title: "파리", place: { name: "에펠탑", lat: 48.8584, lng: 2.2945 } });
     await savePost({ ...cafe, title: "뉴욕", place: { name: "센트럴 파크", lat: 40.7829, lng: -73.9654 } });
-    await page.goto("/");
+    await openStill(page);
     await expect(pins(page)).toHaveCount(3);
     const [bar, top] = [await settled(titleBar(page)), await settled(sheet(page))];
     for (const name of [CAFE, "파리, 2026.12.20", "뉴욕, 2026.12.20"]) {
@@ -824,7 +749,7 @@ test.describe("폰 크기의 터치 화면 (Chromium)", () => {
     const { savePost } = await writer(page);
     for (const post of [sea, picnic, cafe]) await savePost(post);
     await page.setViewportSize({ width: 360, height: 420 });
-    await page.goto("/");
+    await openStill(page);
     await settled(sheet(page));
     await swipe(page, middle((await summary(page).boundingBox())!), -220);
     await expect(handle(page)).toHaveAttribute("aria-expanded", "true");
@@ -847,7 +772,7 @@ test.describe("폰 크기의 터치 화면 (Chromium)", () => {
   test("손가락으로 시트를 연 뒤에 키보드로 손잡이를 눌러도 닫힌다", async ({ page }) => {
     const { savePost } = await writer(page);
     await savePost(cafe);
-    await page.goto("/");
+    await openStill(page);
     await swipe(page, middle(await settled(handle(page))), -220);
     await expect(handle(page)).toHaveAttribute("aria-expanded", "true");
     await handle(page).press("Enter");
@@ -857,7 +782,7 @@ test.describe("폰 크기의 터치 화면 (Chromium)", () => {
   test("시트를 끄는 동안 다른 손가락이 닿아도 시트는 처음 손가락만 따라간다", async ({ page }) => {
     const { savePost } = await writer(page);
     for (const post of [sea, picnic, cafe]) await savePost(post);
-    await page.goto("/");
+    await openStill(page);
     const from = middle(await settled(handle(page)));
     const touch = await page.context().newCDPSession(page);
     const send = (type: "touchStart" | "touchMove" | "touchEnd", ...ys: number[]) =>
@@ -884,7 +809,7 @@ test.describe("폰 크기의 터치 화면 (Chromium)", () => {
     const { savePost } = await writer(page);
     await savePost(sea);
     await savePost(cafe);
-    await page.goto("/");
+    await openStill(page);
     const before = await settled(pin(page, SEA));
     await swipe(page, middle(before), -90);
     const after = await settled(pin(page, SEA));
@@ -902,7 +827,7 @@ test("핀 꺼진 게시판의 글은 지도에 없다", async ({ page }, info) =
   const { savePost, dailyBoard } = await writer(page);
   await savePost(cafe);
   await savePost({ ...sea, boardId: dailyBoard, title: "일상의 바다", date: "2026-12-27" });
-  await page.goto("/");
+  await openStill(page);
   await expect(pin(page, CAFE)).toBeVisible();
   await expect(pins(page)).toHaveCount(1);
   // 최근 기록에는 있다.
@@ -927,7 +852,7 @@ test("핀이 하나면 그곳을 확대 14로 보여준다", async ({ page }) =>
   const tiles = await watchTiles(page);
   const { savePost } = await writer(page);
   await savePost({ ...cafe, place: JEJU });
-  await page.goto("/");
+  await openStill(page);
   // 타일이 안 오면 더 축소한 타일로 메우려 하므로, 가장 크게 확대한 것을 본다.
   await expect.poll(() => tiles).toContain(tileAt(JEJU, 14));
   expect(Math.max(...tiles.map((tile) => Number(tile.split("/")[0])))).toBe(14);
@@ -938,7 +863,7 @@ test("처음에는 모든 핀이 보인다", async ({ page }, info) => {
   const { savePost } = await writer(page);
   const places = [BUSAN, JEJU, SEONGSU, { name: "안목해변", lat: 37.7714, lng: 128.9477 }, { name: "전주 한옥마을", lat: 35.815, lng: 127.153 }];
   for (const place of places) await savePost({ title: place.name, place, date: "2026-12-20" });
-  await page.goto("/");
+  await openStill(page);
   await expect(pins(page)).toHaveCount(5);
   const outer = (await map(page).boundingBox())!;
   for (const { name } of places) {
@@ -958,7 +883,7 @@ test("처음에는 모든 핀이 보인다", async ({ page }, info) => {
 test("핀은 누르는 자리가 44px이고 서로 겹치지 않는다", async ({ page }) => {
   const { savePost } = await writer(page);
   for (let n = 0; n < 16; n++) await savePost({ title: `글 ${n}`, date: "2026-12-20", place: { name: `곳 ${n}`, lat: 37.4 + (n % 4) * 0.045, lng: 126.8 + Math.floor(n / 4) * 0.05 } });
-  await page.goto("/");
+  await openStill(page);
   await expect(pins(page).first()).toBeVisible();
   await settled(pins(page).first());
   const boxes = await pins(page).evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON() as Box));
@@ -973,7 +898,7 @@ test("글을 닫고 돌아오면 지도 위치가 그대로", async ({ page }) =
   const { savePost } = await writer(page);
   await savePost(sea);
   await savePost(cafe);
-  await page.goto("/");
+  await openStill(page);
   await settled(pin(page, SEA));
   const spot = await emptySpot(page);
   // 멈췄다가 놓는다. 관성으로 더 가면 폰에서는 핀이 화면 밖으로 나갈 수 있다.
@@ -997,7 +922,7 @@ test("글을 지우거나 고치면 핀이 바뀌고, 보던 자리는 그대로
   const seaId = await savePost(sea);
   await savePost(cafe);
   const jejuId = await savePost({ ...picnic, title: "제주 첫 여행", place: JEJU, date: "2026-12-25" });
-  await page.goto("/");
+  await openStill(page);
   await settled(pin(page, SEA));
   await drag(page, await emptySpot(page), { x: 30, y: -40 }, 200);
   const cafeBox = await settled(pin(page, CAFE));
@@ -1030,7 +955,7 @@ test("떠 있는 카드의 글을 지우면 카드도 사라지고, 고치면 �
   const id = await savePost({ ...sea, title: "바다 둘" });
   await savePost({ ...cafe, date: "2026-12-28" });
   const origin = new URL((await page.request.get("/api/health")).url()).origin;
-  await page.goto("/");
+  await openStill(page);
   await pin(page, "해운대 해수욕장, 글 2개").click();
   const shown = phone ? summary(page) : card(page);
   await expect(shown.getByRole("link")).toHaveText(["바다 둘", "바다 하나"]);
@@ -1047,7 +972,7 @@ test("날짜 변경선 양쪽의 글이 한 번씩 나오고 열 수 있다", as
   const { savePost } = await writer(page);
   await savePost({ ...cafe, title: "피지", place: { name: "수바", lat: -18.14, lng: 178.44 } });
   await savePost({ ...cafe, title: "사모아", place: { name: "아피아", lat: -13.83, lng: -171.77 } });
-  await page.goto("/");
+  await openStill(page);
   await expect(pins(page)).toHaveCount(2);
   const fiji = await settled(pin(page, "피지, 2026.12.20"));
   const samoa = await settled(pin(page, "사모아, 2026.12.20"));
@@ -1075,7 +1000,7 @@ test("제목의 HTML은 카드, 목록 카드, 핀 이름에 글자 그대로", 
   await savePost({ ...sea, title: html, place: { ...BUSAN, name: html } });
   await savePost({ ...cafe, title: html });
   await savePost({ ...cafe, title: html });
-  await page.goto("/");
+  await openStill(page);
   const shown = phone ? summary(page) : card(page);
   const single = pin(page, `${html}, 2026.01.17`);
   if (phone) await single.click();

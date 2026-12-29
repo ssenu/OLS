@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { skyVars, type SkyKey } from "../src/lib/sky";
 import type { Block, Song } from "../src/lib/types";
 import { openDb } from "../src/server/db";
-import { login, mockBrowserServices, resetData, showRecent, writer } from "./helpers";
+import { collectPageErrors, login, mockBrowserServices, resetData, showRecent, writer } from "./helpers";
 
 // 스크롤바가 자리를 차지하는 PC에서도 뒤쪽 화면이 밀리지 않는지 보려고, Playwright가 숨기는 스크롤바를 보이게 둔다.
 test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
@@ -12,8 +12,7 @@ let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
   await mockBrowserServices(page);
   resetData();
-  pageErrors = [];
-  page.on("pageerror", (error) => pageErrors.push(error));
+  pageErrors = collectPageErrors(page);
 });
 test.afterEach(() => expect(pageErrors).toEqual([]));
 test.afterAll(() => resetData());
@@ -29,7 +28,8 @@ const shell = (page: Page) => page.locator(".post-shell");
 const behind = (page: Page) => page.locator(".post-behind");
 const title = (page: Page) => shell(page).getByRole("heading", { level: 1 });
 const closeButton = (page: Page) => shell(page).getByRole("button", { name: "닫기" });
-const listLink = (page: Page, name: string) => behind(page).getByRole("link", { name, exact: true });
+/** 최근 기록이나 블로그 목록의 글. 자동 둘러보기가 띄운 지도의 카드에도 같은 제목의 링크가 있을 수 있다. */
+const listLink = (page: Page, name: string) => behind(page).getByRole("link", { name, exact: true }).and(page.locator(":not(.map-card a)"));
 
 async function expectOpen(page: Page, name: string) {
   await expect(title(page)).toHaveText(name);
@@ -348,6 +348,8 @@ test("빠르게 여러 번 여닫고 넘겨도 맞는 화면이 남고 그대로
   for (let n = 0; n < 3; n++) await page.keyboard.press("Escape");
   await expect(page).toHaveURL("/?from=here");
   await expectClosed(page);
+  // 폰에서는 글이 닫힌 뒤에 온 Escape가 시트를 닫는다.
+  await showRecent(page);
 
   await listLink(page, "둘째 글").click();
   await expectOpen(page, "둘째 글");

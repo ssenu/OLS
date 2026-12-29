@@ -3,14 +3,13 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import type { Board } from "../src/lib/types";
 import { openDb } from "../src/server/db";
-import { login, mockBrowserServices, resetData, writer } from "./helpers";
+import { collectPageErrors, login, mockBrowserServices, resetData, writer } from "./helpers";
 
 let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
   await mockBrowserServices(page);
   resetData();
-  pageErrors = [];
-  page.on("pageerror", (error) => pageErrors.push(error));
+  pageErrors = collectPageErrors(page);
 });
 test.afterEach(() => expect(pageErrors).toEqual([]));
 test.afterAll(() => resetData());

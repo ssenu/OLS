@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import type { Block, Song } from "../src/lib/types";
 import { openDb } from "../src/server/db";
-import { mockBrowserServices, resetData, showRecent, writer } from "./helpers";
+import { collectPageErrors, mockBrowserServices, resetData, showRecent, writer } from "./helpers";
 
 /** e2e/fake-youtube.js가 window에 두는 것 가운데 여기서 쓰는 것 */
 type FakePlayer = { time: number; volume: number; state: number; iframe: HTMLIFrameElement; emit(name: string, data?: unknown): void };
@@ -15,8 +15,7 @@ let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
   await mockBrowserServices(page);
   resetData();
-  pageErrors = [];
-  page.on("pageerror", (error) => pageErrors.push(error));
+  pageErrors = collectPageErrors(page);
 });
 test.afterEach(async ({ page }) => {
   expect(pageErrors).toEqual([]);
@@ -39,7 +38,7 @@ const button = (page: Page, name: string) => songBox(page).getByRole("button", {
 const closeButton = (page: Page) => shell(page).getByRole("button", { name: "닫기" });
 async function openFromHome(page: Page, name: string) {
   await showRecent(page);
-  await page.locator(".post-behind").getByRole("link", { name, exact: true }).click();
+  await page.locator(".landing-records").getByRole("link", { name, exact: true }).click();
 }
 const scrollTo = (page: Page, top: number) => page.locator(".post-scroller").evaluate((el, y) => el.scrollTo({ top: y, behavior: "instant" }), top);
 
@@ -65,6 +64,20 @@ async function expectPlaying(page: Page) {
 
 async function expectFullVolume(page: Page) {
   await expect.poll(() => player(page, (p) => p.volume)).toBe(60);
+}
+
+/** 다 켜지고 나서 더 부르는 것이 없을 때까지 기다렸다가, 지금까지 부른 횟수를 준다. 음량은 다 커진 뒤에도 한 번 더 부를 수 있다. */
+async function callsWhenSettled(page: Page) {
+  await expectFullVolume(page);
+  let last = -1;
+  await expect
+    .poll(async () => {
+      const [before, now] = [last, (await calls(page)).length];
+      last = now;
+      return now === before;
+    }, { intervals: [200] })
+    .toBe(true);
+  return last;
 }
 
 /** 다른 탭으로 갔거나 돌아온 것처럼 만든다. */
@@ -369,8 +382,7 @@ test("열린 글을 새로 고쳐 받아도 노래는 끊기지 않는다", asyn
   const { savePost } = await writer(page);
   const id = await savePost({ title: "노래 글", song: A });
   await page.goto(`/post/${id}`);
-  await expectFullVolume(page);
-  const before = (await calls(page)).length;
+  const before = await callsWhenSettled(page);
   const refreshed = page.waitForResponse((response) => response.url().includes("_rsc") && response.url().includes(id));
   await page.evaluate(() => (window as unknown as FakeWindow).next.router.refresh());
   await (await refreshed).finished();
@@ -383,10 +395,9 @@ test("노래의 제목과 가수만 바뀌었으면, 끊지 않고 작은 조작
   const { savePost } = await writer(page);
   const id = await savePost({ title: "노래 글", song: A, blocks: LONG });
   await page.goto(`/post/${id}`);
-  await expectFullVolume(page);
   await scrollTo(page, 100_000);
   await expect(miniBar(page)).toContainText("노래 A");
-  const before = (await calls(page)).length;
+  const before = await callsWhenSettled(page);
 
   const database = openDb(fileURLToPath(new URL("../.e2e-data/ols.db", import.meta.url)));
   database.prepare("UPDATE posts SET song = ? WHERE id = ?").run(JSON.stringify({ ...A, title: "고친 제목", artist: "고친 가수" }), id);

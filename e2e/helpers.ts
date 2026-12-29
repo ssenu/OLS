@@ -89,6 +89,25 @@ export async function writer(page: Page) {
   return { savePost, savePhoto, dailyBoard };
 }
 
+/** 첫 화면의 자동 둘러보기를 멈추고 잇는 단추. 글자가 바뀌어도 같은 요소다. */
+export const tourButton = (page: Page) => page.locator(".map-tour");
+export const TOURING = "자동으로 둘러보는 중";
+export const TOUR_STOPPED = "▶ 다시 둘러보기";
+
+/**
+ * 첫 화면을 열되 자동 둘러보기는 멈춰 있게 한다. 지도는 모든 핀이 보이는 처음 자리 그대로다. 핀이 있어야 한다.
+ * "동작 줄이기"를 켜고 열면 둘러보기를 시작하지 않고, 그 뒤에 꺼도 저절로 떠나지 않는 것을 쓴다. 시간을 다투지 않는다.
+ */
+export async function openStill(page: Page) {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(page.locator(".map-pin").first()).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(tourButton(page)).toHaveText(TOUR_STOPPED);
+  // 화면이 마우스의 첫 자리를 알아야, 다음에 핀에 올린 것이 정말 움직인 것임을 안다.
+  await page.mouse.move(1, 1);
+}
+
 /** 첫 화면의 최근 기록, 로그인, 블로그 보기를 누를 수 있게 한다. 폰에서는 시트를 열어야 보인다. */
 export async function showRecent(page: Page) {
   const handle = page.locator(".sheet-handle");
@@ -100,6 +119,19 @@ export async function showRecent(page: Page) {
   }).toPass();
   // 요약이 사라지는 동안에는 같은 글의 링크가 둘이다.
   await expect(page.locator(".sheet-summary")).toBeHidden();
+}
+
+/**
+ * WebKit만 오류로 알리는, 해가 없는 말. ResizeObserver가 부른 함수 때문에 크기가 또 바뀌면 다음 장면에 마저 알리겠다는 뜻이다.
+ * 글을 닫을 때 스크롤바의 폭을 재는 PostShell에서 가끔 나오고, 화면에는 아무 표시도 없다.
+ */
+const HARMLESS = "ResizeObserver loop completed with undelivered notifications.";
+
+/** 화면에서 나는 오류를 모은다. 시험이 끝났을 때 비어 있어야 한다. */
+export function collectPageErrors(page: Page): Error[] {
+  const errors: Error[] = [];
+  page.on("pageerror", (error) => error.message !== HARMLESS && errors.push(error));
+  return errors;
 }
 
 /** 브라우저가 직접 받는 바깥 자원(지도 스타일, 유튜브)을 가짜로 바꾼다. 화면을 열기 전에 부른다. */

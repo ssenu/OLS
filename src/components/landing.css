@@ -17,6 +17,8 @@ html:has(.landing) {
   --title: 152px;
   /* 폰의 제목 바 아래 끝 */
   --bar-bottom: calc(env(safe-area-inset-top, 0px) + 64px);
+  /* 그 아래로 둘러보기 단추가 차지하는 높이 */
+  --tour: 42px;
   --peek: calc(112px + env(safe-area-inset-bottom, 0px));
   position: relative;
   display: grid;

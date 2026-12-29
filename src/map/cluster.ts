@@ -17,7 +17,8 @@ const WORLD = 512;
 /** 메르카토르 지도가 끝나는 위도 */
 const MAX_LAT = 85.0511;
 
-function groupOf(posts: PinPost[]): PinGroup {
+/** 글들을 한 묶음으로 만든다. 자리는 그 가운데다. */
+export function groupOf(posts: PinPost[]): PinGroup {
   const first = posts[0]!.place;
   const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
   const lat = mean(posts.map((post) => post.place.lat));

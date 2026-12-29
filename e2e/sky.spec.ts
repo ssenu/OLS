@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { TIME_LABEL, WEATHER_LABEL } from "../src/lib/sky";
 import { TIMES, WEATHERS, type TimeOfDay, type Weather } from "../src/lib/types";
-import { mockBrowserServices, resetData, showRecent, writer } from "./helpers";
+import { mockBrowserServices, openStill, resetData, showRecent, writer } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
   await mockBrowserServices(page);
@@ -49,7 +49,7 @@ test("15가지 하늘이 최신 글을 따른다", async ({ page }, info) => {
   for (const weather of WEATHERS)
     for (const time of TIMES) {
       const id = await save(weather, time);
-      await page.goto("/");
+      await openStill(page);
       await expectSky(page, weather, time);
       await expect(now(page)).toHaveText(`${WEATHER_LABEL[weather]} · 최근 글의 날씨`);
       // 해는 낮과 노을에만. 밤에는 달이다.
@@ -72,7 +72,7 @@ test("기온이 없으면 빼고, 날씨를 안 골랐으면 알약이 없고 �
   await expect(chip(page)).toHaveText("비 · 밤");
 
   const id = await save(null, "night", null);
-  await page.goto("/");
+  await openStill(page);
   await expectSky(page, "clear", "day");
   await expect(now(page)).toHaveCount(0);
   await page.goto(`/post/${id}`);

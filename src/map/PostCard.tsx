@@ -10,6 +10,7 @@ import { wrapNear, type LngLat } from "../lib/geo";
 import { skyOf, WEATHER_LABEL } from "../lib/sky";
 import type { PostSummary } from "../lib/types";
 import type { PinGroup, PinPost } from "./cluster";
+import { mouseMoved } from "./mouse";
 
 const joined = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(" · ");
 
@@ -85,6 +86,8 @@ export function PostListCard({ posts }: { posts: PinPost[] }) {
 
 /** 카드와 지도 가장자리 사이 */
 const MARGIN = 8;
+/** 지도 위쪽 가운데에는 둘러보기 단추(.map-tour)가 있다. */
+const TOP_MARGIN = 54;
 /** 핀 가운데에서 카드까지. 핀의 반지름과 틈 */
 const FROM_PIN = 31;
 
@@ -107,13 +110,13 @@ export function MapCard({ map, at: { lng, lat }, onEnter, onLeave, children }: M
       const { clientWidth, clientHeight } = map.getContainer();
       const { offsetWidth: width, offsetHeight: height } = card;
       const pin = map.project([wrapNear(lng, map.getCenter().lng), lat]);
-      const fit = (value: number, size: number, room: number) => Math.max(MARGIN, Math.min(value, room - size - MARGIN));
+      const fit = (value: number, size: number, room: number, margin: number) => Math.max(margin, Math.min(value, room - size - MARGIN));
       const above = pin.y - FROM_PIN - height;
       const below = pin.y + FROM_PIN;
-      const flipped = above < MARGIN && clientHeight - below > pin.y;
+      const flipped = above < TOP_MARGIN && clientHeight - below > pin.y;
       card.toggleAttribute("data-below", flipped);
-      card.style.left = `${fit(pin.x - width / 2, width, clientWidth)}px`;
-      card.style.top = `${fit(flipped ? below : above, height, clientHeight)}px`;
+      card.style.left = `${fit(pin.x - width / 2, width, clientWidth, MARGIN)}px`;
+      card.style.top = `${fit(flipped ? below : above, height, clientHeight, TOP_MARGIN)}px`;
     };
     place();
     map.on("move", place);
@@ -131,7 +134,8 @@ export function MapCard({ map, at: { lng, lat }, onEnter, onLeave, children }: M
     <div
       ref={ref}
       className="map-card"
-      onPointerEnter={(event) => event.pointerType !== "touch" && onEnter()}
+      onPointerEnter={(event) => mouseMoved(event) && onEnter()}
+      onPointerMove={(event) => mouseMoved(event) && onEnter()}
       onPointerLeave={(event) => event.pointerType !== "touch" && onLeave()}
     >
       {children}

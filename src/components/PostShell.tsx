@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { MiniBar } from "../music/MiniBar";
 import { MusicProvider, SongPlayer } from "../music/MusicProvider";
 import { CloseButton } from "./CloseButton";
@@ -16,6 +16,8 @@ type PostShellValue = {
   close(options?: { deleted?: string }): void;
   /** 글이 스크롤되는 상자. 글이 닫히거나 바뀌어도 같은 요소다. */
   scrollerRef: RefObject<HTMLDivElement | null>;
+  /** 바로 앞에 보던 화면이 글이었는지. 공유 링크의 글을 닫으면 첫 화면이 새로 그려져서 스스로는 알 수 없다. */
+  afterPost: boolean;
 };
 
 const PostShellContext = createContext<PostShellValue | null>(null);
@@ -41,8 +43,13 @@ const postIdIn = (pathname: string) => /^\/post\/([^/]+)$/.exec(pathname)?.[1];
  */
 export function PostShell({ background, children }: { background: ReactNode; children: ReactNode }) {
   const router = useRouter();
-  const postId = postIdIn(usePathname());
+  const pathname = usePathname();
+  const postId = postIdIn(pathname);
   const open = postId !== undefined;
+
+  const [route, setRoute] = useState({ now: pathname, before: "" });
+  if (route.now !== pathname) setRoute({ now: pathname, before: route.now });
+  const afterPost = postIdIn(route.before) !== undefined;
 
   const behindRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -138,7 +145,7 @@ export function PostShell({ background, children }: { background: ReactNode; chi
     openerRef.current = (event.target as Element).closest<HTMLElement>("a, button, [tabindex]");
   };
 
-  const value = useMemo(() => ({ close, scrollerRef }), [close]);
+  const value = useMemo(() => ({ close, scrollerRef, afterPost }), [close, afterPost]);
 
   return (
     <PostShellContext value={value}>
