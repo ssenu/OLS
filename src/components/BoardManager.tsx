@@ -5,168 +5,33 @@ import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from "@dnd-kit/utilities";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import type { Board } from "../lib/types";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { slotOf, type Change, type ManagedBoard, type ManageState, type Problem } from "./board-changes";
 import { Modal } from "./Modal";
+import { useSaveQueue } from "./useSaveQueue";
 import "./blog.css";
 import "./manage.css";
-
-type ManagedBoard = Board & { postCount: number };
-
-/** 아직 서버의 답을 받지 않은 바꿈. 화면은 서버에 있는 것에 이것들을 차례로 얹어서 그린다. */
-type Change =
-  | { kind: "rename"; id: string; name: string }
-  | { kind: "pins"; id: string; showPins: boolean }
-  | { kind: "order"; id: string; order: string[] }
-  | { kind: "delete"; id: string }
-  | { kind: "add"; name: string; showPins: boolean }
-  | { kind: "intro"; intro: string };
-
-type Problem = { message: string; login?: boolean };
-
-/** 오류를 보여줄 곳. 게시판 줄은 그 게시판의 id. */
-const ADD = "add";
-const INTRO = "intro";
 
 const INTRO_LIMIT = 200;
 const NAME_LIMIT = 20;
 
-function sorted(boards: ManagedBoard[], order: string[]): ManagedBoard[] {
-  // 목록에 없는 게시판은 서버처럼 뒤에 둔다.
-  const rank = (board: ManagedBoard) => (order.indexOf(board.id) + 1 || order.length + 1);
-  return [...boards].sort((a, b) => rank(a) - rank(b));
-}
-
-/** 답을 기다리는 동안 보여줄 모양. 만들기와 삭제는 답이 온 뒤에 바뀐다. */
-function preview(boards: ManagedBoard[], change: Change): ManagedBoard[] {
-  if (change.kind === "order") return sorted(boards, change.order);
-  if (change.kind === "rename") return boards.map((board) => (board.id === change.id ? { ...board, name: change.name.trim() } : board));
-  if (change.kind === "pins") return boards.map((board) => (board.id === change.id ? { ...board, showPins: change.showPins } : board));
-  return boards;
-}
-
-function requestOf(change: Change): [method: string, url: string, body?: object] {
-  switch (change.kind) {
-    case "add":
-      return ["POST", "/api/boards", { name: change.name, showPins: change.showPins }];
-    case "order":
-      return ["PUT", "/api/boards", { order: change.order }];
-    case "rename":
-      return ["PUT", `/api/boards/${change.id}`, { name: change.name }];
-    case "pins":
-      return ["PUT", `/api/boards/${change.id}`, { showPins: change.showPins }];
-    case "delete":
-      return ["DELETE", `/api/boards/${change.id}`];
-    case "intro":
-      return ["PUT", "/api/settings", { intro: change.intro }];
-  }
-}
-
-/** status 0은 답을 받지 못한 것 */
-async function send(change: Change): Promise<{ status: number; body: any }> {
-  const [method, url, body] = requestOf(change);
-  try {
-    // 답이 끝내 오지 않으면 뒤의 바꿈이 모두 멈추므로 기다리는 시간을 정한다.
-    const res = await fetch(url, {
-      method,
-      headers: body && { "Content-Type": "application/json" },
-      body: body && JSON.stringify(body),
-      signal: AbortSignal.timeout(20_000),
-    });
-    return { status: res.status, body: res.status === 204 ? null : await res.json().catch(() => null) };
-  } catch {
-    return { status: 0, body: null };
-  }
-}
-
-function problemOf(status: number, body: { error?: string } | null): Problem {
-  if (status === 0) return { message: "연결이 끊겨서 저장하지 못했어요. 잠시 뒤에 다시 해 주세요." };
-  if (status === 401) return { message: "로그인이 풀렸어요.", login: true };
-  return { message: body?.error ?? "저장하지 못했어요. 잠시 뒤에 다시 해 주세요." };
-}
-
 /** /manage: 게시판과 소개 글. 바꿈은 하나씩 차례대로 서버에 보낸다. */
-export function BoardManager({ boards, intro }: { boards: ManagedBoard[]; intro: string }) {
+export function BoardManager({ boards, intro }: ManageState) {
   const router = useRouter();
-  const [saved, setSaved] = useState({ boards, intro });
-  const [pending, setPending] = useState<Change[]>([]);
-  const [problems, setProblems] = useState<Record<string, Problem>>({});
-  /** 사라진 게시판처럼 붙일 줄이 없는 알림 */
-  const [gone, setGone] = useState("");
-  const [done, setDone] = useState(false);
+  const queue = useSaveQueue({ boards, intro });
+  const { saved, shown, pending, done, save } = queue;
+  const { problems, gone } = useStillWhilePressed(queue);
 
   // 화면이 살아나기 전에 누른 것은 놓치므로 그동안은 막아 둔다.
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
 
-  /** 서버에 있다고 아는 것. 답을 처리할 때는 그리기를 기다리지 않고 최신 값이 필요하다. */
-  const savedRef = useRef(saved);
-  const queue = useRef(Promise.resolve());
-  const waiting = useRef(0);
-
-  function keep(next: Partial<typeof saved>) {
-    savedRef.current = { ...savedRef.current, ...next };
-    setSaved(savedRef.current);
-  }
-
-  // 다시 받은 서버 화면에서는 글 수만 가져온다. 화면은 뒤늦게 올 수 있어서, 이름과 순서까지 받으면
-  // 그 사이에 저장한 것이 옛것으로 돌아간다. 그것들은 저장할 때마다 서버가 답으로 준다.
-  useEffect(() => {
-    const counts = new Map(boards.map((board) => [board.id, board.postCount]));
-    keep({ boards: savedRef.current.boards.map((board) => ({ ...board, postCount: counts.get(board.id) ?? board.postCount })) });
-  }, [boards]);
-
-  function save(change: Change, onSaved?: () => void) {
-    const key = change.kind === "add" ? ADD : change.kind === "intro" ? INTRO : change.id;
-    waiting.current += 1;
-    setPending((list) => [...list, change]);
-    setProblems(({ [key]: _, ...rest }) => rest);
-    setGone("");
-    setDone(false);
-
-    queue.current = queue.current.then(async () => {
-      const { status, body } = await send(change);
-      const ok = status >= 200 && status < 300;
-      const before = savedRef.current.boards;
-      const count = (id: string) => before.find((board) => board.id === id)?.postCount ?? 0;
-      // 앞의 답에서 이미 뺐으면 그때의 알림을 둔다.
-      const lost = (list: ManagedBoard[]) =>
-        list.length && setGone(list.map((board) => `'${board.name}' 게시판은 다른 곳에서 지워져서 목록에서 뺐어요.`).join(" "));
-
-      if (ok) {
-        if (change.kind === "intro") keep({ intro: body.intro });
-        else if (change.kind === "delete") keep({ boards: before.filter((board) => board.id !== change.id) });
-        else if (change.kind === "add") keep({ boards: [...before.filter((board) => board.id !== body.id), { ...body, postCount: 0 }] });
-        else if (change.kind === "order") {
-          const next = (body.boards as Board[]).map((board) => ({ ...board, postCount: count(board.id) }));
-          keep({ boards: next });
-          lost(before.filter((board) => !next.some(({ id }) => id === board.id)));
-        } else keep({ boards: before.map((board) => (board.id === change.id ? { ...body, postCount: count(change.id) } : board)) });
-        onSaved?.();
-      } else if (status === 404 && "id" in change) {
-        lost(before.filter((board) => board.id === change.id));
-        keep({ boards: before.filter((board) => board.id !== change.id) });
-      } else {
-        setProblems((all) => ({ ...all, [key]: problemOf(status, body) }));
-      }
-
-      setPending((list) => list.filter((item) => item !== change));
-      waiting.current -= 1;
-      if (waiting.current > 0) return;
-      setDone(ok);
-      // 다른 화면에 남아 있는 옛 탭, 핀, 소개 글을 버리고 글 수를 새로 받는다.
-      // 서버에 닿지 않거나 로그인이 풀렸을 때 부르면 화면을 떠나게 되므로 부르지 않는다.
-      if (status === 0 || status === 401 || status >= 500) return;
-      router.refresh();
-    });
-  }
-
-  const shown = pending.reduce(preview, saved.boards);
   const ids = shown.map((board) => board.id);
 
   function move(id: string, to: number) {
     const from = ids.indexOf(id);
-    if (from === to || to < 0 || to >= ids.length) return false;
+    // 끄는 동안 그 게시판이 사라졌으면 아무것도 옮기지 않는다.
+    if (from < 0 || from === to || to < 0 || to >= ids.length) return false;
     save({ kind: "order", id, order: arrayMove(ids, from, to) });
     return true;
   }
@@ -205,14 +70,17 @@ export function BoardManager({ boards, intro }: { boards: ManagedBoard[]; intro:
   const [newName, setNewName] = useState("");
   const [newPins, setNewPins] = useState(false);
   const adding = pending.some((change) => change.kind === "add");
+  /** 만들기를 누른 뒤에 스위치를 만졌으면 다음 게시판의 것이다. */
+  const pinsTouched = useRef(false);
 
   function add(event: FormEvent) {
     event.preventDefault();
     if (adding) return;
+    pinsTouched.current = false;
     save({ kind: "add", name: newName, showPins: newPins }, () => {
       // 기다리는 동안 다음 이름을 적기 시작했으면 지우지 않는다.
       setNewName((now) => (now === newName ? "" : now));
-      setNewPins(false);
+      if (!pinsTouched.current) setNewPins(false);
     });
   }
 
@@ -228,13 +96,13 @@ export function BoardManager({ boards, intro }: { boards: ManagedBoard[]; intro:
     sentDelete.current = false;
     // 그냥 없애지 않고 닫아야 초점이 누른 "삭제"로 돌아간다. 그 줄이 사라졌으면 제목으로 보낸다.
     document.querySelector<HTMLDialogElement>(".manage-confirm")!.close();
-    if (!savedRef.current.boards.some((board) => board.id === asking?.id)) headingRef.current!.focus();
+    if (asking && !queue.has(asking.id)) headingRef.current!.focus();
   }, [deleting, asking]);
 
   function askDelete(board: ManagedBoard) {
-    if (board.postCount === 0) return setAsking(board);
-    setGone("");
-    setProblems((all) => ({ ...all, [board.id]: { message: `글 ${board.postCount}개가 있어서 지울 수 없어요` } }));
+    // 아직 저장되지 않은 이름은 다른 게시판의 이름일 수 있어서, 저장된 이름으로 묻는다.
+    if (board.postCount === 0) return setAsking(saved.boards.find(({ id }) => id === board.id) ?? board);
+    queue.report(board.id, { kind: "delete", message: `글 ${board.postCount}개가 있어서 지울 수 없어요` });
   }
 
   // ---------- 소개 글 ----------
@@ -242,7 +110,7 @@ export function BoardManager({ boards, intro }: { boards: ManagedBoard[]; intro:
   /** 고치는 중인 글. null이면 서버에 있는 것을 보여준다. */
   const [draft, setDraft] = useState<string | null>(null);
   const savingIntro = pending.findLast((change) => change.kind === "intro");
-  const introText = draft ?? savingIntro?.intro ?? saved.intro;
+  const introText = draft ?? (savingIntro?.kind === "intro" ? savingIntro.intro : saved.intro);
 
   function saveIntro(event: FormEvent) {
     event.preventDefault();
@@ -252,15 +120,69 @@ export function BoardManager({ boards, intro }: { boards: ManagedBoard[]; intro:
     save({ kind: "intro", intro: sent }, () => setDraft((now) => (now === sent ? null : now)));
   }
 
+  // ---------- 나가기 ----------
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  /** 저장이 끝나면 옮겨 갈 곳 */
+  const [leaving, setLeaving] = useState<string | null>(null);
+  const leavingRef = useRef<string | null>(null);
+  function goTo(href: string | null) {
+    leavingRef.current = href;
+    setLeaving(href);
+  }
+  useEffect(
+    () => () => {
+      leavingRef.current = null;
+    },
+    [],
+  );
+
+  /** 되지 않은 바꿈의 칸 */
+  function focusOn(change: Change) {
+    rootRef.current?.querySelector<HTMLElement>(`[data-slot="${slotOf(change)}"] [data-change="${change.kind}"]`)?.focus();
+  }
+
+  /** 보내는 중에 링크를 누르면, 다 되면 옮겨 가고 안 된 것이 있으면 남아서 보여준다. */
+  async function leave(event: MouseEvent, href: string) {
+    if (!queue.busy() || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    goTo(href);
+    const failed = await queue.settled();
+    // 그사이에 나갔거나 다른 링크를 눌렀다.
+    if (leavingRef.current !== href) return;
+    goTo(null);
+    if (failed) focusOn(failed);
+    else router.push(href);
+  }
+
   return (
-    <div className="blog manage">
+    <div ref={rootRef} className="blog manage">
       <header className="blog-head">
         <h1>관리</h1>
         <div className="blog-links">
-          <Link href="/blog">블로그</Link>
-          <Link href="/">지도</Link>
+          <Link href="/blog" onClick={(event) => leave(event, "/blog")}>
+            블로그
+          </Link>
+          <Link href="/" onClick={(event) => leave(event, "/")}>
+            지도
+          </Link>
         </div>
       </header>
+      {leaving !== null && (
+        <p className="manage-leaving" role="status">
+          저장하고 있어요. 저장이 끝나면 옮겨 갈게요.
+          <button
+            type="button"
+            onClick={() => {
+              const href = leaving;
+              goTo(null);
+              router.push(href);
+            }}
+          >
+            기다리지 않고 나가기
+          </button>
+        </p>
+      )}
       <main>
         <fieldset disabled={!ready}>
           <section className="manage-panel" aria-labelledby="manage-boards">
@@ -308,18 +230,25 @@ export function BoardManager({ boards, intro }: { boards: ManagedBoard[]; intro:
                 </ul>
               </SortableContext>
             </DndContext>
-            <form className="manage-add" aria-label="게시판 만들기" onSubmit={add}>
-              <input type="text" aria-label="새 게시판 이름" placeholder="새 게시판 이름" maxLength={NAME_LIMIT} value={newName} onChange={(event) => setNewName(event.target.value)} />
-              <PinSwitch checked={newPins} hintId={hintId} onChange={setNewPins} />
+            <form className="manage-add" data-slot="add" aria-label="게시판 만들기" onSubmit={add}>
+              <input type="text" data-change="add" aria-label="새 게시판 이름" placeholder="새 게시판 이름" maxLength={NAME_LIMIT} value={newName} onChange={(event) => setNewName(event.target.value)} />
+              <PinSwitch
+                checked={newPins}
+                hintId={hintId}
+                onChange={(checked) => {
+                  pinsTouched.current = true;
+                  setNewPins(checked);
+                }}
+              />
               <button type="submit" disabled={adding}>
                 만들기
               </button>
-              <ProblemText problem={problems[ADD]} />
+              <ProblemText problem={problems.add} />
             </form>
           </section>
-          <form className="manage-panel manage-intro" aria-labelledby="manage-intro" onSubmit={saveIntro}>
+          <form className="manage-panel manage-intro" data-slot="intro" aria-labelledby="manage-intro" onSubmit={saveIntro}>
             <h2 id="manage-intro">소개 글</h2>
-            <textarea aria-label="소개 글" rows={4} maxLength={INTRO_LIMIT} value={introText} onChange={(event) => setDraft(event.target.value)} />
+            <textarea data-change="intro" aria-label="소개 글" rows={4} maxLength={INTRO_LIMIT} value={introText} onChange={(event) => setDraft(event.target.value)} />
             <div>
               <span>
                 {introText.length}/{INTRO_LIMIT}
@@ -328,7 +257,7 @@ export function BoardManager({ boards, intro }: { boards: ManagedBoard[]; intro:
                 저장
               </button>
             </div>
-            <ProblemText problem={problems[INTRO]} />
+            <ProblemText problem={problems.intro} />
           </form>
         </fieldset>
       </main>
@@ -361,6 +290,27 @@ export function BoardManager({ boards, intro }: { boards: ManagedBoard[]; intro:
   );
 }
 
+/**
+ * 누르고 있는 동안에는 그전의 것을 준다. 알림 줄이 생기거나 없어지면 누른 단추가 밀려서 눌림이 사라지는데,
+ * 이름 칸을 벗어나며 저장한 답은 손을 떼기 전에 올 수 있다.
+ */
+function useStillWhilePressed<T>(value: T): T {
+  const [pressed, setPressed] = useState(false);
+  const shown = useRef(value);
+  useEffect(() => {
+    const down = () => setPressed(true);
+    // click이 간 다음에 바꾼다.
+    const up = () => setTimeout(() => setPressed(false));
+    const listeners = [["pointerdown", down], ["pointerup", up], ["pointercancel", up]] as const;
+    for (const [type, listener] of listeners) window.addEventListener(type, listener, true);
+    return () => {
+      for (const [type, listener] of listeners) window.removeEventListener(type, listener, true);
+    };
+  }, []);
+  if (!pressed) shown.current = value;
+  return shown.current;
+}
+
 /** 줄은 위아래로만 끈다. */
 const vertical: Modifier = ({ transform }) => ({ ...transform, x: 0 });
 
@@ -377,7 +327,7 @@ function ProblemText({ problem }: { problem: Problem | undefined }) {
 function PinSwitch({ checked, hintId, onChange }: { checked: boolean; hintId: string; onChange: (checked: boolean) => void }) {
   return (
     <label className="manage-switch">
-      <input type="checkbox" role="switch" aria-describedby={hintId} checked={checked} onChange={(event) => onChange(event.target.checked)} />
+      <input type="checkbox" data-change="pins" role="switch" aria-describedby={hintId} checked={checked} onChange={(event) => onChange(event.target.checked)} />
       지도에 핀 표시
     </label>
   );
@@ -396,7 +346,7 @@ type RowProps = {
 };
 
 function BoardRow({ board, first, last, problem, hintId, onMove, onRename, onPins, onDelete }: RowProps) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: board.id });
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: board.id, attributes: { roleDescription: "순서를 옮기는 손잡이" } });
   /** 고치는 중인 이름. null이면 게시판의 이름을 보여준다. */
   const [draft, setDraft] = useState<string | null>(null);
 
@@ -414,8 +364,8 @@ function BoardRow({ board, first, last, problem, hintId, onMove, onRename, onPin
   }
 
   return (
-    <li ref={setNodeRef} className="manage-row" aria-label={board.name} data-dragging={isDragging || undefined} style={{ transform: CSS.Translate.toString(transform), transition }}>
-      <button type="button" ref={setActivatorNodeRef} className="manage-handle" {...attributes} {...listeners} aria-label={`${board.name} 순서 옮기기`}>
+    <li ref={setNodeRef} className="manage-row" data-slot={board.id} aria-label={board.name} data-dragging={isDragging || undefined} style={{ transform: CSS.Translate.toString(transform), transition }}>
+      <button type="button" ref={setActivatorNodeRef} className="manage-handle" data-change="order" {...attributes} {...listeners} aria-label={`${board.name} 순서 옮기기`}>
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path d="M9 5h.01v.01H9zM15 5h.01v.01H15zM9 12h.01v.01H9zM15 12h.01v.01H15zM9 19h.01v.01H9zM15 19h.01v.01H15z" stroke="currentColor" strokeWidth="3" strokeLinejoin="round" />
         </svg>
@@ -430,6 +380,7 @@ function BoardRow({ board, first, last, problem, hintId, onMove, onRename, onPin
       <input
         type="text"
         className="manage-name"
+        data-change="rename"
         aria-label="게시판 이름"
         maxLength={NAME_LIMIT}
         value={draft ?? board.name}
@@ -438,7 +389,7 @@ function BoardRow({ board, first, last, problem, hintId, onMove, onRename, onPin
         onBlur={commit}
       />
       <PinSwitch checked={board.showPins} hintId={hintId} onChange={onPins} />
-      <button type="button" className="manage-delete" aria-label={`${board.name} 삭제`} onClick={onDelete}>
+      <button type="button" className="manage-delete" data-change="delete" aria-label={`${board.name} 삭제`} onClick={onDelete}>
         삭제
       </button>
       <ProblemText problem={problem} />

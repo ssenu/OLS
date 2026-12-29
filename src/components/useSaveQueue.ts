@@ -1,0 +1,240 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { readManageState } from "../app/manage/actions";
+import {
+  applyDone,
+  clearSolved,
+  missing,
+  preview,
+  problemOf,
+  readAnswer,
+  reflects,
+  requestOf,
+  slotOf,
+  unclearProblemOf,
+  without,
+  type Answer,
+  type Change,
+  type ManagedBoard,
+  type ManageState,
+  type Problem,
+  type Problems,
+} from "./board-changes";
+
+const WAIT = 20_000;
+
+// 화면을 나갔다가 돌아와도 바꿈은 하나의 줄로 차례대로 간다.
+let writes: Promise<void> = Promise.resolve();
+let inFlight = 0;
+/** 이 탭에서 바꾼 적이 있으면, 다시 연 화면이 받은 것은 옛것일 수 있다. */
+let touched = false;
+let guarded = false;
+
+/** 보내는 중에 창을 닫거나 새로 고치면 브라우저가 묻게 한다. */
+function guardUnload() {
+  if (guarded) return;
+  guarded = true;
+  window.addEventListener("beforeunload", (event) => {
+    if (inFlight === 0) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
+}
+
+async function send(change: Change): Promise<Answer> {
+  const [method, url, body] = requestOf(change);
+  try {
+    // 답이 끝내 오지 않으면 뒤의 바꿈이 모두 멈추므로 기다리는 시간을 정한다.
+    const res = await fetch(url, {
+      method,
+      headers: body && { "Content-Type": "application/json" },
+      body: body && JSON.stringify(body),
+      signal: AbortSignal.timeout(WAIT),
+    });
+    return readAnswer(change, res.status, res.status === 204 ? null : await res.json().catch(() => null));
+  } catch {
+    return readAnswer(change, 0, null);
+  }
+}
+
+/** 서버 액션은 끊을 수 없고, 화면을 옮기면 끝나지 않을 수도 있다. */
+function read(): Promise<ManageState | null> {
+  const late = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), WAIT));
+  return Promise.race([readManageState(), late]);
+}
+
+const goneText = (boards: ManagedBoard[]) => boards.map((board) => `'${board.name}' 게시판은 다른 곳에서 지워져서 목록에서 뺐어요.`).join(" ");
+
+type Unclear = { change: Change; answer: Extract<Answer, { kind: "unknown" }>; onSaved?: () => void };
+
+/**
+ * 관리 화면의 저장. 서버에 있다고 아는 것(saved)에 답을 기다리는 바꿈(pending)을 얹어 보여주고,
+ * 바꿈은 하나씩 차례대로 보낸다. 다 보낸 뒤에는 서버에 있는 것을 다시 읽는다.
+ */
+export function useSaveQueue(initial: ManageState) {
+  const [saved, setSaved] = useState(initial);
+  const [pending, setPending] = useState<Change[]>([]);
+  const [problems, setProblems] = useState<Problems>({});
+  /** 사라진 게시판처럼 붙일 줄이 없는 알림 */
+  const [gone, setGone] = useState("");
+  const [done, setDone] = useState(false);
+
+  /** 답을 처리할 때는 그리기를 기다리지 않고 최신 값이 필요하다. */
+  const savedRef = useRef(saved);
+  const waiting = useRef(0);
+  /** 시작한 바꿈의 수. 읽어 달라고 한 뒤에 늘었으면 읽어 온 것은 옛것일 수 있다. */
+  const started = useRef(0);
+  /** 쉬다가 다시 보내기 시작한 뒤의 일 */
+  const run = useRef<{ failed: Change[]; answered: boolean }>({ failed: [], answered: false });
+  const unclear = useRef<Unclear[]>([]);
+  const mounted = useRef(false);
+  const retry = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const delay = useRef(1000);
+
+  function keep(next: ManageState) {
+    savedRef.current = next;
+    setSaved(next);
+  }
+
+  function report(slot: string, problem: Problem) {
+    setProblems((all) => ({ ...all, [slot]: problem }));
+  }
+
+  function lose(boards: ManagedBoard[]) {
+    if (boards.length) setGone(goneText(boards));
+  }
+
+  /** 다시 읽은 것을 받아들이고, 답을 잃었던 바꿈이 됐는지 알린다. */
+  function adopt(state: ManageState) {
+    const deleting = unclear.current.map(({ change }) => (change.kind === "delete" ? change.id : ""));
+    lose(missing(savedRef.current.boards, state.boards).filter((board) => !deleting.includes(board.id)));
+    keep(state);
+    if (unclear.current.length === 0) return;
+    for (const { change, answer, onSaved } of unclear.current) {
+      if (reflects(state, change)) {
+        setProblems((all) => clearSolved(all, change));
+        onSaved?.();
+      } else {
+        run.current.failed.push(change);
+        report(slotOf(change), problemOf(change, answer));
+      }
+    }
+    unclear.current = [];
+    setDone(run.current.failed.length === 0);
+  }
+
+  /** 서버에 닿지 않으면 화면에 있는 동안 다시 해 본다. */
+  async function sync() {
+    clearTimeout(retry.current);
+    retry.current = undefined;
+    const asked = started.current;
+    await writes;
+    // 그 사이에 새로 바꿨으면 그것을 보낸 뒤에 다시 읽는다.
+    const stale = () => started.current !== asked || waiting.current > 0;
+    if (stale()) return;
+    try {
+      const state = await read();
+      if (!mounted.current || stale()) return;
+      delay.current = 1000;
+      if (state) return adopt(state);
+      for (const { change } of unclear.current) report(slotOf(change), problemOf(change, { kind: "refused", status: 401 }));
+      unclear.current = [];
+    } catch {
+      if (!mounted.current || stale()) return;
+      retry.current = setTimeout(() => void sync(), delay.current);
+      delay.current = Math.min(delay.current * 2, 10_000);
+    }
+  }
+
+  async function step(change: Change, onSaved?: () => void) {
+    let status = 0;
+    try {
+      const answer = await send(change);
+      status = answer.kind === "done" ? 200 : answer.status;
+      const state = savedRef.current;
+      // 지난번의 알림은 새 답이 올 때 지운다. 누르는 순간에 지우면 화면이 밀려서 누른 것이 빗나간다.
+      if (!run.current.answered) setGone("");
+      run.current.answered = true;
+
+      if (answer.kind === "done") {
+        const next = applyDone(state, change, answer.body);
+        keep(next.state);
+        lose(next.lost);
+        setProblems((all) => clearSolved(all, change));
+        onSaved?.();
+      } else if (answer.kind === "unknown") {
+        unclear.current.push({ change, answer, onSaved });
+        report(slotOf(change), unclearProblemOf(change, answer));
+      } else {
+        run.current.failed.push(change);
+        if (answer.status === 404 && "id" in change) {
+          lose(state.boards.filter((board) => board.id === change.id));
+          keep({ ...state, boards: without(state.boards, change.id) });
+        } else report(slotOf(change), problemOf(change, answer));
+      }
+    } finally {
+      setPending((list) => list.filter((item) => item !== change));
+      waiting.current -= 1;
+      inFlight -= 1;
+      if (waiting.current === 0) {
+        setDone(run.current.failed.length === 0 && unclear.current.length === 0);
+        // 로그인이 풀렸으면 읽을 수 없다.
+        if (status !== 401) void sync();
+      }
+    }
+  }
+
+  function save(change: Change, onSaved?: () => void) {
+    if (waiting.current === 0) run.current = { failed: [], answered: false };
+    waiting.current += 1;
+    started.current += 1;
+    inFlight += 1;
+    touched = true;
+    guardUnload();
+    // 같은 것을 다시 바꾸면 앞의 것이 됐는지는 더 따지지 않는다.
+    unclear.current = unclear.current.filter((item) => item.change.kind !== change.kind || slotOf(item.change) !== slotOf(change));
+    setPending((list) => [...list, change]);
+    setDone(false);
+    // 한 번의 실패로 뒤의 바꿈이 멈추지 않게 한다.
+    writes = writes.then(() => step(change, onSaved)).catch((error) => console.error(error));
+  }
+
+  // 연결되자마자 다시 읽는다.
+  const syncRef = useRef(sync);
+  syncRef.current = sync;
+  useEffect(() => {
+    mounted.current = true;
+    if (touched) void syncRef.current();
+    const online = () => retry.current !== undefined && void syncRef.current();
+    window.addEventListener("online", online);
+    return () => {
+      mounted.current = false;
+      clearTimeout(retry.current);
+      window.removeEventListener("online", online);
+    };
+  }, []);
+
+  /** 보내는 것이 모두 끝나기를 기다리고, 되지 않은(또는 모르는) 첫 바꿈을 준다. */
+  async function settled(): Promise<Change | undefined> {
+    while (waiting.current > 0) await writes;
+    return run.current.failed[0] ?? unclear.current[0]?.change;
+  }
+
+  return {
+    saved,
+    shown: pending.reduce(preview, saved.boards),
+    pending,
+    problems,
+    gone,
+    done,
+    save,
+    report(slot: string, problem: Problem) {
+      setGone("");
+      report(slot, problem);
+    },
+    busy: () => waiting.current > 0,
+    settled,
+    has: (id: string) => savedRef.current.boards.some((board) => board.id === id),
+  };
+}

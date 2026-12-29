@@ -1,0 +1,108 @@
+import { describe, expect, test } from "vitest";
+import {
+  applyDone,
+  clearSolved,
+  preview,
+  problemOf,
+  readAnswer,
+  reflects,
+  unclearProblemOf,
+  type Change,
+  type ManagedBoard,
+  type ManageState,
+} from "../../src/components/board-changes";
+
+const board = (id: string, name: string, more: Partial<ManagedBoard> = {}): ManagedBoard => ({ id, slug: id, name, position: 0, showPins: false, postCount: 0, ...more });
+const state: ManageState = { boards: [board("a", "데이트", { postCount: 3 }), board("b", "일상"), board("c", "여행")], intro: "소개" };
+const ids = (boards: ManagedBoard[]) => boards.map((item) => item.id);
+
+const rename: Change = { kind: "rename", id: "b", name: " 하루 " };
+const pins: Change = { kind: "pins", id: "b", showPins: true };
+const order: Change = { kind: "order", id: "c", order: ["c", "a", "b"] };
+const add: Change = { kind: "add", name: " 맛집 ", showPins: true };
+const remove: Change = { kind: "delete", id: "c" };
+const intro: Change = { kind: "intro", intro: "새 소개" };
+
+describe("readAnswer: 답을 어떻게 볼지", () => {
+  test("읽을 수 있는 2xx는 된 것", () => {
+    expect(readAnswer(rename, 200, { id: "b", name: "하루" }).kind).toBe("done");
+    expect(readAnswer(order, 200, { boards: [] }).kind).toBe("done");
+    expect(readAnswer(intro, 200, { intro: "" }).kind).toBe("done");
+    expect(readAnswer(remove, 204, null).kind).toBe("done");
+  });
+
+  test.each([rename, pins, order, add, intro])("본문을 읽지 못한 2xx는 답이 없는 것: $kind", (change) => {
+    for (const body of [null, {}, "x"]) expect(readAnswer(change, 200, body)).toEqual({ kind: "unknown", status: 0 });
+  });
+
+  test("답이 없거나 5xx면 모르고, 4xx는 거절", () => {
+    expect(readAnswer(pins, 0, null)).toEqual({ kind: "unknown", status: 0 });
+    expect(readAnswer(pins, 500, { error: "탈" })).toEqual({ kind: "unknown", status: 500, error: "탈" });
+    expect(readAnswer(pins, 409, { error: "겹쳐요" })).toEqual({ kind: "refused", status: 409, error: "겹쳐요" });
+  });
+});
+
+describe("applyDone: 된 바꿈을 서버에 있는 것에 반영한다", () => {
+  test("이름 바꾸기는 서버가 준 게시판으로, 글 수는 그대로", () => {
+    const next = applyDone(state, { kind: "rename", id: "a", name: "둘이" }, { ...board("a", "둘이"), postCount: undefined });
+    expect(next.state.boards[0]).toMatchObject({ name: "둘이", postCount: 3 });
+    expect(next.lost).toEqual([]);
+  });
+
+  test("순서 바꾸기의 답에 없는 게시판은 사라진 것", () => {
+    const next = applyDone(state, order, { boards: [board("c", "여행"), board("a", "데이트")] });
+    expect(ids(next.state.boards)).toEqual(["c", "a"]);
+    expect(next.state.boards[1]!.postCount).toBe(3);
+    expect(ids(next.lost)).toEqual(["b"]);
+  });
+
+  test("만들기, 지우기, 소개 글", () => {
+    expect(ids(applyDone(state, add, board("d", "맛집")).state.boards)).toEqual(["a", "b", "c", "d"]);
+    expect(ids(applyDone(state, remove, null).state.boards)).toEqual(["a", "b"]);
+    expect(applyDone(state, intro, { intro: "새 소개" }).state.intro).toBe("새 소개");
+  });
+});
+
+test("preview: 기다리는 바꿈을 얹어서 보여준다. 만들기와 지우기는 답이 온 뒤에", () => {
+  expect(preview(state.boards, rename)[1]!.name).toBe("하루");
+  expect(preview(state.boards, pins)[1]!.showPins).toBe(true);
+  expect(ids(preview(state.boards, order))).toEqual(["c", "a", "b"]);
+  expect(preview(state.boards, add)).toBe(state.boards);
+  expect(preview(state.boards, remove)).toBe(state.boards);
+});
+
+describe("reflects: 답을 잃은 바꿈이 서버에 있는지", () => {
+  const after: ManageState = { boards: [board("c", "여행"), board("a", "데이트"), board("b", "하루", { showPins: true }), board("d", "맛집", { showPins: true })], intro: "새 소개" };
+  test.each([rename, pins, order, add, intro])("있다: $kind", (change) => {
+    expect(reflects(after, change)).toBe(true);
+    expect(reflects(state, change)).toBe(false);
+  });
+  test("지우기는 없어졌으면 된 것", () => {
+    expect(reflects(state, remove)).toBe(false);
+    expect(reflects({ ...state, boards: state.boards.slice(0, 2) }, remove)).toBe(true);
+  });
+  test("그 게시판이 없으면 이름과 스위치는 안 된 것", () => {
+    expect(reflects({ ...state, boards: [] }, rename)).toBe(false);
+  });
+});
+
+describe("알림", () => {
+  test("같은 종류가 되면 그 줄의 알림이 사라지고, 다른 종류는 남는다", () => {
+    const problems = { b: { kind: "rename", message: "x" }, c: { kind: "order", message: "y" } } as const;
+    expect(clearSolved(problems, pins)).toEqual(problems);
+    expect(Object.keys(clearSolved(problems, rename))).toEqual(["c"]);
+  });
+
+  test("순서는 하나라서, 되면 어느 줄의 순서 알림이든 사라진다", () => {
+    const problems = { a: { kind: "order", message: "y" }, b: { kind: "rename", message: "x" } } as const;
+    expect(Object.keys(clearSolved(problems, order))).toEqual(["b"]);
+  });
+
+  test("모를 때는 모른다고 하고, 안 된 것이 분명하면 서버의 말을 보여준다", () => {
+    expect(unclearProblemOf(pins, { kind: "unknown", status: 0 }).message).toContain("저장됐는지 알 수 없어요");
+    expect(unclearProblemOf(pins, { kind: "unknown", status: 500, error: "탈이 났어요." }).message).toMatch(/^탈이 났어요\. .*알 수 없어/);
+    expect(problemOf(pins, { kind: "unknown", status: 500, error: "탈이 났어요." }).message).toBe("탈이 났어요.");
+    expect(problemOf(pins, { kind: "unknown", status: 0 }).message).toContain("연결이 끊겨서 저장하지 못했어요");
+    expect(problemOf(pins, { kind: "refused", status: 401 })).toMatchObject({ login: true, message: "로그인이 풀렸어요." });
+  });
+});

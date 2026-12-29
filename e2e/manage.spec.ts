@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Request, type Route } from "@playwright/test";
 import { openDb } from "../src/server/db";
 import { login, mockBrowserServices, resetData, writer } from "./helpers";
 
@@ -81,6 +81,24 @@ function writes(page: Page) {
     if (isWrite(url)) sent.push(`${request.method()} ${url.pathname} ${request.postData() ?? ""}`);
   });
   return sent;
+}
+
+/** 서버에 있는 것을 다시 읽는 요청 (서버 액션) */
+const isRead = (request: Request) => request.method() === "POST" && new URL(request.url()).pathname === "/manage" && !!request.headers()["next-action"];
+
+/** 다시 읽기를 끊는다. 부른 함수를 다시 부르면 이어진다. */
+async function cutReads(page: Page) {
+  let cut = true;
+  let tried = 0;
+  await page.route(
+    (url) => url.pathname === "/manage",
+    (route) => {
+      if (!cut || !isRead(route.request())) return route.fallback();
+      tried += 1;
+      return route.abort("internetdisconnected");
+    },
+  );
+  return Object.assign(() => void (cut = false), { tried: () => tried });
 }
 
 /** 저장 요청을 붙잡아 둔다. 부른 쪽에서 하나씩 보낸다. */
@@ -232,7 +250,7 @@ test("그 사이에 글이 생긴 게시판은 지우지 않고, 다음에는 �
   await button(page, "일상 삭제").click();
   await savePost({ boardId: dailyBoard, place: null });
   // 거절당한 뒤에는 화면을 다시 받아서 글 수를 새로 안다.
-  const refreshed = page.waitForResponse((res) => new URL(res.url()).pathname === "/manage" && res.request().headers()["rsc"] === "1");
+  const refreshed = page.waitForResponse((res) => isRead(res.request()));
   await dialog(page).getByRole("button", { name: "삭제" }).click();
   await expect(row(page, "일상").getByRole("alert")).toHaveText("글이 있는 게시판은 지울 수 없어요");
   await expect(dialog(page)).toHaveCount(0);
@@ -499,7 +517,7 @@ test("저장하지 못하면 서버에 있는 대로 돌리고 서버의 말을 
 
   // 다시 해서 되면 알림이 사라진다.
   await page.unroute(isWrite);
-  await pinSwitch(row(page, "일상")).click();
+  await button(page, "일상 위로").click();
   await expectSaved(page);
   await expect(alerts(page).filter({ hasText: /./ })).toHaveCount(0);
 });
@@ -579,21 +597,292 @@ test("순서를 저장할 때 서버가 준 목록을 보여준다", async ({ pa
   await expect(behind(page).locator(".manage-gone")).toHaveText("'여행' 게시판은 다른 곳에서 지워져서 목록에서 뺐어요.");
 });
 
-// 다시 받는 화면은 다음 저장보다 늦게 올 수 있다. 이름과 순서까지 받으면 방금 저장한 것이 되돌아간다.
-test("저장한 뒤에 다시 받은 화면에서는 글 수만 바뀐다", async ({ page }) => {
-  const { savePost } = await writer(page);
-  await open(page, "여행");
-  // 화면을 열고 나서 쓴 글이라, 글 수가 1이 되면 다시 받은 화면이 반영된 것이다.
-  await savePost();
+test("저장한 뒤에는 다른 사람이 바꾼 것도 보이고, 그 위에서 옮긴다", async ({ page }) => {
+  await open(page, "맛집");
+  await addBoard(page, "여행");
+  const order = ["여행", "맛집", "데이트", "일상"].map(boardId);
+  await page.request.put("/api/boards", { data: { order }, headers: { origin: await origin(page) } });
   sql("UPDATE boards SET name = '하루' WHERE name = '일상'");
-  await pinSwitch(row(page, "여행")).click();
+  await pinSwitch(row(page, "맛집")).click();
+  await expectNames(page, ["여행", "맛집", "데이트", "하루"]);
+  await button(page, "하루 위로").click();
   await expectSaved(page);
-  await expect(async () => {
-    if (await dialog(page).isVisible()) await dialog(page).getByRole("button", { name: "취소" }).click();
-    await button(page, "데이트 삭제").click();
-    await expect(row(page, "데이트").getByRole("alert")).toHaveText("글 1개가 있어서 지울 수 없어요", { timeout: 500 });
-  }).toPass();
-  await expectNames(page, ["데이트", "일상", "여행"]);
+  expect(serverNames()).toEqual(["여행", "맛집", "하루", "데이트"]);
+});
+
+test("저장하는 동안 나갔다가 돌아와도, 저장이 끝나면 그대로 보인다", async ({ page }) => {
+  await open(page);
+  const held = await holdWrites(page);
+  await pinSwitch(row(page, "일상")).click();
+  await button(page, "일상 위로").click();
+  await link(page, "블로그").click();
+  await button(page, "기다리지 않고 나가기").click();
+  await expect(page).toHaveURL(/\/blog$/);
+  await link(page, "관리").click();
+  await expect(button(page, "만들기")).toBeEnabled();
+  for (let n = 0; n < 2; n++) {
+    await expect.poll(() => held.length).toBe(n + 1);
+    await held[n]!.continue();
+  }
+  await expectNames(page, ["일상", "데이트"]);
+  await expect(pinSwitch(row(page, "일상"))).toBeChecked();
+});
+
+// ---------- 답을 받지 못했을 때 ----------
+
+test("잘린 성공 답을 받아도 뒤의 바꿈을 보내고, 서버에 있는 것을 보여준다", async ({ page }) => {
+  await open(page, "여행");
+  const sent = writes(page);
+  let first = true;
+  await page.route(isWrite, async (route) => {
+    if (!first) return route.continue();
+    first = false;
+    await route.fetch();
+    return route.fulfill({ status: 200, contentType: "application/json", body: '{"boa' });
+  });
+  await button(page, "여행 위로").click();
+  await pinSwitch(row(page, "일상")).click();
+  await nameField(row(page, "데이트")).fill("둘이서");
+  await nameField(row(page, "데이트")).press("Enter");
+  await expect.poll(serverNames).toEqual(["둘이서", "여행", "일상"]);
+  await expectSaved(page);
+  await expectNames(page, ["둘이서", "여행", "일상"]);
+  expect(sent).toHaveLength(3);
+  await expect(alerts(page).filter({ hasText: /./ })).toHaveCount(0);
+});
+
+test("이름 바꾸기의 답이 잘려도 줄이 비지 않는다", async ({ page }) => {
+  await open(page);
+  await page.route(isWrite, (route) => route.fulfill({ status: 200, contentType: "application/json", body: '{"id' }));
+  await pinSwitch(row(page, "일상")).click();
+  await expect(row(page, "일상").getByRole("alert")).toHaveText("연결이 끊겨서 저장하지 못했어요. 잠시 뒤에 다시 해 주세요.");
+  await expectNames(page, ["데이트", "일상"]);
+  await expect(saveState(page)).toHaveText("");
+});
+
+test("서버는 했는데 답을 잃으면, 서버에 있는 대로 보여주고 저장했다고 한다", async ({ page }) => {
+  await open(page);
+  await page.route(isWrite, async (route) => {
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  await pinSwitch(row(page, "일상")).click();
+  await expectSaved(page);
+  await expect(pinSwitch(row(page, "일상"))).toBeChecked();
+  await nameField(row(page, "일상")).fill("하루");
+  await nameField(row(page, "일상")).press("Enter");
+  await expectSaved(page);
+  await expectNames(page, ["데이트", "하루"]);
+  await newName(page).fill("여행");
+  await button(page, "만들기").click();
+  await expectSaved(page);
+  await expectNames(page, ["데이트", "하루", "여행"]);
+  await expect(newName(page)).toHaveValue("");
+  await expect(alerts(page).filter({ hasText: /./ })).toHaveCount(0);
+});
+
+test("서버에 닿지 않는 동안에는 저장됐는지 모른다고 하고, 닿으면 보여준다", async ({ page }) => {
+  await open(page);
+  const restore = await cutReads(page);
+  await page.route(isWrite, async (route) => {
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  await nameField(row(page, "일상")).fill("하루");
+  await nameField(row(page, "일상")).press("Enter");
+  await expect(alerts(page).filter({ hasText: "저장됐는지 알 수 없어요" })).toBeVisible();
+  await expect(saveState(page)).toHaveText("");
+  await expect.poll(restore.tried).toBeGreaterThan(0);
+  restore();
+  await expectNames(page, ["데이트", "하루"]);
+  await expectSaved(page);
+  await expect(alerts(page).filter({ hasText: /./ })).toHaveCount(0);
+});
+
+test("저장한 뒤의 다시 읽기가 실패해도 화면을 새로 열지 않아서 적던 소개 글이 남는다", async ({ page }) => {
+  await open(page);
+  await intro(page).fill("적고 있는 글");
+  const restore = await cutReads(page);
+  await page.route(
+    (url) => url.pathname === "/manage",
+    (route) => (route.request().headers()["rsc"] === "1" && !isRead(route.request()) ? route.abort("internetdisconnected") : route.fallback()),
+  );
+  await pinSwitch(row(page, "일상")).click();
+  await expectSaved(page);
+  await expect.poll(restore.tried).toBeGreaterThan(1);
+  await expect(intro(page)).toHaveValue("적고 있는 글");
+});
+
+// ---------- 나가기 ----------
+
+test("저장하는 동안 새로 고치면 브라우저가 묻는다", async ({ page }) => {
+  await open(page);
+  const held = await holdWrites(page);
+  const asked: string[] = [];
+  page.on("dialog", (box) => {
+    asked.push(box.type());
+    void box.dismiss();
+  });
+  await pinSwitch(row(page, "일상")).click();
+  await expect.poll(() => held.length).toBe(1);
+  await page.evaluate(() => void setTimeout(() => location.reload()));
+  await expect.poll(() => asked).toEqual(["beforeunload"]);
+  await held[0]!.continue();
+  await expectSaved(page);
+  // 저장이 끝나면 묻지 않는다.
+  await page.reload();
+  await expect(button(page, "만들기")).toBeEnabled();
+  expect(asked).toHaveLength(1);
+});
+
+test("링크를 누르면 저장이 끝난 뒤에 옮겨 간다", async ({ page }) => {
+  await open(page);
+  const held = await holdWrites(page);
+  await nameField(row(page, "일상")).fill("하루");
+  await link(page, "블로그").click();
+  await expect(behind(page).locator(".manage-leaving")).toContainText("저장이 끝나면 옮겨 갈게요");
+  await expect(page).toHaveURL(/\/manage$/);
+  await expect.poll(() => held.length).toBe(1);
+  await held[0]!.continue();
+  await expect(page).toHaveURL(/\/blog$/);
+  await expect(tabs(page)).toHaveText(["전체", "데이트", "하루"]);
+});
+
+test("저장이 거절되면 링크를 눌러도 남아서 알리고, 그 칸에 초점을 준다", async ({ page }) => {
+  await open(page);
+  await nameField(row(page, "일상")).fill("데이트");
+  await link(page, "지도").click();
+  await expect(row(page, "일상").getByRole("alert")).toHaveText("같은 이름의 게시판이 있어요");
+  await expect(nameField(row(page, "일상"))).toBeFocused();
+  await expect(page).toHaveURL(/\/manage$/);
+  await expect(behind(page).locator(".manage-leaving")).toBeHidden();
+  // 알림을 보고 다시 누르면 나간다.
+  await link(page, "블로그").click();
+  await expect(page).toHaveURL(/\/blog$/);
+});
+
+// ---------- 알림 ----------
+
+test("기다리는 동안 고친 이름이 저장되면 앞의 알림은 사라진다", async ({ page }) => {
+  await open(page);
+  const held = await holdWrites(page);
+  await nameField(row(page, "일상")).fill("데이트");
+  await nameField(row(page, "일상")).press("Enter");
+  await expect.poll(() => held.length).toBe(1);
+  const field = behind(page).locator(".manage-name").nth(1);
+  await field.fill("하루");
+  await field.press("Enter");
+  await held[0]!.continue();
+  await expect.poll(() => held.length).toBe(2);
+  await held[1]!.continue();
+  await expect.poll(serverNames).toEqual(["데이트", "하루"]);
+  await expect(alerts(page).filter({ hasText: /./ })).toHaveCount(0);
+});
+
+test("앞의 순서 바꾸기가 실패해도 뒤의 것이 되면 알림은 사라지고, 저장했다고 하지는 않는다", async ({ page }) => {
+  await open(page, "여행");
+  const held = await holdWrites(page);
+  await button(page, "여행 위로").click();
+  await button(page, "여행 위로").click();
+  await expect.poll(() => held.length).toBe(1);
+  await held[0]!.fulfill({ status: 409, json: { error: "안 돼요" } });
+  await expect.poll(() => held.length).toBe(2);
+  const answered = page.waitForResponse((res) => isWrite(new URL(res.url())));
+  await held[1]!.continue();
+  await answered;
+  await expectNames(page, ["여행", "데이트", "일상"]);
+  await expect(alerts(page).filter({ hasText: /./ })).toHaveCount(0);
+  await expect(saveState(page)).toHaveText("");
+});
+
+test("이름 칸을 벗어나며 다른 단추를 눌러도, 알림 줄이 먼저 사라지지 않아서 눌린다", async ({ page }) => {
+  await open(page, "여행");
+  await nameField(row(page, "데이트")).fill("일상");
+  await nameField(row(page, "데이트")).press("Enter");
+  await expect(row(page, "데이트").getByRole("alert")).toHaveText("같은 이름의 게시판이 있어요");
+  await nameField(row(page, "데이트")).fill("둘이서");
+  const target = button(page, "여행 위로");
+  await target.scrollIntoViewIfNeeded();
+  const box = (await target.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.85);
+  const answered = page.waitForResponse((res) => isWrite(new URL(res.url())));
+  await page.mouse.down();
+  // 누르고 있는 사이에 답이 와도 알림 줄은 그대로다.
+  await answered;
+  await listening(page);
+  expect((await target.boundingBox())!.y).toBe(box.y);
+  await page.mouse.up();
+  await expectNames(page, ["둘이서", "여행", "일상"]);
+  await expect(alerts(page).filter({ hasText: /./ })).toHaveCount(0);
+});
+
+test("지울지 물을 때는 저장된 이름으로 묻는다", async ({ page }) => {
+  await open(page, "여행");
+  const held = await holdWrites(page);
+  await nameField(row(page, "여행")).fill("데이트");
+  await nameField(row(page, "여행")).press("Enter");
+  await behind(page).getByRole("button", { name: "데이트 삭제" }).last().click();
+  await expect(dialog(page)).toContainText("'여행' 게시판을 지울까요?");
+  await dialog(page).getByRole("button", { name: "취소" }).click();
+  await expect.poll(() => held.length).toBe(1);
+  await held[0]!.continue();
+});
+
+test("만드는 동안 켠 다음 게시판의 스위치는 그대로 둔다", async ({ page }) => {
+  await open(page);
+  const held = await holdWrites(page);
+  await newName(page).fill("여행");
+  await button(page, "만들기").click();
+  await newName(page).fill("맛집");
+  await pinSwitch(addForm(page)).click();
+  await expect.poll(() => held.length).toBe(1);
+  await held[0]!.continue();
+  await expectSaved(page);
+  await expect(newName(page)).toHaveValue("맛집");
+  await expect(pinSwitch(addForm(page))).toBeChecked();
+});
+
+// ---------- 끌기 ----------
+
+test("끄는 동안 그 게시판이 사라지면, 놓아도 아무것도 옮기지 않는다", async ({ page }, info) => {
+  test.skip(info.project.name !== "pc", "pc만");
+  await open(page, "여행", "맛집");
+  const sent = writes(page);
+  const held = await holdWrites(page);
+  sql("DELETE FROM boards WHERE name = '일상'");
+  await pinSwitch(row(page, "일상")).click();
+  const from = await middle(button(page, "일상 순서 옮기기"));
+  const to = await middle(button(page, "데이트 순서 옮기기"));
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x, to.y, { steps: 10 });
+  await expect.poll(() => held.length).toBe(1);
+  await held[0]!.continue();
+  await expectNames(page, ["데이트", "여행", "맛집"]);
+  await page.mouse.move(from.x, to.y - 4, { steps: 3 });
+  await page.mouse.up();
+  await expect(saveState(page)).toHaveText("");
+  expect(sent).toHaveLength(1);
+  await expectNames(page, ["데이트", "여행", "맛집"]);
+});
+
+test("동작 줄이기를 켜면 줄이 미끄러지지 않고, 손잡이의 설명은 한국어다", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page, "여행");
+  const handle = button(page, "여행 순서 옮기기");
+  await expect(handle).toHaveAttribute("aria-roledescription", "순서를 옮기는 손잡이");
+  await handle.focus();
+  await page.keyboard.press("Space");
+  const announced = page.locator("[id^=DndLiveRegion]");
+  await expect(announced).toContainText("3번째");
+  await listening(page);
+  await page.keyboard.press("ArrowUp");
+  await expect(announced).toContainText("2번째");
+  // 옮겨진 다른 줄에도 움직임이 없어야 한다.
+  await expect.poll(() => row(page, "일상").evaluate((element) => (element as HTMLElement).style.transform)).not.toBe("");
+  const durations = await rows(page).evaluateAll((elements) => elements.map((element) => getComputedStyle(element).transitionDuration));
+  expect(durations).toEqual(["0s", "0s", "0s"]);
+  await page.keyboard.press("Escape");
 });
 
 // ---------- 소개 글 ----------

@@ -220,6 +220,29 @@
   }
 }
 
+/* dnd-kit이 줄에 직접 적는 움직임도 끈다. */
+@media (prefers-reduced-motion: reduce) {
+  .manage-row {
+    transition: none !important;
+  }
+}
+
+/* ---------- 저장을 기다렸다가 나가기 ---------- */
+
+.manage-leaving {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid #fff;
+  border-radius: 14px;
+  background: #fff;
+  font-size: 14px;
+}
+
 .manage-problem {
   /* 줄 안에서는 마지막 줄 전체를, 만들기와 소개 글에서는 한 줄 전체를 쓴다. */
   grid-column: 1 / -1;
