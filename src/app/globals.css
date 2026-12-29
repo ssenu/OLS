@@ -46,3 +46,57 @@ body {
   font: inherit;
   font-size: 16px;
 }
+
+/* 임시 첫 화면 */
+.home {
+  position: relative;
+  display: grid;
+  min-height: 100dvh;
+  padding: 24px 14px;
+  place-items: center;
+}
+
+.home main {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  max-width: 380px;
+}
+
+.home header {
+  padding: 26px 20px 4px;
+}
+
+.home h1 {
+  margin: 0;
+  font-family: Outfit, "Pretendard Variable", sans-serif;
+  font-size: 72px;
+  font-weight: 200;
+  line-height: 0.9;
+}
+
+.home-intro {
+  font-size: 14px;
+  white-space: pre-line;
+}
+
+.home article {
+  padding: 14px;
+}
+
+.home-cover {
+  overflow: hidden;
+  border-radius: 14px;
+  aspect-ratio: 4 / 3;
+}
+
+.home h2 {
+  margin: 12px 0 8px;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.home footer {
+  justify-self: center;
+  padding: 0 14px;
+}
