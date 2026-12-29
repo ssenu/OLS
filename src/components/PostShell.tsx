@@ -2,6 +2,8 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { MiniBar } from "../music/MiniBar";
+import { MusicProvider, SongPlayer } from "../music/MusicProvider";
 import { CloseButton } from "./CloseButton";
 import { Sky } from "./Sky";
 import "./post.css";
@@ -14,8 +16,6 @@ type PostShellValue = {
   close(options?: { deleted?: string }): void;
   /** 글이 스크롤되는 상자. 글이 닫히거나 바뀌어도 같은 요소다. */
   scrollerRef: RefObject<HTMLDivElement | null>;
-  /** 열린 글의 노래 자리. 노래가 없는 글이거나 닫혀 있으면 null. */
-  songSlotRef: RefObject<HTMLDivElement | null>;
 };
 
 const PostShellContext = createContext<PostShellValue | null>(null);
@@ -46,7 +46,6 @@ export function PostShell({ background, children }: { background: ReactNode; chi
 
   const behindRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const songSlotRef = useRef<HTMLDivElement>(null);
   /** 뒤쪽 화면에서 마지막으로 누른 것. Safari는 누른 링크에 초점을 주지 않아서 activeElement로는 알 수 없다. */
   const openerRef = useRef<HTMLElement>(null);
   const openedInApp = useRef(false);
@@ -139,33 +138,32 @@ export function PostShell({ background, children }: { background: ReactNode; chi
     openerRef.current = (event.target as Element).closest<HTMLElement>("a, button, [tabindex]");
   };
 
-  const value = useMemo(() => ({ close, scrollerRef, songSlotRef }), [close]);
+  const value = useMemo(() => ({ close, scrollerRef }), [close]);
 
   return (
     <PostShellContext value={value}>
-      {/* 뒤쪽 화면보다 먼저 두어서, 공유 링크로 들어왔을 때 첫 화면이 먼저 그려지지 않게 한다. */}
-      <div className="post-shell" data-open={open || undefined}>
-        {open && (
-          <>
-            {/* 색은 PostSky가 정한다. 다음 글로 넘어가도 이 요소가 남아서 하늘이 서서히 바뀐다. */}
-            <div className="post-sky ols-scope">
-              <Sky />
-            </div>
-            <CloseButton onClick={() => close()} />
-          </>
-        )}
-        <div ref={scrollerRef} className="post-scroller">
-          {open && <div className="post-paper ols-card">{children}</div>}
+      <MusicProvider scrollerRef={scrollerRef}>
+        {/* 뒤쪽 화면보다 먼저 두어서, 공유 링크로 들어왔을 때 첫 화면이 먼저 그려지지 않게 한다. */}
+        <div className="post-shell" data-open={open || undefined}>
+          {open && (
+            <>
+              {/* 색은 PostSky가 정한다. 다음 글로 넘어가도 이 요소가 남아서 하늘이 서서히 바뀐다. */}
+              <div className="post-sky ols-scope">
+                <Sky />
+              </div>
+              <CloseButton onClick={() => close()} />
+            </>
+          )}
+          <div ref={scrollerRef} className="post-scroller">
+            {open && <div className="post-paper ols-card">{children}</div>}
+            <SongPlayer />
+          </div>
+          <MiniBar />
         </div>
-      </div>
-      <div ref={behindRef} className="post-behind" inert={open} onClickCapture={rememberOpener}>
-        {background}
-      </div>
+        <div ref={behindRef} className="post-behind" inert={open} onClickCapture={rememberOpener}>
+          {background}
+        </div>
+      </MusicProvider>
     </PostShellContext>
   );
-}
-
-/** PostView가 노래 정보 옆에 두는 빈 자리. */
-export function SongSlot() {
-  return <div ref={usePostShell().songSlotRef} className="post-song-slot" />;
 }

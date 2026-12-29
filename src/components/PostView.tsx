@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { formatDate } from "../lib/dates";
 import { skyOf, skyVars, type SkyKey } from "../lib/sky";
-import type { Post, PostLink, Song } from "../lib/types";
+import type { Post, PostLink } from "../lib/types";
+import { SongBox } from "../music/SongBox";
 import { Blocks } from "./Blocks";
 import { Credits } from "./Credits";
 import { PostActions } from "./PostActions";
-import { SongSlot } from "./PostShell";
 import { WeatherChip } from "./WeatherChip";
 
 type Props = {
@@ -36,7 +36,7 @@ export function PostView({ post, boardName, sizes, neighbors: { prev, next }, ca
       </div>
       <h1 tabIndex={-1}>{post.title}</h1>
       <p className="post-board">{boardName} 게시판</p>
-      {post.song && <SongPlace song={post.song} />}
+      {post.song && <SongBox song={post.song} />}
       <Blocks blocks={post.blocks} sizes={sizes} />
       {(prev || next) && (
         <nav className="post-neighbors" aria-label="이전 글, 다음 글">
@@ -71,32 +71,9 @@ function NeighborLink({ post, label }: { post: PostLink; label: "이전 글" | "
   );
 }
 
-function SongPlace({ song }: { song: Song }) {
-  return (
-    <section className="post-song" aria-label="오늘의 노래">
-      <SongSlot />
-      <div>
-        <small>
-          <NoteIcon /> 오늘의 노래
-        </small>
-        <b>{song.title}</b>
-        <span>{song.artist}</span>
-      </div>
-    </section>
-  );
-}
-
 const PinIcon = () => (
   <svg className="ols-wx" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
     <path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10Z" />
     <circle cx="12" cy="11" r="2.1" />
-  </svg>
-);
-
-const NoteIcon = () => (
-  <svg className="ols-wx" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M9 18V6l10-2v12" />
-    <circle cx="6.5" cy="18" r="2.5" />
-    <circle cx="16.5" cy="16" r="2.5" />
   </svg>
 );

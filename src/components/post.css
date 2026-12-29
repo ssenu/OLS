@@ -166,41 +166,6 @@ html:has(> body > .post-behind[inert]) {
   object-fit: cover;
 }
 
-/* --chip 위에는 --card-fg만 쓴다. 더 옅은 글자는 대비가 모자란다. */
-.post-song {
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  margin: 0 0 26px;
-  padding: 14px 18px;
-  border: 1px solid var(--card-bd);
-  border-radius: 18px;
-  background: var(--chip);
-}
-
-.post-song-slot:empty {
-  display: none;
-}
-
-.post-song > div:last-child {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.post-song small {
-  font-size: 11px;
-}
-
-.post-song b {
-  font-size: 17px;
-}
-
-.post-song span {
-  font-size: 12.5px;
-}
-
 .post-neighbors {
   display: flex;
   gap: 16px;
@@ -379,11 +344,5 @@ html:has(> body > .post-behind[inert]) {
 
   .post-pair {
     gap: 8px;
-  }
-
-  .post-song {
-    margin-bottom: 20px;
-    padding: 10px 14px;
-    border-radius: 16px;
   }
 }
