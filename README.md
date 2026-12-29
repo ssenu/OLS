@@ -27,13 +27,20 @@ cp .env.example .env
 node -e "console.log(crypto.randomBytes(32).toString('hex'))"
 ```
 
-그다음 하나를 골라 켜고 http://localhost:3000 을 열어요.
+그다음 켜고 http://localhost:3000 을 열어요. 끌 때는 Ctrl+C를 눌러요.
 
 ```sh
-npm run dev                  # 고치면서 볼 때
-npm run build && npm start   # 빌드해서 쓸 때
+# 고치면서 볼 때
+npm run dev
 ```
 
+```sh
+# 빌드해서 쓸 때
+npm run build
+npm start
+```
+
+- Windows PowerShell이 "스크립트를 실행할 수 없다"며 `npm`을 막으면 `npm.cmd`라고 적어요. (`npx`는 `npx.cmd`)
 - 빠지거나 잘못된 설정이 있으면 까닭을 알려 주고 켜지지 않아요.
 - `SITE_URL`은 브라우저에 치는 주소와 같아야 해요. 다르면 로그인할 수 없어요.
 - `npm start`가 `"next start" does not work with "output: standalone"`이라고 알려도 이 컴퓨터에서 쓰는 데는 문제가 없어요.
@@ -52,17 +59,27 @@ npm run e2e                               # 브라우저 시험 (PC와 폰)
 
 ## 백업과 되살리기
 
-글과 사진은 모두 `data/` 폴더에 있어요. 데이터베이스(`ols.db`와, 옆에 있으면 `ols.db-wal`, `ols.db-shm`)와 사진(`photos/`)은 한 벌이라서 늘 함께 백업하고 함께 되살려야 해요.
+글과 사진은 모두 `data/` 폴더에 있어요(`.env`에 `OLS_DATA_DIR`을 적었으면 그 폴더예요). 데이터베이스(`ols.db`와, 옆에 있으면 `ols.db-wal`, `ols.db-shm`)와 사진(`photos/`)은 한 벌이라서 늘 함께 백업하고 함께 되살려야 해요.
 
-- **백업**: 서버를 끄고 `data/`를 통째로 복사해요.
-- **켜 둔 채로 백업**: `ols.db`를 그냥 복사하면 최근 글이 빠지거나 깨질 수 있어요. 새 폴더 `backup/`을 만들고 아래 명령으로 데이터베이스를 먼저 담은 뒤, `data/photos/`를 `backup/photos/`로 복사해요.
+**백업**은 서버를 끄고 `data/`를 통째로 복사하면 돼요.
 
-  ```sh
-  node -e "new (require('node:sqlite').DatabaseSync)('data/ols.db').prepare('VACUUM INTO ?').run('backup/ols.db')"
-  ```
+**서버를 켜 둔 채로 백업**할 때 `ols.db`를 그냥 복사하면 최근 글이 빠지거나 깨질 수 있어요. 할 때마다 그날의 날짜로 **새 폴더**를 만들고(같은 날 또 하면 뒤에 `-2`를 붙여요), 데이터베이스를 먼저, 사진을 나중에 담아요.
 
-- **되살리기**: 서버를 끄고 `data/`를 백업한 폴더로 **통째로 바꿔요**. 옛 파일 위에 덮어쓰면 안 돼요.
-- 백업은 다른 디스크에도 옮겨 두세요. 계정과 비밀 값이 든 `.env`는 안전한 곳에 따로 보관해요.
+```sh
+mkdir backup-2026-12-30
+node -e "new (require('node:sqlite').DatabaseSync)('data/ols.db').prepare('VACUUM INTO ?').run('backup-2026-12-30/ols.db')"
+cp -r data/photos backup-2026-12-30
+cp -r data/leftover-photos backup-2026-12-30   # 이 폴더가 있을 때만
+```
+
+**되살리기**는 지금 있는 것을 지우지 않고 해요. 백업이 온전하지 않을 수도 있으니까요.
+
+1. 서버를 끄고, 지금의 `data/`의 이름을 `data-old`로 바꿔요. 이미 있으면 `data-old-2`처럼 해요.
+2. 백업한 폴더를 복사해서 `data`라는 이름으로 둬요. 옛 `data/` 위에 덮어쓰면 안 돼요.
+3. 서버를 켜고 글과 사진이 다 있는지 살펴봐요. 새 글을 하나 써 보면 더 좋아요.
+4. 다 있으면 그때 `data-old`를 지워요. 빠진 것이 있으면 서버를 끄고, 되살린 `data`를 다른 이름으로 바꾼 뒤 `data-old`를 `data`로 되돌리면 원래대로예요.
+
+백업은 다른 디스크에도 옮겨 두세요. 계정과 비밀 값이 든 `.env`는 안전한 곳에 따로 보관해요.
 
 `data/leftover-photos/`가 생길 수 있어요. 데이터베이스가 모르는 사진 파일을 지우지 않고 옮겨 두는 곳이에요. 사이트에는 보이지 않지만 저절로 비워지지도 않아요. 데이터베이스 없이 사진만 되살렸을 때의 사진이 여기 있을 수 있고, 지우려다 실패한 사진이 남아 있을 수도 있어요. 살펴보고 필요 없는 것은 직접 지워 주세요.
 

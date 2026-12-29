@@ -98,17 +98,19 @@ test("로그인하지 않으면 모든 글을 읽을 수 있고, 어떤 주소�
   // 화면이 부르는 서버 함수(서버 액션). 빌드가 적어 둔 목록이라서 새로 생기면 여기서 걸린다.
   const manifest = JSON.parse(readFileSync(join(root, ".next/server/server-reference-manifest.json"), "utf8")) as { node: Record<string, { exportedName: string }>; edge: object };
   const actions = Object.entries(manifest.node).map(([id, { exportedName }]) => ({ id, exportedName }));
-  expect(actions.map(({ exportedName }) => exportedName)).toEqual(["readManageState"]);
+  expect(actions.map(({ exportedName }) => exportedName).sort()).toEqual(["readManageState"]);
   expect(manifest.edge).toEqual({});
-  const act = async (from: APIRequestContext, origin: string) => {
-    const response = await from.post("/manage", { headers: { origin, "next-action": actions[0]!.id, "content-type": "text/plain;charset=UTF-8", accept: "text/x-component" }, data: "[]", maxRedirects: 0 });
+  const act = async (from: APIRequestContext, id: string, origin: string) => {
+    const response = await from.post("/manage", { headers: { origin, "next-action": id, "content-type": "text/plain;charset=UTF-8", accept: "text/x-component" }, data: "[]", maxRedirects: 0 });
     return { status: response.status(), text: await response.text() };
   };
-  const answer = await act(visitor, site);
-  expect(answer.status).toBe(200);
-  expect(answer.text).toMatch(/^1:null$/m);
-  expect(answer.text).not.toContain("빈 게시판");
-  expect(await act(visitor, "https://evil.example")).toMatchObject({ status: 500, text: expect.not.stringContaining("빈 게시판") });
+  for (const { id, exportedName } of actions) {
+    const answer = await act(visitor, id, site);
+    expect(answer.status, exportedName).toBe(200);
+    expect(answer.text, exportedName).toMatch(/^1:null$/m);
+    expect(answer.text, exportedName).not.toContain("빈 게시판");
+    expect(await act(visitor, id, "https://evil.example"), exportedName).toMatchObject({ status: 500, text: expect.not.stringContaining("빈 게시판") });
+  }
 
   expect(everything()).toEqual(before);
 
@@ -120,7 +122,7 @@ test("로그인하지 않으면 모든 글을 읽을 수 있고, 어떤 주소�
   await visitor.dispose();
 
   // 같은 요청이 로그인한 사람에게는 통한다. 아니면 위에서 거절된 까닭이 로그인이 아닐 수 있다.
-  expect((await act(page.request, site)).text).toContain("빈 게시판");
+  for (const { id, exportedName } of actions) expect((await act(page.request, id, site)).text, exportedName).toContain("빈 게시판");
   let last = JSON.stringify(everything());
   for (const name of Object.keys(changes)) {
     expect((await send(page.request, name, site)).ok(), name).toBe(true);
