@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OLS 하늘 유리 디테일</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@200;300;400;600&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" rel="stylesheet">
+<style>
+@property --s1{syntax:'<color>';inherits:true;initial-value:#2f7fdc}
+@property --s2{syntax:'<color>';inherits:true;initial-value:#5aa3ee}
+@property --s3{syntax:'<color>';inherits:true;initial-value:#8fc3f5}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:#f2f2f4;color:#1d1d1f;font-family:'Pretendard Variable',Pretendard,system-ui,'Malgun Gothic',sans-serif;line-height:1.5}
+button{font:inherit;color:inherit}
+em,i{font-style:normal}
+
+/* ---------- 페이지 틀 ---------- */
+.top{position:sticky;top:0;z-index:60;background:rgba(242,242,244,.94);backdrop-filter:blur(10px);border-bottom:1px solid #dcdce1;padding:12px 28px;display:flex;gap:10px 28px;align-items:center;flex-wrap:wrap}
+.top h1{font-size:19px;margin:0}
+.top p{font-size:12.5px;color:#6e6e73;margin:1px 0 0}
+.ctl{display:flex;gap:8px 16px;flex-wrap:wrap;margin-left:auto;align-items:center;font-size:12px;color:#6e6e73}
+.seg{display:inline-flex;border:1px solid #cfcfd6;border-radius:999px;overflow:hidden;background:#fff;margin-left:6px}
+.seg button{border:0;background:none;padding:7px 13px;font-size:12.5px;font-weight:600;cursor:pointer;color:#55555b;display:inline-flex;gap:5px;align-items:center}
+.seg button.on{background:#1d1d1f;color:#fff}
+main{max-width:1240px;margin:0 auto;padding:22px 28px 70px;display:grid;gap:30px}
+.cols{display:grid;gap:22px;align-items:start}
+.cols.a{grid-template-columns:minmax(0,1fr) 284px}
+.cols.b{grid-template-columns:1fr 1fr}
+@media (max-width:1000px){.cols.a,.cols.b{grid-template-columns:1fr}}
+.view{margin:0;min-width:0}
+.view figcaption{font-size:12.5px;color:#3a3a3e;margin-bottom:8px;font-weight:700}
+.view figcaption span{font-weight:400;color:#6e6e73}
+.badge{display:inline-block;font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px;background:#0071e3;color:#fff;vertical-align:1px;margin-left:4px}
+
+/* ---------- 하늘 색 (날씨 × 시간대) ---------- */
+#root{transition:--s1 1.3s ease,--s2 1.3s ease,--s3 1.3s ease;
+  --pfg:#fff;--psub:rgba(255,255,255,.88);--glass:rgba(15,25,50,.2);--glass-bd:rgba(255,255,255,.3);
+  --card-bg:rgba(255,255,255,.13);--card-fg:#fff;--card-sub:rgba(255,255,255,.84);--card-bd:rgba(255,255,255,.36);--chip:rgba(255,255,255,.16);
+  --cl:rgba(255,255,255,.95)}
+#root[data-t="day"][data-w="clear"]{--s1:#2f7fdc;--s2:#5aa3ee;--s3:#8fc3f5}
+#root[data-t="day"][data-w="partly"]{--s1:#3f86d6;--s2:#74aeea;--s3:#a9cdf3}
+#root[data-t="day"][data-w="cloudy"]{--s1:#586b82;--s2:#6c7f95;--s3:#8394a8;--cl:rgba(226,232,240,.8)}
+#root[data-t="day"][data-w="rain"]{--s1:#2c3c52;--s2:#54687f;--s3:#7f91a5;--cl:rgba(52,66,86,.85)}
+#root[data-t="day"][data-w="snow"]{--s1:#93a7bc;--s2:#bccad8;--s3:#e4ebf2;--cl:rgba(255,255,255,.85)}
+#root[data-t="sunset"]{--cl:rgba(255,196,186,.7)}
+#root[data-t="sunset"][data-w="clear"]{--s1:#3a3f8f;--s2:#c9608a;--s3:#f7a660}
+#root[data-t="sunset"][data-w="partly"]{--s1:#454a92;--s2:#c46f93;--s3:#f3ae78}
+#root[data-t="sunset"][data-w="cloudy"]{--s1:#4d4a66;--s2:#8a7186;--s3:#c49a92;--cl:rgba(120,96,118,.7)}
+#root[data-t="sunset"][data-w="rain"]{--s1:#2f2d45;--s2:#5d5068;--s3:#8d7480;--cl:rgba(60,52,76,.8)}
+#root[data-t="sunset"][data-w="snow"]{--s1:#5f5b7c;--s2:#957f98;--s3:#c9a5a8;--cl:rgba(240,214,214,.7)}
+#root[data-t="night"]{--cl:rgba(74,88,124,.55)}
+#root[data-t="night"][data-w="clear"]{--s1:#060a1c;--s2:#111a3e;--s3:#27346a}
+#root[data-t="night"][data-w="partly"]{--s1:#0a0e20;--s2:#161f40;--s3:#2c3763}
+#root[data-t="night"][data-w="cloudy"]{--s1:#10131c;--s2:#212836;--s3:#384152}
+#root[data-t="night"][data-w="rain"]{--s1:#090d17;--s2:#182130;--s3:#2c394b}
+#root[data-t="night"][data-w="snow"]{--s1:#121829;--s2:#273149;--s3:#48556f}
+/* 밝은 파란 하늘: 흰 유리 */
+#root[data-t="day"][data-w="clear"],#root[data-t="day"][data-w="partly"]{--glass:rgba(255,255,255,.22);--glass-bd:rgba(255,255,255,.5)}
+/* 눈 오는 낮: 글자를 남색으로 */
+#root[data-t="day"][data-w="snow"]{--pfg:#10233f;--psub:#3d5677;--glass:rgba(255,255,255,.5);--glass-bd:rgba(255,255,255,.9)}
+/* 낮(비 제외): 글 카드를 밝은 유리로 */
+#root[data-t="day"]:not([data-w="rain"]){--card-bg:rgba(255,255,255,.68);--card-fg:#10233f;--card-sub:#44597a;--card-bd:rgba(255,255,255,.95);--chip:rgba(255,255,255,.62)}
+
+/* ---------- 하늘 장면 ---------- */
+.scene{position:absolute;inset:0;overflow:hidden;background:linear-gradient(175deg,var(--s1) 0%,var(--s2) 55%,var(--s3) 100%)}
+.scene .l{position:absolute;pointer-events:none;opacity:0;transition:opacity 1.2s ease}
+.sun{width:560px;height:560px;right:-200px;top:-230px;border-radius:50%;background:radial-gradient(closest-side,rgba(255,246,205,.98),rgba(255,236,170,.5) 38%,rgba(255,236,170,0) 72%);animation:pulse 7s ease-in-out infinite}
+.sset{width:760px;height:560px;left:50%;margin-left:-380px;bottom:-320px;border-radius:50%;background:radial-gradient(closest-side,rgba(255,220,150,.95),rgba(255,160,90,.45) 45%,rgba(255,160,90,0) 75%);animation:pulse 8s ease-in-out infinite}
+.moon{width:300px;height:300px;right:7%;top:5%;border-radius:50%;background:radial-gradient(closest-side,#fdf6dc 0 9%,rgba(253,246,220,.32) 10%,rgba(253,246,220,0) 70%)}
+@keyframes pulse{50%{transform:scale(1.08)}}
+.stars{inset:0}
+.stars::before,.stars::after{content:"";position:absolute;inset:0;background-size:230px 230px;animation:tw 3.6s ease-in-out infinite alternate;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='230' height='230'%3E%3Cg fill='%23fff'%3E%3Ccircle cx='20' cy='30' r='1.1'/%3E%3Ccircle cx='80' cy='14' r='.8'/%3E%3Ccircle cx='140' cy='48' r='1.3'/%3E%3Ccircle cx='200' cy='22' r='.9'/%3E%3Ccircle cx='48' cy='96' r='.8'/%3E%3Ccircle cx='112' cy='118' r='1.2'/%3E%3Ccircle cx='176' cy='92' r='.7'/%3E%3Ccircle cx='216' cy='150' r='1.1'/%3E%3Ccircle cx='30' cy='170' r='1.2'/%3E%3Ccircle cx='92' cy='196' r='.8'/%3E%3Ccircle cx='156' cy='178' r='1'/%3E%3C/g%3E%3C/svg%3E")}
+.stars::after{background-position:115px 70px;animation-delay:-1.8s}
+@keyframes tw{from{opacity:.95}to{opacity:.25}}
+.clouds{inset:0}
+.clouds b{position:absolute;display:block;width:340px;height:130px;animation:drift linear infinite;
+  background:radial-gradient(ellipse 112px 52px at 32% 62%,var(--cl) 30%,transparent 100%),radial-gradient(ellipse 132px 64px at 55% 45%,var(--cl) 30%,transparent 100%),radial-gradient(ellipse 100px 46px at 76% 64%,var(--cl) 30%,transparent 100%)}
+.clouds b:nth-child(1){top:4%;animation-duration:80s;animation-delay:-20s}
+.clouds b:nth-child(2){top:26%;animation-duration:110s;animation-delay:-70s;scale:.75}
+.clouds b:nth-child(3){top:-4%;animation-duration:95s;animation-delay:-55s;scale:1.25}
+.clouds b:nth-child(4){top:14%;animation-duration:130s;animation-delay:-100s;scale:1.1}
+.clouds b:nth-child(5){top:38%;animation-duration:120s;animation-delay:-30s;scale:.9}
+@keyframes drift{from{left:-360px}to{left:100%}}
+.rain{inset:-35% -25%;transform:rotate(11deg)}
+.rain::before,.rain::after{content:"";position:absolute;inset:0;animation:fall linear infinite;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cg stroke='%23fff' stroke-width='1.3' stroke-linecap='round' opacity='.75'%3E%3Cpath d='M12 8v26M58 60v30M96 12v22M140 84v30M30 118v26M118 138v24M168 20v26M76 150v22'/%3E%3C/g%3E%3C/svg%3E")}
+.rain::before{--tile:180px;background-size:180px 180px;animation-duration:.6s}
+.rain::after{--tile:120px;background-size:120px 120px;animation-duration:.85s;opacity:.4}
+.snow{inset:0}
+.snow::before,.snow::after{content:"";position:absolute;inset:-6% -20px 0;animation:fall linear infinite,sway 5s ease-in-out infinite alternate;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cg fill='%23fff' opacity='.92'%3E%3Ccircle cx='20' cy='30' r='2.4'/%3E%3Ccircle cx='70' cy='10' r='1.4'/%3E%3Ccircle cx='120' cy='50' r='3'/%3E%3Ccircle cx='170' cy='20' r='1.8'/%3E%3Ccircle cx='40' cy='110' r='1.6'/%3E%3Ccircle cx='95' cy='95' r='2.6'/%3E%3Ccircle cx='150' cy='120' r='1.5'/%3E%3Ccircle cx='185' cy='170' r='2.4'/%3E%3Ccircle cx='15' cy='180' r='2'/%3E%3Ccircle cx='75' cy='160' r='1.3'/%3E%3Ccircle cx='125' cy='185' r='2.8'/%3E%3C/g%3E%3C/svg%3E")}
+.snow::before{--tile:200px;background-size:200px 200px;animation-duration:9s,5s}
+.snow::after{--tile:130px;background-size:130px 130px;animation-duration:15s,7s;opacity:.6}
+@keyframes fall{from{background-position:0 0}to{background-position:0 var(--tile)}}
+@keyframes sway{from{transform:translateX(-10px)}to{transform:translateX(10px)}}
+.fog{inset:0;background:radial-gradient(120% 55% at 50% 112%,rgba(255,255,255,.42),transparent 70%)}
+/* 어떤 날씨에 어떤 겹이 보이는지 */
+#root[data-t="day"][data-w="clear"] .sun{opacity:1}
+#root[data-t="day"][data-w="partly"] .sun{opacity:.8}
+#root[data-t="sunset"][data-w="clear"] .sset{opacity:1}
+#root[data-t="sunset"][data-w="partly"] .sset{opacity:.85}
+#root[data-t="night"][data-w="clear"] .moon,#root[data-t="night"][data-w="clear"] .stars{opacity:1}
+#root[data-t="night"][data-w="partly"] .moon,#root[data-t="night"][data-w="partly"] .stars{opacity:.7}
+#root[data-w="partly"] .clouds,#root[data-w="cloudy"] .clouds,#root[data-w="rain"] .clouds,#root[data-w="snow"] .clouds{opacity:1}
+#root[data-w="partly"] .clouds b:nth-child(n+3){display:none}
+#root[data-w="rain"] .rain{opacity:1}
+#root[data-w="snow"] .snow{opacity:1}
+#root[data-w="rain"] .fog,#root[data-w="snow"] .fog{opacity:1}
+#root[data-w="cloudy"] .fog{opacity:.6}
+#root[data-t="night"] .fog{filter:brightness(.5)}
+.scene.sm .sun{scale:.72;transform-origin:100% 0}
+.scene.sm .sset{scale:.6}
+.scene.sm .clouds b{zoom:.6}
+@media (prefers-reduced-motion:reduce){.scene *,.scene *::before,.scene *::after{animation:none!important}}
+
+/* ---------- 공통 부품 ---------- */
+.frame{position:relative;overflow:hidden;border-radius:22px;box-shadow:0 22px 46px -24px rgba(20,50,100,.55),0 0 0 1px rgba(0,0,0,.07);font-family:'Pretendard Variable',Pretendard,system-ui,sans-serif;color:#10233f;background:#dfeaf5}
+.ph{position:relative;display:block;background:#b9c4d0 center/cover no-repeat;flex-shrink:0}
+.p1{background-image:url(https://picsum.photos/id/431/600/450)}
+.p2{background-image:url(https://picsum.photos/id/838/600/450)}
+.p3{background-image:url(https://picsum.photos/id/331/600/450)}
+.p4{background-image:url(https://picsum.photos/id/643/600/450)}
+.p5{background-image:url(https://picsum.photos/id/167/600/450)}
+.p6{background-image:url(https://picsum.photos/id/266/600/450)}
+.p7{background-image:url(https://picsum.photos/id/124/600/450)}
+.wx{width:1em;height:1em;vertical-align:-.14em;flex-shrink:0}
+.ols{font-family:'Outfit','Pretendard Variable',sans-serif;font-weight:300;letter-spacing:.02em;line-height:.9}
+
+/* ① 첫 화면 */
+.land{display:grid;grid-template-columns:40% 1fr;height:540px}
+.lp{position:relative;min-width:0;color:var(--pfg);transition:color 1s}
+.lpc{position:relative;z-index:2;height:100%;padding:38px 32px 22px;display:flex;flex-direction:column}
+.lp .ols{font-size:88px;font-weight:200;text-shadow:0 2px 22px rgba(20,60,120,.25)}
+.tag{text-transform:uppercase;letter-spacing:.34em;font-size:10px;font-weight:500;margin-top:8px}
+.intro{margin:18px 0 20px;font-size:14px;line-height:1.75}
+.cta{align-self:flex-start;display:inline-flex;gap:8px;align-items:center;font-size:13.5px;font-weight:600;padding:10px 18px;border-radius:999px;background:var(--glass);border:1px solid var(--glass-bd);backdrop-filter:blur(12px)}
+.wnow{position:absolute;top:18px;right:18px;z-index:3;display:flex;gap:6px;align-items:center;font-size:11px;padding:5px 11px;border-radius:999px;background:var(--glass);border:1px solid var(--glass-bd);backdrop-filter:blur(10px)}
+.recent{margin-top:auto;display:flex;flex-direction:column;gap:7px}
+.recent h5{margin:0 0 2px;font-size:11px;font-weight:600}
+.ritem{display:flex;gap:11px;align-items:center;min-width:0;background:var(--glass);border:1px solid var(--glass-bd);border-radius:14px;padding:5px 12px 5px 5px;backdrop-filter:blur(10px)}
+.ritem .ph{width:40px;height:40px;border-radius:10px}
+.ritem > div{min-width:0;flex:1}
+.ritem b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ritem small{display:block;font-size:11px;color:var(--psub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ritem .wx{font-size:17px}
+.foot{margin-top:12px;font-size:11px;color:var(--psub)}
+.mp{position:relative;overflow:hidden;min-width:0}
+.art{position:absolute;inset:0}
+.art svg{width:100%;height:100%;display:block}
+.m-land{fill:#e8eff6}.m-water{fill:#b7d3ec}.m-park{fill:#cde4d6}
+.m-road{stroke:#fff;fill:none;stroke-linecap:round}.m-minor{stroke:#f3f7fb;fill:none;stroke-linecap:round}
+.pin{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;z-index:1}
+.pin .wxi{display:grid;place-items:center;width:31px;height:31px;border-radius:50%;font-size:16px;color:#2d5f9e;background:rgba(255,255,255,.74);backdrop-filter:blur(6px);box-shadow:0 2px 10px rgba(30,70,130,.28),inset 0 0 0 1px rgba(255,255,255,.95)}
+.pin.on{z-index:2}
+.pin.on .wxi{width:38px;height:38px;font-size:20px;background:#fff;color:#1f6fff;box-shadow:0 0 0 5px rgba(255,255,255,.5),0 6px 16px rgba(30,70,130,.35)}
+.pin .cnt{position:absolute;right:-5px;top:-5px;min-width:16px;height:16px;border-radius:8px;background:#1f6fff;color:#fff;font-size:10px;font-weight:700;display:grid;place-items:center;padding:0 4px}
+.pcard{position:absolute;left:50%;bottom:calc(100% + 12px);transform:translateX(-50%);width:190px;padding:8px;border-radius:18px;background:rgba(255,255,255,.72);backdrop-filter:blur(16px) saturate(1.3);border:1px solid rgba(255,255,255,.95);box-shadow:0 16px 34px -12px rgba(30,70,130,.5);display:block;color:#10233f}
+.pcard .ph{height:108px;border-radius:11px}
+.pcard b{display:block;font-size:13.5px;margin-top:8px}
+.pcard small{display:block;font-size:11px;color:#4d6585}
+
+/* ② 모바일 글 화면 */
+.phone{position:relative;width:274px;height:540px;margin:0 auto;border-radius:40px;overflow:hidden;border:7px solid #1c1c1e;box-shadow:0 22px 46px -24px rgba(0,0,0,.55);color:var(--card-fg)}
+.mwrap{position:relative;z-index:2;height:100%;display:flex;flex-direction:column;padding:14px 12px 12px;gap:10px}
+.mtop{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--pfg)}
+.mx{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--glass);border:1px solid var(--glass-bd);backdrop-filter:blur(10px)}
+.mphoto{height:178px;border-radius:18px;box-shadow:0 12px 26px -12px rgba(0,0,0,.5)}
+.count{position:absolute;right:8px;top:8px;font-size:10px;padding:2px 8px;border-radius:999px;background:rgba(0,0,0,.45);color:#fff}
+.mcard{flex:1;min-height:0;overflow:hidden;border-radius:18px;padding:12px 13px;background:var(--card-bg);border:1px solid var(--card-bd);backdrop-filter:blur(18px) saturate(1.2);transition:background 1s,color 1s}
+.mcard h4{margin:8px 0 5px;font-size:16px}
+.mcard p{margin:0;font-size:12px;line-height:1.7;color:var(--card-sub)}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chips span{display:inline-flex;gap:4px;align-items:center;font-size:10.5px;padding:3px 9px;border-radius:999px;background:var(--chip);border:1px solid var(--card-bd)}
+.mplayer{display:flex;gap:10px;align-items:center;padding:6px 12px 6px 6px;border-radius:999px;background:var(--card-bg);border:1px solid var(--card-bd);backdrop-filter:blur(18px)}
+.mplayer .ph{width:34px;height:34px;border-radius:50%}
+.mplayer div{flex:1;min-width:0}
+.mplayer b{display:block;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mplayer small{display:block;font-size:10px;color:var(--card-sub)}
+
+/* ③ 글을 열었을 때 (PC) */
+.post{height:620px;display:grid;place-items:center}
+.pm{position:relative;z-index:2;width:min(920px,84%);height:500px;display:grid;grid-template-columns:52% 1fr;border-radius:24px;overflow:hidden;color:var(--card-fg);background:var(--card-bg);border:1px solid var(--card-bd);backdrop-filter:blur(20px) saturate(1.2);box-shadow:0 30px 60px -26px rgba(0,0,0,.6);transition:background 1s,color 1s}
+.pmphoto{margin:12px 0 12px 12px;border-radius:16px}
+.nav{position:absolute;top:50%;width:32px;height:32px;margin-top:-16px;border-radius:50%;border:0;background:rgba(255,255,255,.75);color:#10233f;font-size:16px;display:grid;place-items:center}
+.nav.pv{left:10px}.nav.nx{right:10px}
+.dots{position:absolute;left:0;right:0;bottom:10px;text-align:center;font-size:8px;letter-spacing:4px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+.pmbody{padding:22px 22px 18px;display:flex;flex-direction:column;min-width:0}
+.pmbody h3{margin:12px 0 8px;font-size:22px;font-weight:600;line-height:1.3}
+.pmbody p{margin:0;font-size:13.5px;line-height:1.8;color:var(--card-sub)}
+.music{margin-top:auto;display:flex;gap:14px;align-items:stretch;padding:10px;border-radius:18px;background:var(--chip);border:1px solid var(--card-bd)}
+.yt{width:150px;height:150px;border-radius:12px;display:grid;place-items:center;overflow:hidden}
+.yt::before{content:"";position:absolute;inset:0;background:rgba(0,0,0,.28)}
+.yt i{position:relative;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.9);display:grid;place-items:center;color:#10233f;font-size:13px}
+.yt em{position:absolute;left:8px;bottom:6px;font-size:9px;color:#fff;letter-spacing:.04em}
+.mi{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:2px}
+.mi small{font-size:10.5px;color:var(--card-sub);display:flex;gap:5px;align-items:center}
+.mi b{font-size:16px}
+.mi span{font-size:12px;color:var(--card-sub)}
+.vol{display:flex;gap:10px;align-items:center;margin-top:10px;font-size:13px}
+.bar{flex:1;height:4px;border-radius:2px;background:var(--card-bd);position:relative}
+.bar::after{content:"";position:absolute;left:0;top:0;bottom:0;width:62%;border-radius:2px;background:currentColor}
+.eq{display:inline-flex;gap:2px;align-items:flex-end;height:11px}
+.eq i{width:2.5px;background:currentColor;border-radius:1px;animation:eq 1s ease-in-out infinite}
+.eq i:nth-child(2){animation-delay:.2s}.eq i:nth-child(3){animation-delay:.45s}
+@keyframes eq{0%,100%{height:3px}50%{height:11px}}
+.close{position:absolute;top:18px;right:20px;z-index:3;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-size:14px;color:var(--pfg);background:var(--glass);border:1px solid var(--glass-bd);backdrop-filter:blur(10px)}
+
+/* ④ 블로그 목록 */
+.blog{height:500px;display:flex;flex-direction:column;background:linear-gradient(180deg,#cfe3f8,#eaf2fb)}
+.bh{display:flex;align-items:center;gap:14px;padding:16px 20px 12px}
+.bh .ols{font-size:30px}
+.boards{display:flex;gap:4px;padding:3px;border-radius:999px;background:rgba(255,255,255,.5);border:1px solid rgba(255,255,255,.9);margin-right:auto}
+.boards a{padding:3px 11px;border-radius:999px;font-size:12px;color:#4d6585}
+.boards a.on{background:#fff;color:#10233f;font-weight:700;box-shadow:0 2px 8px -2px rgba(30,70,130,.35)}
+.link{font-size:11.5px;color:#4d6585;white-space:nowrap}
+.btn{font-size:11.5px;font-weight:700;color:#fff;background:#1f6fff;border-radius:999px;padding:5px 12px;white-space:nowrap}
+.posts{flex:1;overflow:hidden;padding:4px 20px 0;display:grid;gap:9px;align-content:start}
+.pi{display:grid;grid-template-columns:92px 1fr auto;gap:14px;align-items:center;min-width:0;background:rgba(255,255,255,.6);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.9);border-radius:16px;padding:7px 14px 7px 7px}
+.pi .ph{width:92px;height:68px;border-radius:10px}
+.pi > div{min-width:0}
+.pi b{display:block;font-size:14px}
+.pi p{margin:1px 0 2px;font-size:12px;color:#4d6585;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pi small{display:block;font-size:11px;color:#6d83a1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wchip{display:flex;gap:5px;align-items:center;font-size:12px;font-weight:600;padding:5px 10px;border-radius:999px;color:#fff;background:linear-gradient(135deg,#4d9bf0,#8ec5f7)}
+.wchip.c-snow{background:linear-gradient(135deg,#9fb4c9,#d5e0ea);color:#2b4666}
+.wchip.c-rain{background:linear-gradient(135deg,#40546e,#7f93a9)}
+.wchip.c-dusk{background:linear-gradient(135deg,#7a5aa8,#f08a5d 70%,#f9c784)}
+.wchip.c-night{background:linear-gradient(135deg,#0d1533,#34427a)}
+
+/* ⑤ 글쓰기 */
+.write{height:500px}
+.wf{position:relative;z-index:2;height:100%;padding:18px 20px;display:grid;grid-template-columns:1fr 196px;gap:16px;color:var(--card-fg)}
+.wcard{border-radius:18px;padding:14px 16px;background:var(--card-bg);border:1px solid var(--card-bd);backdrop-filter:blur(18px) saturate(1.2);display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0;overflow:hidden;transition:background 1s,color 1s}
+.fr{display:grid;grid-template-columns:54px 1fr;gap:10px;align-items:center;font-size:12px}
+.fr > label{color:var(--card-sub);font-size:11px}
+.in{display:flex;gap:6px;align-items:center;min-width:0;padding:6px 10px;border-radius:10px;background:var(--chip);border:1px solid var(--card-bd);font-size:12px;white-space:nowrap;overflow:hidden}
+.in .ok{margin-left:auto;font-size:10.5px;color:var(--card-sub);flex-shrink:0}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.opt{display:flex;gap:4px;flex-wrap:wrap}
+.opt span{display:inline-flex;gap:4px;align-items:center;padding:4px 9px;border-radius:999px;font-size:11px;background:var(--chip);border:1px solid var(--card-bd)}
+.opt span.on{background:var(--card-fg);color:#1b2c47;border-color:transparent;font-weight:700}
+#root[data-t="day"]:not([data-w="rain"]) .opt span.on{color:#fff}
+.ta{flex:1;min-height:0;align-items:flex-start;white-space:normal;line-height:1.6;color:var(--card-sub)}
+.pg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.pg .ph{aspect-ratio:1;border-radius:10px}
+.pg .add{aspect-ratio:1;border-radius:10px;border:1.5px dashed var(--card-bd);display:grid;place-items:center;font-size:20px;color:var(--card-sub)}
+.pg em{position:absolute;left:5px;top:5px;font-size:9px;padding:1px 6px;border-radius:999px;background:#1f6fff;color:#fff}
+.submit{margin-top:auto;text-align:center;font-weight:700;font-size:13px;padding:9px;border-radius:999px;background:#1f6fff;color:#fff}
+.wcard h6{margin:0;font-size:11px;color:var(--card-sub);font-weight:600}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3L17 7M7 17l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-part" viewBox="0 0 24 24"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 1.8v1.6M1.8 8h1.600M3.600 3.600l1.100 1.100M12.400 3.600l-1.100 1.100" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M9.500 20h8a3.600 3.600 0 0 0 .5-7.160A4.900 4.900 0 0 0 9 11.800 3.900 3.900 0 0 0 9.500 20Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5h9.5a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 6.6 9.9 4.3 4.3 0 0 0 7 18.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-rain" viewBox="0 0 24 24"><path d="M7 15h9.5a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 6.6 6.4 4.3 4.3 0 0 0 7 15Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.5 18l-1 3M12.5 18l-1 3M16.5 18l-1 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-snow" viewBox="0 0 24 24"><path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="11" r="2.1" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.500" cy="18" r="2.500" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="16.500" cy="16" r="2.500" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+</svg>
+
+<header class="top">
+  <div>
+    <h1>하늘 유리 · 디테일</h1>
+    <p>날씨와 시간대를 눌러 보세요. 아래 화면이 전부 같이 바뀌어요.</p>
+  </div>
+  <div class="ctl">
+    <span>날씨<span class="seg" id="segW"></span></span>
+    <span>시간대 <span class="badge">제안</span><span class="seg" id="segT"></span></span>
+  </div>
+</header>
+
+<main id="root" data-w="clear" data-t="day">
+
+  <div class="cols a">
+    <figure class="view">
+      <figcaption>① 첫 화면 (PC) <span>· 왼쪽 하늘은 지금 지도에 떠 있는 글의 날씨를 따라 서서히 바뀌어요</span></figcaption>
+      <div class="frame land">
+        <aside class="lp">
+          <div class="scene sm" data-scene></div>
+          <div class="wnow"><svg class="wx" viewBox="0 0 24 24"><use data-f="icon" href="#i-sun"/></svg> <span data-f="wname">맑음</span> · 지금 보는 글의 날씨</div>
+          <div class="lpc">
+            <span class="ols">OLS</span>
+            <span class="tag">Our Love Story</span>
+            <p class="intro">함께 걸은 날들을<br>지도 위에 하나씩 남겨요.</p>
+            <a class="cta">블로그 보기 →</a>
+            <div class="recent">
+              <h5>최근 기록</h5>
+              <div class="ritem"><span class="ph p1"></span><div><b>성수동 카페 데이트</b><small>12.20 · 어니언 성수</small></div><svg class="wx" viewBox="0 0 24 24"><use href="#i-sun"/></svg></div>
+              <div class="ritem"><span class="ph p2"></span><div><b>첫눈 오던 날</b><small>12.07 · 경의선숲길</small></div><svg class="wx" viewBox="0 0 24 24"><use href="#i-snow"/></svg></div>
+              <div class="ritem"><span class="ph p3"></span><div><b>비 오는 날 전시회</b><small>11.23 · 국립현대미술관</small></div><svg class="wx" viewBox="0 0 24 24"><use href="#i-rain"/></svg></div>
+            </div>
+            <div class="foot">로그인</div>
+          </div>
+        </aside>
+        <div class="mp">
+          <div class="art" data-art></div>
+          <span class="pin" style="left:20%;top:28%"><span class="wxi"><svg class="wx" viewBox="0 0 24 24"><use href="#i-snow"/></svg></span></span>
+          <span class="pin" style="left:70%;top:20%"><span class="wxi"><svg class="wx" viewBox="0 0 24 24"><use href="#i-rain"/></svg></span></span>
+          <span class="pin" style="left:84%;top:62%"><span class="wxi"><svg class="wx" viewBox="0 0 24 24"><use href="#i-cloud"/></svg></span><span class="cnt">3</span></span>
+          <span class="pin" style="left:28%;top:84%"><span class="wxi"><svg class="wx" viewBox="0 0 24 24"><use href="#i-sun"/></svg></span></span>
+          <span class="pin" style="left:64%;top:88%"><span class="wxi"><svg class="wx" viewBox="0 0 24 24"><use href="#i-part"/></svg></span></span>
+          <span class="pin on" style="left:50%;top:66%"><span class="wxi"><svg class="wx" viewBox="0 0 24 24"><use data-f="icon" href="#i-sun"/></svg></span>
+            <span class="pcard"><span class="ph p1" data-f="photo"></span><b data-f="title">성수동 카페 데이트</b><small><span data-f="date">2026.12.20</span> · <span data-f="wname">맑음</span></small><small data-f="place">어니언 성수</small></span>
+          </span>
+        </div>
+      </div>
+    </figure>
+
+    <figure class="view">
+      <figcaption>② 글 화면 (모바일) <span>· 화면 전체</span></figcaption>
+      <div class="phone">
+        <div class="scene sm" data-scene></div>
+        <div class="mwrap">
+          <div class="mtop"><span class="mx">✕</span><span data-f="date">2026.12.20</span><span style="width:30px"></span></div>
+          <div class="mphoto ph p1" data-f="photo"><span class="count">1 / 4</span></div>
+          <div class="mcard">
+            <div class="chips"><span><svg class="wx" viewBox="0 0 24 24"><use href="#i-pin"/></svg><i data-f="place">어니언 성수</i></span><span><svg class="wx" viewBox="0 0 24 24"><use data-f="icon" href="#i-sun"/></svg><i data-f="wline">맑음 · 3°</i></span></div>
+            <h4 data-f="title">성수동 카페 데이트</h4>
+            <p data-f="text"></p>
+          </div>
+          <div class="mplayer"><span class="ph p5"></span><div><b data-f="song">Love Lee</b><small data-f="artist">AKMU</small></div><span class="eq"><i></i><i></i><i></i></span><span>❚❚</span></div>
+        </div>
+      </div>
+    </figure>
+  </div>
+
+  <figure class="view">
+    <figcaption>③ 글을 열었을 때 (PC) <span>· 날씨가 화면 전체를 덮고, 노래가 서서히 커져요. 밝은 날은 밝은 유리, 어두운 날은 어두운 유리 카드예요</span></figcaption>
+    <div class="frame post">
+      <div class="scene" data-scene></div>
+      <span class="close">✕</span>
+      <div class="pm">
+        <div class="pmphoto ph p1" data-f="photo"><button class="nav pv">‹</button><button class="nav nx">›</button><span class="count">1 / 4</span><span class="dots">● ○ ○ ○</span></div>
+        <div class="pmbody">
+          <div class="chips"><span data-f="date">2026.12.20</span><span><svg class="wx" viewBox="0 0 24 24"><use href="#i-pin"/></svg><i data-f="place">어니언 성수</i></span><span><svg class="wx" viewBox="0 0 24 24"><use data-f="icon" href="#i-sun"/></svg><i data-f="wline">맑음 · 3°</i></span></div>
+          <h3 data-f="title">성수동 카페 데이트</h3>
+          <p data-f="text"></p>
+          <div class="music">
+            <div class="yt ph p5"><i>❚❚</i><em>YouTube 화면</em></div>
+            <div class="mi">
+              <small><svg class="wx" viewBox="0 0 24 24"><use href="#i-note"/></svg> 오늘의 노래 <span class="eq"><i></i><i></i><i></i></span></small>
+              <b data-f="song">Love Lee</b>
+              <span data-f="artist">AKMU</span>
+              <div class="vol"><span>❚❚</span><span class="bar"></span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </figure>
+
+  <div class="cols b">
+    <figure class="view">
+      <figcaption>④ 블로그 목록 <span>· 읽기 편하게 차분한 하늘색으로 고정, 날씨는 글마다 칩으로만</span></figcaption>
+      <div class="frame blog">
+        <header class="bh"><span class="ols">OLS</span><nav class="boards"><a class="on">전체</a><a>데이트</a><a>여행</a><a>맛집</a><a>기념일</a></nav><span class="link">지도로</span><span class="btn">글쓰기</span></header>
+        <div class="posts">
+          <article class="pi"><span class="ph p1"></span><div><b>성수동 카페 데이트</b><p>햇살이 좋아서 창가 자리에 오래 앉아 있었다.</p><small>2026.12.20 · 어니언 성수 · 데이트</small></div><span class="wchip"><svg class="wx" viewBox="0 0 24 24"><use href="#i-sun"/></svg> 3°</span></article>
+          <article class="pi"><span class="ph p2"></span><div><b>첫눈 오던 날</b><p>걷다가 갑자기 눈이 내려서 둘 다 멈춰 섰다.</p><small>2026.12.07 · 경의선숲길 · 데이트</small></div><span class="wchip c-snow"><svg class="wx" viewBox="0 0 24 24"><use href="#i-snow"/></svg> -1°</span></article>
+          <article class="pi"><span class="ph p3"></span><div><b>비 오는 날 전시회</b><p>우산 하나를 같이 쓰고 걸었다.</p><small>2026.11.23 · 국립현대미술관 서울 · 데이트</small></div><span class="wchip c-rain"><svg class="wx" viewBox="0 0 24 24"><use href="#i-rain"/></svg> 7°</span></article>
+          <article class="pi"><span class="ph p4"></span><div><b>노을 보러 간 날</b><p>해가 다 질 때까지 아무 말 없이 앉아 있었다.</p><small>2026.10.31 · 반포한강공원 · 데이트</small></div><span class="wchip c-dusk"><svg class="wx" viewBox="0 0 24 24"><use href="#i-part"/></svg> 14°</span></article>
+          <article class="pi"><span class="ph p7"></span><div><b>제주 첫 여행</b><p>바다 색이 사진보다 훨씬 예뻤다.</p><small>2026.05.02 · 협재 해수욕장 · 여행</small></div><span class="wchip"><svg class="wx" viewBox="0 0 24 24"><use href="#i-sun"/></svg> 21°</span></article>
+        </div>
+      </div>
+    </figure>
+
+    <figure class="view">
+      <figcaption>⑤ 글쓰기 (로그인한 두 분만) <span>· 날씨를 고르면 배경이 바로 바뀌어서 미리 볼 수 있어요</span></figcaption>
+      <div class="frame write">
+        <div class="scene" data-scene></div>
+        <div class="wf">
+          <div class="wcard">
+            <div class="two">
+              <div class="fr"><label>게시판</label><div class="in">데이트 ▾</div></div>
+              <div class="fr"><label>날짜</label><div class="in" data-f="date">2026.12.20</div></div>
+            </div>
+            <div class="fr"><label>제목</label><div class="in" data-f="title">성수동 카페 데이트</div></div>
+            <div class="fr"><label>장소</label><div class="in"><svg class="wx" viewBox="0 0 24 24"><use href="#i-pin"/></svg><span data-f="place">어니언 성수</span><span class="ok">검색해서 선택</span></div></div>
+            <div class="fr"><label>날씨</label><div class="opt" id="optW"></div></div>
+            <div class="fr"><label>시간대</label><div class="opt" id="optT"></div></div>
+            <div class="fr"><label>노래</label><div class="in"><svg class="wx" viewBox="0 0 24 24"><use href="#i-note"/></svg>youtu.be/…<span class="ok">✓ 재생 가능 · <i data-f="song">Love Lee</i></span></div></div>
+            <div class="in ta" data-f="text"></div>
+          </div>
+          <div class="wcard">
+            <h6>사진 (끌어서 순서 변경)</h6>
+            <div class="pg"><span class="ph p1" data-f="photo"><em>대표</em></span><span class="ph p5"></span><span class="ph p7"></span><span class="add">+</span></div>
+            <div class="submit">올리기</div>
+          </div>
+        </div>
+      </div>
+    </figure>
+  </div>
+</main>
+
+<template id="mapArt">
+  <svg viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <rect class="m-land" width="800" height="600"/>
+    <path class="m-park" d="M70 60q80-50 150 0q50 60-10 115q-90 40-150-10q-40-50 10-105z"/>
+    <path class="m-park" d="M560 400q70-35 125 5q35 50-15 90q-80 30-125-15q-25-45 15-80z"/>
+    <path class="m-park" d="M330 470q50-20 80 10q15 35-20 55q-50 15-75-15q-10-30 15-50z"/>
+    <path class="m-water" d="M-20 330C140 270 250 390 410 345S690 240 820 300L820 372C690 318 560 420 410 420S140 350-20 400Z"/>
+    <g class="m-minor" stroke-width="4">
+      <path d="M0 90L800 60"/><path d="M0 250L300 225"/><path d="M420 215L800 180"/><path d="M0 520L800 495"/>
+      <path d="M90 0L130 600"/><path d="M330 0L345 320"/><path d="M360 430L375 600"/><path d="M620 0L590 280"/>
+      <path d="M640 380L660 600"/><path d="M740 0L770 600"/><path d="M150 300L300 280"/><path d="M430 130L600 115"/>
+    </g>
+    <g class="m-road" stroke-width="9">
+      <path d="M0 170L800 125"/><path d="M210 0L270 600"/><path d="M520 0L470 600"/><path d="M0 570L800 545"/>
+      <path d="M660 0C700 170 760 230 800 250"/>
+    </g>
+  </svg>
+</template>
+
+<script>
+(function () {
+  var W = [
+    { k: 'clear', name: '맑음', icon: 'sun' },
+    { k: 'partly', name: '구름 조금', icon: 'part' },
+    { k: 'cloudy', name: '흐림', icon: 'cloud' },
+    { k: 'rain', name: '비', icon: 'rain' },
+    { k: 'snow', name: '눈', icon: 'snow' }
+  ];
+  var T = [{ k: 'day', name: '낮' }, { k: 'sunset', name: '노을' }, { k: 'night', name: '밤' }];
+  var POSTS = {
+    clear: { p: 'p1', title: '성수동 카페 데이트', date: '2026.12.20', place: '어니언 성수', temp: '3°', text: '햇살이 좋아서 창가 자리에 오래 앉아 있었다. 커피가 식는 줄도 모르고 한참을 떠들었다.', song: 'Love Lee', artist: 'AKMU' },
+    partly: { p: 'p4', title: '노을 보러 간 날', date: '2026.10.31', place: '반포한강공원', temp: '14°', text: '해가 다 질 때까지 아무 말 없이 앉아 있었다. 구름 사이로 번지는 색이 계속 바뀌었다.', song: '밤편지', artist: '아이유' },
+    cloudy: { p: 'p6', title: '겨울 바다', date: '2026.01.17', place: '해운대 해수욕장', temp: '2°', text: '흐린 날의 바다는 생각보다 조용했다. 따뜻한 캔커피 하나를 나눠 마셨다.', song: '오르트구름', artist: '윤하' },
+    rain: { p: 'p3', title: '비 오는 날 전시회', date: '2026.11.23', place: '국립현대미술관 서울', temp: '7°', text: '우산 하나를 같이 쓰고 걸었다. 전시보다 창밖 빗소리가 더 기억에 남는 날.', song: '비도 오고 그래서', artist: '헤이즈' },
+    snow: { p: 'p2', title: '첫눈 오던 날', date: '2026.12.07', place: '경의선숲길', temp: '-1°', text: '걷다가 갑자기 눈이 내려서 둘 다 멈춰 섰다. 올해 첫눈을 같이 봤다.', song: '눈사람', artist: '정승환' }
+  };
+  var root = document.getElementById('root');
+  function ico(id) { return '<svg class="wx" viewBox="0 0 24 24"><use href="#i-' + id + '"/></svg>'; }
+
+  // 하늘 장면과 지도 그림 채우기
+  var LAYERS = '<i class="l stars"></i><i class="l sun"></i><i class="l sset"></i><i class="l moon"></i><i class="l clouds"><b></b><b></b><b></b><b></b><b></b></i><i class="l rain"></i><i class="l snow"></i><i class="l fog"></i>';
+  document.querySelectorAll('[data-scene]').forEach(function (s) { s.innerHTML = LAYERS; });
+  var art = document.getElementById('mapArt');
+  document.querySelectorAll('[data-art]').forEach(function (slot) { slot.appendChild(art.content.cloneNode(true)); });
+
+  var segW = document.getElementById('segW'), segT = document.getElementById('segT');
+  var optW = document.getElementById('optW'), optT = document.getElementById('optT');
+  segW.innerHTML = W.map(function (w) { return '<button data-w="' + w.k + '" data-choice="weather-' + w.k + '">' + ico(w.icon) + w.name + '</button>'; }).join('');
+  segT.innerHTML = T.map(function (t) { return '<button data-t="' + t.k + '" data-choice="time-' + t.k + '">' + t.name + '</button>'; }).join('');
+
+  function apply() {
+    var wk = root.dataset.w, tk = root.dataset.t;
+    var w = W.filter(function (x) { return x.k === wk; })[0], p = POSTS[wk];
+    var vals = { title: p.title, date: p.date, place: p.place, text: p.text, song: p.song, artist: p.artist, wname: w.name, wline: w.name + ' · ' + p.temp };
+    document.querySelectorAll('[data-f]').forEach(function (el) {
+      var f = el.dataset.f;
+      if (f === 'icon') el.setAttribute('href', '#i-' + w.icon);
+      else if (f === 'photo') el.className = el.className.replace(/\bp[1-7]\b/, p.p);
+      else if (vals[f] !== undefined) el.textContent = vals[f];
+    });
+    segW.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.dataset.w === wk); });
+    segT.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.dataset.t === tk); });
+    optW.innerHTML = W.map(function (x) { return '<span class="' + (x.k === wk ? 'on' : '') + '">' + ico(x.icon) + x.name + '</span>'; }).join('') + '<span>' + p.temp + ' · 자동 입력</span>';
+    optT.innerHTML = T.map(function (x) { return '<span class="' + (x.k === tk ? 'on' : '') + '">' + x.name + '</span>'; }).join('');
+  }
+  segW.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { root.dataset.w = b.dataset.w; apply(); } });
+  segT.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { root.dataset.t = b.dataset.t; apply(); } });
+  apply();
+  window.__set = function (w, t) { root.dataset.w = w; root.dataset.t = t; apply(); };
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OLS 첫 화면 움직임 시험판</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.css">
+<style>
+:root{--bg:#f4f4f6;--panel:#fff;--line:#dcdce1;--ink:#1d1d1f;--sub:#77777d;--chip:#ececf0;--accent:#0071e3;--pin:#4b4b52;--shadow:0 10px 30px rgba(0,0,0,.18)}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:system-ui,-apple-system,"Malgun Gothic",sans-serif;background:var(--bg);color:var(--ink);display:flex;flex-direction:column;overflow:hidden;line-height:1.45}
+button{font:inherit;color:inherit}
+
+.bar{flex-shrink:0;display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1.25rem;padding:.6rem 1rem;background:var(--panel);border-bottom:1px solid var(--line);font-size:.82rem}
+.bar strong{font-size:.92rem}
+.bar .muted{color:var(--sub)}
+.bar .grow{flex:1}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;vertical-align:middle;margin-left:.35rem}
+.seg button{border:0;background:none;padding:.3rem .85rem;font-size:.8rem;cursor:pointer;color:var(--sub)}
+.seg button.on{background:var(--ink);color:#fff}
+
+.stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+.app{position:relative;width:100%;height:100%;display:grid;grid-template-columns:320px 1fr;background:var(--panel);overflow:hidden}
+.stage.mobile{padding:14px}
+.stage.mobile .app{width:390px;height:min(780px,100%);grid-template-columns:1fr;border:4px solid #b9b9c0;border-radius:38px}
+
+.left{padding:2rem 1.5rem 1.25rem;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:1.1rem;min-width:0}
+.stage.mobile .left{display:none}
+.logo{font-size:2.4rem;font-weight:800;letter-spacing:.04em;line-height:1}
+.logo small{display:block;font-size:.72rem;font-weight:500;letter-spacing:.16em;color:var(--sub);margin-top:.45rem}
+.desc{font-size:.88rem;color:var(--sub)}
+.recent{border-top:1px solid var(--line);padding-top:1rem;display:flex;flex-direction:column;gap:.35rem;min-height:0;overflow:auto}
+.recent h4{font-size:.75rem;color:var(--sub);margin-bottom:.3rem}
+.row{display:flex;gap:.7rem;align-items:center;min-width:0;padding:.35rem;border-radius:10px;border:0;background:none;text-align:left;cursor:pointer;width:100%}
+.row:hover{background:var(--chip)}
+.thumb{width:44px;height:44px;border-radius:9px;flex-shrink:0}
+.ph{background:repeating-linear-gradient(45deg,#e4e4e9 0 6px,#f3f3f6 6px 12px);color:var(--sub);display:flex;align-items:center;justify-content:center;font-size:.72rem}
+.row b{display:block;font-size:.86rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row span span{display:block;font-size:.74rem;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row > span:last-child{min-width:0;display:block}
+.login{margin-top:auto;font-size:.75rem;color:var(--sub)}
+
+.mapwrap{position:relative;min-width:0;min-height:0}
+#map{position:absolute;inset:0}
+.pin{width:26px;height:26px;cursor:pointer}
+.pin i{display:block;width:22px;height:22px;margin:2px auto 0;background:var(--pin);border:2px solid #fff;border-radius:50% 50% 50% 0;transform:rotate(-45deg);box-shadow:0 2px 5px rgba(0,0,0,.35);transition:transform .2s,background .2s}
+.pin.on{z-index:3}
+.pin.on i{background:var(--accent);transform:rotate(-45deg) scale(1.25)}
+
+.chipbar{position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:4;display:flex;gap:.5rem;pointer-events:none}
+.stage.mobile .chipbar{top:68px}
+.chip{background:rgba(29,29,31,.82);color:#fff;font-size:.74rem;padding:.35rem .8rem;border-radius:999px;white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.2)}
+.chip.btn{pointer-events:auto;border:0;cursor:pointer;background:var(--panel);color:var(--ink);font-weight:600}
+[hidden]{display:none!important}
+
+.pill{display:none}
+.stage.mobile .pill{display:block;position:absolute;top:14px;left:14px;right:14px;z-index:4;background:var(--panel);border-radius:999px;padding:.55rem 1rem;box-shadow:0 2px 10px rgba(0,0,0,.2);font-size:.66rem;color:var(--sub);letter-spacing:.14em}
+.pill b{font-size:1rem;color:var(--ink);letter-spacing:.04em;margin-right:.5rem}
+
+.sheet{display:none}
+.stage.mobile .sheet{display:block;position:absolute;left:0;right:0;bottom:0;z-index:5;background:var(--panel);border-radius:20px 20px 0 0;padding:.5rem .8rem .7rem;box-shadow:0 -6px 20px rgba(0,0,0,.18)}
+.handle{display:block;width:38px;height:4px;border-radius:2px;background:var(--line);margin:0 auto .45rem}
+.sheet .slot{transition:opacity .25s;min-height:54px}
+.sheet .slot.fade{opacity:0}
+.sheet .more{margin-top:.45rem;padding-top:.45rem;border-top:1px solid var(--line);font-size:.68rem;color:var(--sub);text-align:center}
+.stage.mobile .maplibregl-ctrl-group{display:none}
+.stage.mobile .maplibregl-ctrl-bottom-right{bottom:128px}
+
+.ols-pop .maplibregl-popup-content{padding:.5rem;border-radius:14px;box-shadow:var(--shadow);font-family:inherit;animation:pop .28s ease}
+@keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.card{display:block;width:200px;border:0;background:none;text-align:left;cursor:pointer}
+.card .img{display:flex;height:96px;border-radius:9px;margin-bottom:.45rem}
+.card:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:9px}
+.card b{display:block;font-size:.88rem}
+.card span{display:block;font-size:.75rem;color:var(--sub)}
+
+.modal{position:absolute;inset:0;z-index:30;background:rgba(0,0,0,.5);display:grid;place-items:center}
+.mcard{position:relative;width:min(720px,88%);height:min(420px,80%);background:var(--panel);border-radius:18px;box-shadow:var(--shadow);display:grid;grid-template-columns:55% 1fr;overflow:hidden}
+.stage.mobile .mcard{width:100%;height:100%;border-radius:0;grid-template-columns:1fr;grid-template-rows:46% 1fr}
+.mtext{padding:1.4rem 1.2rem;display:flex;flex-direction:column;gap:.45rem;min-width:0}
+.meta{font-size:.75rem;color:var(--sub)}
+.mtext b{font-size:1.05rem}
+.ln{display:block;height:.5rem;border-radius:4px;background:var(--chip)}
+.hint{font-size:.75rem;color:var(--accent);margin-top:.4rem}
+.player{margin-top:auto;display:flex;justify-content:space-between;border:1px solid var(--line);border-radius:999px;padding:.45rem .9rem;font-size:.8rem}
+.x{position:absolute;top:.6rem;right:.7rem;border:0;background:var(--chip);width:30px;height:30px;border-radius:50%;cursor:pointer;z-index:2}
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <strong>첫 화면 움직임 시험판</strong>
+  <span class="muted">지도 모양과 색은 임시예요. 움직임만 봐주세요. 지도를 만지면 자동 이동이 멈춰요.</span>
+  <span class="grow"></span>
+  <span>화면
+    <span class="seg" id="viewSeg">
+      <button class="on" data-view="pc" data-choice="view-pc">PC</button>
+      <button data-view="mobile" data-choice="view-mobile">모바일</button>
+    </span>
+  </span>
+  <span>카드 하나가 머무는 시간
+    <span class="seg" id="dwellSeg">
+      <button data-dwell="4000" data-choice="dwell-4s">4초</button>
+      <button class="on" data-dwell="6000" data-choice="dwell-6s">6초</button>
+      <button data-dwell="8000" data-choice="dwell-8s">8초</button>
+    </span>
+  </span>
+</div>
+
+<div class="stage" id="stage">
+  <div class="app" id="app">
+    <aside class="left">
+      <div class="logo">OLS<small>OUR LOVE STORY</small></div>
+      <p class="desc">간단한 소개 글이 들어가는 자리예요.</p>
+      <div class="recent" id="recent"><h4>최근 기록</h4></div>
+      <div class="login">로그인 (두 분만 쓰는 버튼)</div>
+    </aside>
+
+    <div class="mapwrap">
+      <div id="map"></div>
+      <div class="pill"><b>OLS</b>OUR LOVE STORY</div>
+      <div class="chipbar">
+        <span class="chip" id="status" hidden>자동으로 둘러보는 중</span>
+        <button class="chip btn" id="tourBtn" hidden>▶ 다시 둘러보기</button>
+      </div>
+      <div class="sheet" id="sheet">
+        <span class="handle"></span>
+        <div class="slot" id="slot"></div>
+        <div class="more">위로 끌어올리면 최근 기록 목록</div>
+      </div>
+    </div>
+
+    <div class="modal" id="modal" hidden>
+      <div class="mcard" role="dialog" aria-label="글 보기 예시">
+        <button class="x" id="closeBtn" aria-label="닫기">✕</button>
+        <div class="ph">사진 (여러 장을 넘겨 봐요)</div>
+        <div class="mtext">
+          <span class="meta" id="mMeta"></span>
+          <b id="mTitle"></b>
+          <i class="ln" style="width:100%"></i><i class="ln" style="width:90%"></i><i class="ln" style="width:65%"></i>
+          <div class="hint">글이 열리면 노래가 서서히 커지고, 배경에 그날 날씨가 깔려요. 닫으면 서서히 꺼져요.</div>
+          <div class="player"><span>♪ 노래 제목 · 가수</span><span>❚❚</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
+<script>
+(function () {
+  var posts = [
+    { id: 1, title: '성수동 카페 데이트', date: '2026.12.20', weather: '맑음', place: '어니언 성수', ll: [127.0586, 37.5447] },
+    { id: 2, title: '첫눈 오던 날', date: '2026.12.07', weather: '눈', place: '경의선숲길', ll: [126.9254, 37.5593] },
+    { id: 3, title: '비 오는 날 전시회', date: '2026.11.23', weather: '비', place: '국립현대미술관 서울', ll: [126.9801, 37.5788] },
+    { id: 4, title: '노을 보러 간 날', date: '2026.10.31', weather: '구름 조금', place: '반포한강공원', ll: [126.9959, 37.5103] },
+    { id: 5, title: '가을 소풍', date: '2026.10.11', weather: '맑음', place: '서울숲', ll: [127.0374, 37.5444] },
+    { id: 6, title: '커피 거리 산책', date: '2026.08.15', weather: '소나기', place: '강릉 안목해변', ll: [128.9477, 37.7714] },
+    { id: 7, title: '제주 첫 여행', date: '2026.05.02', weather: '맑음', place: '협재 해수욕장', ll: [126.2397, 33.3941] },
+    { id: 8, title: '한옥마을 나들이', date: '2026.04.05', weather: '맑음', place: '전주 한옥마을', ll: [127.1530, 35.8150] },
+    { id: 9, title: '겨울 바다', date: '2026.01.17', weather: '흐림', place: '해운대 해수욕장', ll: [129.1604, 35.1587] }
+  ];
+
+  var stage = document.getElementById('stage');
+  var statusEl = document.getElementById('status');
+  var tourBtn = document.getElementById('tourBtn');
+  var slot = document.getElementById('slot');
+  var modal = document.getElementById('modal');
+  var touring = false, dwell = 6000, dwellTimer = null, moveToken = 0, active = null, queue = [];
+
+  function isMobile() { return stage.classList.contains('mobile'); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function km(a, b) {
+    var R = 6371, t = Math.PI / 180, dLat = (b[1] - a[1]) * t, dLng = (b[0] - a[0]) * t;
+    var h = Math.pow(Math.sin(dLat / 2), 2) + Math.cos(a[1] * t) * Math.cos(b[1] * t) * Math.pow(Math.sin(dLng / 2), 2);
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+  function shuffle(arr) {
+    for (var i = arr.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = arr[i]; arr[i] = arr[j]; arr[j] = t; }
+    return arr;
+  }
+
+  var map = new maplibregl.Map({
+    container: 'map',
+    style: 'https://tiles.openfreemap.org/styles/positron',
+    center: [127.8, 36.0], zoom: 5.8, attributionControl: false
+  });
+  map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
+  map.dragRotate.disable();
+  map.touchZoomRotate.disableRotation();
+
+  var popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, focusAfterOpen: false, offset: 30, maxWidth: '240px', className: 'ols-pop' });
+
+  function cardNode(p) {
+    var b = document.createElement('button');
+    b.className = 'card';
+    b.innerHTML = '<span class="img ph">사진</span><b>' + esc(p.title) + '</b><span>' + esc(p.date) + ' · ' + esc(p.weather) + '</span><span>' + esc(p.place) + '</span>';
+    b.addEventListener('mouseenter', function () { stopTour(); });
+    b.addEventListener('click', function () { openPost(p); });
+    return b;
+  }
+  function rowNode(p, sub) {
+    var b = document.createElement('button');
+    b.className = 'row';
+    b.innerHTML = '<span class="thumb ph"></span><span><b>' + esc(p.title) + '</b><span>' + esc(sub) + '</span></span>';
+    return b;
+  }
+
+  function hideCard() { popup.remove(); slot.classList.add('fade'); }
+  function showCard(p) {
+    if (isMobile()) {
+      popup.remove();
+      slot.innerHTML = '';
+      var r = rowNode(p, p.date.slice(5) + ' · ' + p.weather + ' · ' + p.place);
+      r.addEventListener('click', function () { openPost(p); });
+      slot.appendChild(r);
+      slot.classList.remove('fade');
+    } else {
+      popup.setLngLat(p.ll).setDOMContent(cardNode(p)).addTo(map);
+    }
+  }
+
+  function select(p, opts) {
+    opts = opts || {};
+    active = p;
+    posts.forEach(function (q) { q.el.classList.toggle('on', q === p); });
+    hideCard();
+    var token = ++moveToken, fired = false;
+    function done() {
+      if (fired || token !== moveToken) return;
+      fired = true;
+      showCard(p);
+      if (opts.then) opts.then();
+    }
+    if (!opts.fly) { done(); return; }
+    var c = map.getCenter();
+    var duration = Math.max(1400, Math.min(4200, 1400 + km([c.lng, c.lat], p.ll) * 7));
+    map.flyTo({ center: p.ll, zoom: 14, duration: duration, curve: 1.35, offset: isMobile() ? [0, -50] : [0, 80], essential: true });
+    map.once('moveend', done);
+    setTimeout(done, duration + 500);
+  }
+
+  function setStatus() { statusEl.hidden = !touring; tourBtn.hidden = touring; }
+  function nextInTour() {
+    if (!touring) return;
+    if (!queue.length) queue = shuffle(posts.filter(function (p) { return p !== active; }));
+    var p = queue.shift();
+    select(p, { fly: true, then: function () { if (touring) dwellTimer = setTimeout(nextInTour, dwell); } });
+  }
+  function startTour() { if (touring) return; touring = true; setStatus(); nextInTour(); }
+  function stopTour() { if (!touring) return; touring = false; clearTimeout(dwellTimer); setStatus(); }
+
+  function openPost(p) {
+    stopTour();
+    document.getElementById('mMeta').textContent = p.date + ' · ' + p.place + ' · ' + p.weather;
+    document.getElementById('mTitle').textContent = p.title;
+    modal.hidden = false;
+  }
+  function closePost() { modal.hidden = true; }
+  document.getElementById('closeBtn').addEventListener('click', closePost);
+  modal.addEventListener('click', function (e) { if (e.target === modal) closePost(); });
+
+  // 핀 만들기
+  posts.forEach(function (p) {
+    var el = document.createElement('div');
+    el.className = 'pin';
+    el.innerHTML = '<i></i>';
+    el.addEventListener('mouseenter', function () {
+      if (isMobile()) return;
+      stopTour(); map.stop(); select(p, { fly: false });
+    });
+    el.addEventListener('click', function (e) {
+      e.stopPropagation();
+      stopTour();
+      if (isMobile()) { map.stop(); select(p, { fly: true }); } else { openPost(p); }
+    });
+    p.el = el;
+    p.marker = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(p.ll).addTo(map);
+  });
+
+  // 왼쪽 최근 기록
+  var recent = document.getElementById('recent');
+  posts.slice(0, 5).forEach(function (p) {
+    var r = rowNode(p, p.date.slice(5) + ' · ' + p.place);
+    r.addEventListener('click', function () { stopTour(); map.stop(); select(p, { fly: true }); });
+    recent.appendChild(r);
+  });
+
+  // 사람이 지도를 만지면 자동 이동을 멈춘다
+  ['dragstart', 'zoomstart'].forEach(function (ev) {
+    map.on(ev, function (e) { if (e.originalEvent) { stopTour(); moveToken++; } });
+  });
+  map.getCanvas().addEventListener('pointerdown', function () { stopTour(); });
+  map.getCanvas().addEventListener('wheel', function () { stopTour(); }, { passive: true });
+  tourBtn.addEventListener('click', startTour);
+
+  // 위쪽 조절 버튼
+  document.getElementById('viewSeg').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    this.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
+    stage.classList.toggle('mobile', b.dataset.view === 'mobile');
+    map.resize();
+    if (active) { hideCard(); showCard(active); }
+  });
+  document.getElementById('dwellSeg').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    this.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
+    dwell = Number(b.dataset.dwell);
+  });
+
+  map.on('load', function () {
+    // 지도 글자를 한글 우선으로
+    map.getStyle().layers.forEach(function (l) {
+      var tf = l.type === 'symbol' && l.layout && l.layout['text-field'];
+      if (tf && JSON.stringify(tf).indexOf('name') !== -1) {
+        map.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:ko'], ['get', 'name']]);
+      }
+    });
+    var b = new maplibregl.LngLatBounds();
+    posts.forEach(function (p) { b.extend(p.ll); });
+    map.fitBounds(b, { padding: 90, duration: 0 });
+    setTimeout(startTour, 1600);
+  });
+
+  window.__ols = { state: function () { return { touring: touring, active: active && active.title, dwell: dwell }; } };
+})();
+</script>
+</body>
+</html>

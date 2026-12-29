@@ -1,0 +1,122 @@
+@property --s1{syntax:'<color>';inherits:true;initial-value:#2f7fdc}
+@property --s2{syntax:'<color>';inherits:true;initial-value:#5aa3ee}
+@property --s3{syntax:'<color>';inherits:true;initial-value:#8fc3f5}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:#f2f2f4;color:#1d1d1f;font-family:'Pretendard Variable',Pretendard,system-ui,'Malgun Gothic',sans-serif;line-height:1.5}
+button{font:inherit;color:inherit}
+em,i{font-style:normal}
+
+/* ---------- 페이지 틀 ---------- */
+.top{position:sticky;top:0;z-index:60;background:rgba(242,242,244,.94);backdrop-filter:blur(10px);border-bottom:1px solid #dcdce1;padding:12px 28px;display:flex;gap:10px 28px;align-items:center;flex-wrap:wrap}
+.top h1{font-size:19px;margin:0}
+.top p{font-size:12.5px;color:#6e6e73;margin:1px 0 0}
+.ctl{display:flex;gap:8px 16px;flex-wrap:wrap;margin-left:auto;align-items:center;font-size:12px;color:#6e6e73}
+.seg{display:inline-flex;border:1px solid #cfcfd6;border-radius:999px;overflow:hidden;background:#fff;margin-left:6px}
+.seg button{border:0;background:none;padding:7px 13px;font-size:12.5px;font-weight:600;cursor:pointer;color:#55555b;display:inline-flex;gap:5px;align-items:center}
+.seg button.on{background:#1d1d1f;color:#fff}
+main{max-width:1240px;margin:0 auto;padding:22px 28px 70px;display:grid;gap:30px}
+.cols{display:grid;gap:22px;align-items:start}
+.cols.a{grid-template-columns:minmax(0,1fr) 284px}
+.cols.b{grid-template-columns:1fr 1fr}
+@media (max-width:1000px){.cols.a,.cols.b{grid-template-columns:1fr}}
+.view{margin:0;min-width:0}
+.view figcaption{font-size:12.5px;color:#3a3a3e;margin-bottom:8px;font-weight:700}
+.view figcaption span{font-weight:400;color:#6e6e73}
+.badge{display:inline-block;font-size:10px;font-weight:700;padding:1px 7px;border-radius:999px;background:#0071e3;color:#fff;vertical-align:1px;margin-left:4px}
+
+/* ---------- 하늘 색 (날씨 × 시간대) ---------- */
+#root{transition:--s1 1.3s ease,--s2 1.3s ease,--s3 1.3s ease;
+  --pfg:#fff;--psub:rgba(255,255,255,.88);--glass:rgba(15,25,50,.2);--glass-bd:rgba(255,255,255,.3);
+  --card-bg:rgba(255,255,255,.13);--card-fg:#fff;--card-sub:rgba(255,255,255,.84);--card-bd:rgba(255,255,255,.36);--chip:rgba(255,255,255,.16);
+  --cl:rgba(255,255,255,.95)}
+#root[data-t="day"][data-w="clear"]{--s1:#2f7fdc;--s2:#5aa3ee;--s3:#8fc3f5}
+#root[data-t="day"][data-w="partly"]{--s1:#3f86d6;--s2:#74aeea;--s3:#a9cdf3}
+#root[data-t="day"][data-w="cloudy"]{--s1:#586b82;--s2:#6c7f95;--s3:#8394a8;--cl:rgba(226,232,240,.8)}
+#root[data-t="day"][data-w="rain"]{--s1:#2c3c52;--s2:#54687f;--s3:#7f91a5;--cl:rgba(52,66,86,.85)}
+#root[data-t="day"][data-w="snow"]{--s1:#93a7bc;--s2:#bccad8;--s3:#e4ebf2;--cl:rgba(255,255,255,.85)}
+#root[data-t="sunset"]{--cl:rgba(255,196,186,.7)}
+#root[data-t="sunset"][data-w="clear"]{--s1:#3a3f8f;--s2:#c9608a;--s3:#f7a660}
+#root[data-t="sunset"][data-w="partly"]{--s1:#454a92;--s2:#c46f93;--s3:#f3ae78}
+#root[data-t="sunset"][data-w="cloudy"]{--s1:#4d4a66;--s2:#8a7186;--s3:#c49a92;--cl:rgba(120,96,118,.7)}
+#root[data-t="sunset"][data-w="rain"]{--s1:#2f2d45;--s2:#5d5068;--s3:#8d7480;--cl:rgba(60,52,76,.8)}
+#root[data-t="sunset"][data-w="snow"]{--s1:#5f5b7c;--s2:#957f98;--s3:#c9a5a8;--cl:rgba(240,214,214,.7)}
+#root[data-t="night"]{--cl:rgba(74,88,124,.55)}
+#root[data-t="night"][data-w="clear"]{--s1:#060a1c;--s2:#111a3e;--s3:#27346a}
+#root[data-t="night"][data-w="partly"]{--s1:#0a0e20;--s2:#161f40;--s3:#2c3763}
+#root[data-t="night"][data-w="cloudy"]{--s1:#10131c;--s2:#212836;--s3:#384152}
+#root[data-t="night"][data-w="rain"]{--s1:#090d17;--s2:#182130;--s3:#2c394b}
+#root[data-t="night"][data-w="snow"]{--s1:#121829;--s2:#273149;--s3:#48556f}
+/* 밝은 파란 하늘: 흰 유리 */
+#root[data-t="day"][data-w="clear"],#root[data-t="day"][data-w="partly"]{--glass:rgba(255,255,255,.22);--glass-bd:rgba(255,255,255,.5)}
+/* 눈 오는 낮: 글자를 남색으로 */
+#root[data-t="day"][data-w="snow"]{--pfg:#10233f;--psub:#3d5677;--glass:rgba(255,255,255,.5);--glass-bd:rgba(255,255,255,.9)}
+/* 낮(비 제외): 글 카드를 밝은 유리로 */
+#root[data-t="day"]:not([data-w="rain"]){--card-bg:rgba(255,255,255,.68);--card-fg:#10233f;--card-sub:#44597a;--card-bd:rgba(255,255,255,.95);--chip:rgba(255,255,255,.62)}
+
+/* ---------- 하늘 장면 ---------- */
+.scene{position:absolute;inset:0;overflow:hidden;background:linear-gradient(175deg,var(--s1) 0%,var(--s2) 55%,var(--s3) 100%)}
+.scene .l{position:absolute;pointer-events:none;opacity:0;transition:opacity 1.2s ease}
+.sun{width:560px;height:560px;right:-200px;top:-230px;border-radius:50%;background:radial-gradient(closest-side,rgba(255,246,205,.98),rgba(255,236,170,.5) 38%,rgba(255,236,170,0) 72%);animation:pulse 7s ease-in-out infinite}
+.sset{width:760px;height:560px;left:50%;margin-left:-380px;bottom:-320px;border-radius:50%;background:radial-gradient(closest-side,rgba(255,220,150,.95),rgba(255,160,90,.45) 45%,rgba(255,160,90,0) 75%);animation:pulse 8s ease-in-out infinite}
+.moon{width:300px;height:300px;right:7%;top:5%;border-radius:50%;background:radial-gradient(closest-side,#fdf6dc 0 9%,rgba(253,246,220,.32) 10%,rgba(253,246,220,0) 70%)}
+@keyframes pulse{50%{transform:scale(1.08)}}
+.stars{inset:0}
+.stars::before,.stars::after{content:"";position:absolute;inset:0;background-size:230px 230px;animation:tw 3.6s ease-in-out infinite alternate;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='230' height='230'%3E%3Cg fill='%23fff'%3E%3Ccircle cx='20' cy='30' r='1.1'/%3E%3Ccircle cx='80' cy='14' r='.8'/%3E%3Ccircle cx='140' cy='48' r='1.3'/%3E%3Ccircle cx='200' cy='22' r='.9'/%3E%3Ccircle cx='48' cy='96' r='.8'/%3E%3Ccircle cx='112' cy='118' r='1.2'/%3E%3Ccircle cx='176' cy='92' r='.7'/%3E%3Ccircle cx='216' cy='150' r='1.1'/%3E%3Ccircle cx='30' cy='170' r='1.2'/%3E%3Ccircle cx='92' cy='196' r='.8'/%3E%3Ccircle cx='156' cy='178' r='1'/%3E%3C/g%3E%3C/svg%3E")}
+.stars::after{background-position:115px 70px;animation-delay:-1.8s}
+@keyframes tw{from{opacity:.95}to{opacity:.25}}
+.clouds{inset:0}
+.clouds b{position:absolute;display:block;width:340px;height:130px;animation:drift linear infinite;
+  background:radial-gradient(ellipse 112px 52px at 32% 62%,var(--cl) 30%,transparent 100%),radial-gradient(ellipse 132px 64px at 55% 45%,var(--cl) 30%,transparent 100%),radial-gradient(ellipse 100px 46px at 76% 64%,var(--cl) 30%,transparent 100%)}
+.clouds b:nth-child(1){top:4%;animation-duration:80s;animation-delay:-20s}
+.clouds b:nth-child(2){top:26%;animation-duration:110s;animation-delay:-70s;scale:.75}
+.clouds b:nth-child(3){top:-4%;animation-duration:95s;animation-delay:-55s;scale:1.25}
+.clouds b:nth-child(4){top:14%;animation-duration:130s;animation-delay:-100s;scale:1.1}
+.clouds b:nth-child(5){top:38%;animation-duration:120s;animation-delay:-30s;scale:.9}
+@keyframes drift{from{left:-360px}to{left:100%}}
+.rain{inset:-35% -25%;transform:rotate(11deg)}
+.rain::before,.rain::after{content:"";position:absolute;inset:0;animation:fall linear infinite;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cg stroke='%23fff' stroke-width='1.3' stroke-linecap='round' opacity='.75'%3E%3Cpath d='M12 8v26M58 60v30M96 12v22M140 84v30M30 118v26M118 138v24M168 20v26M76 150v22'/%3E%3C/g%3E%3C/svg%3E")}
+.rain::before{--tile:180px;background-size:180px 180px;animation-duration:.6s}
+.rain::after{--tile:120px;background-size:120px 120px;animation-duration:.85s;opacity:.4}
+.snow{inset:0}
+.snow::before,.snow::after{content:"";position:absolute;inset:-6% -20px 0;animation:fall linear infinite,sway 5s ease-in-out infinite alternate;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cg fill='%23fff' opacity='.92'%3E%3Ccircle cx='20' cy='30' r='2.4'/%3E%3Ccircle cx='70' cy='10' r='1.4'/%3E%3Ccircle cx='120' cy='50' r='3'/%3E%3Ccircle cx='170' cy='20' r='1.8'/%3E%3Ccircle cx='40' cy='110' r='1.6'/%3E%3Ccircle cx='95' cy='95' r='2.6'/%3E%3Ccircle cx='150' cy='120' r='1.5'/%3E%3Ccircle cx='185' cy='170' r='2.4'/%3E%3Ccircle cx='15' cy='180' r='2'/%3E%3Ccircle cx='75' cy='160' r='1.3'/%3E%3Ccircle cx='125' cy='185' r='2.8'/%3E%3C/g%3E%3C/svg%3E")}
+.snow::before{--tile:200px;background-size:200px 200px;animation-duration:9s,5s}
+.snow::after{--tile:130px;background-size:130px 130px;animation-duration:15s,7s;opacity:.6}
+@keyframes fall{from{background-position:0 0}to{background-position:0 var(--tile)}}
+@keyframes sway{from{transform:translateX(-10px)}to{transform:translateX(10px)}}
+.fog{inset:0;background:radial-gradient(120% 55% at 50% 112%,rgba(255,255,255,.42),transparent 70%)}
+/* 어떤 날씨에 어떤 겹이 보이는지 */
+#root[data-t="day"][data-w="clear"] .sun{opacity:1}
+#root[data-t="day"][data-w="partly"] .sun{opacity:.8}
+#root[data-t="sunset"][data-w="clear"] .sset{opacity:1}
+#root[data-t="sunset"][data-w="partly"] .sset{opacity:.85}
+#root[data-t="night"][data-w="clear"] .moon,#root[data-t="night"][data-w="clear"] .stars{opacity:1}
+#root[data-t="night"][data-w="partly"] .moon,#root[data-t="night"][data-w="partly"] .stars{opacity:.7}
+#root[data-w="partly"] .clouds,#root[data-w="cloudy"] .clouds,#root[data-w="rain"] .clouds,#root[data-w="snow"] .clouds{opacity:1}
+#root[data-w="partly"] .clouds b:nth-child(n+3){display:none}
+#root[data-w="rain"] .rain{opacity:1}
+#root[data-w="snow"] .snow{opacity:1}
+#root[data-w="rain"] .fog,#root[data-w="snow"] .fog{opacity:1}
+#root[data-w="cloudy"] .fog{opacity:.6}
+#root[data-t="night"] .fog{filter:brightness(.5)}
+.scene.sm .sun{scale:.72;transform-origin:100% 0}
+.scene.sm .sset{scale:.6}
+.scene.sm .clouds b{zoom:.6}
+@media (prefers-reduced-motion:reduce){.scene *,.scene *::before,.scene *::after{animation:none!important}}
+
+/* ---------- 공통 부품 ---------- */
+.frame{position:relative;overflow:hidden;border-radius:22px;box-shadow:0 22px 46px -24px rgba(20,50,100,.55),0 0 0 1px rgba(0,0,0,.07);font-family:'Pretendard Variable',Pretendard,system-ui,sans-serif;color:#10233f;background:#dfeaf5}
+.ph{position:relative;display:block;background:#b9c4d0 center/cover no-repeat;flex-shrink:0}
+.p1{background-image:url(https://picsum.photos/id/431/600/450)}
+.p2{background-image:url(https://picsum.photos/id/838/600/450)}
+.p3{background-image:url(https://picsum.photos/id/331/600/450)}
+.p4{background-image:url(https://picsum.photos/id/643/600/450)}
+.p5{background-image:url(https://picsum.photos/id/167/600/450)}
+.p6{background-image:url(https://picsum.photos/id/266/600/450)}
+.p7{background-image:url(https://picsum.photos/id/124/600/450)}
+.wx{width:1em;height:1em;vertical-align:-.14em;flex-shrink:0}
+.ols{font-family:'Outfit','Pretendard Variable',sans-serif;font-weight:300;letter-spacing:.02em;line-height:.9}
+

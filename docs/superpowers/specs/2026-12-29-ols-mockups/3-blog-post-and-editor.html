@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OLS 글 화면 (블로그 형식)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@200;300;400;600&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" rel="stylesheet">
+<link href="sky-base.css" rel="stylesheet">
+<style>
+.hint{font-weight:400;color:#0071e3}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips span{display:inline-flex;gap:4px;align-items:center;font-size:11.5px;padding:4px 10px;border-radius:999px;background:var(--chip);border:1px solid var(--card-bd)}
+.eq{display:inline-flex;gap:2px;align-items:flex-end;height:11px}
+.eq i{width:2.5px;background:currentColor;border-radius:1px;animation:eq 1s ease-in-out infinite}
+.eq i:nth-child(2){animation-delay:.2s}.eq i:nth-child(3){animation-delay:.45s}
+@keyframes eq{0%,100%{height:3px}50%{height:11px}}
+.glass{color:var(--card-fg);background:var(--card-bg);border:1px solid var(--card-bd);backdrop-filter:blur(22px) saturate(1.2);transition:background 1s,color 1s}
+.scroller{position:absolute;inset:0;overflow-y:auto;z-index:2;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.5) transparent}
+.close{position:absolute;top:16px;right:22px;z-index:5;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-size:14px;color:var(--pfg);background:var(--glass);border:1px solid var(--glass-bd);backdrop-filter:blur(10px)}
+
+/* ① 글 화면 (PC) */
+.post{height:720px}
+.paper{width:min(720px,82%);margin:64px auto 96px;padding:38px 46px 30px;border-radius:26px;box-shadow:0 30px 60px -30px rgba(0,0,0,.6)}
+.paper h2{font-size:30px;font-weight:600;line-height:1.3;margin:14px 0 6px}
+.by{font-size:12px;color:var(--card-sub);margin-bottom:22px}
+.paper p{font-size:15px;line-height:1.95;margin:0 0 22px}
+.shot{margin:0 0 22px}
+.shot .ph{width:100%;aspect-ratio:16/10;border-radius:14px}
+.shot figcaption{font-size:12px;color:var(--card-sub);text-align:center;margin-top:8px}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 22px}
+.duo .ph{aspect-ratio:1;border-radius:14px}
+.sub{font-size:19px;font-weight:600;margin:6px 0 12px}
+.song{display:flex;gap:16px;align-items:center;padding:12px;border-radius:18px;background:var(--chip);border:1px solid var(--card-bd);margin:0 0 26px}
+.yt{width:150px;height:150px;border-radius:12px;display:grid;place-items:center;overflow:hidden}
+.yt::before{content:"";position:absolute;inset:0;background:rgba(0,0,0,.28)}
+.yt i{position:relative;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.9);display:grid;place-items:center;color:#10233f;font-size:13px}
+.yt em{position:absolute;left:8px;bottom:6px;font-size:9px;color:#fff}
+.mi{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.mi small{font-size:11px;color:var(--card-sub);display:flex;gap:5px;align-items:center}
+.mi b{font-size:17px}
+.mi span{font-size:12.5px;color:var(--card-sub)}
+.vol{display:flex;gap:10px;align-items:center;margin-top:10px;font-size:13px}
+.bar{flex:1;height:4px;border-radius:2px;background:var(--card-bd);position:relative}
+.bar::after{content:"";position:absolute;left:0;top:0;bottom:0;width:62%;border-radius:2px;background:currentColor}
+.endnav{display:flex;justify-content:space-between;gap:16px;font-size:12.5px;color:var(--card-sub);padding-top:18px;border-top:1px solid var(--card-bd)}
+.mini{position:absolute;right:24px;bottom:20px;z-index:5;display:flex;gap:10px;align-items:center;padding:6px 16px 6px 6px;border-radius:999px;box-shadow:0 12px 26px -12px rgba(0,0,0,.6);opacity:0;transform:translateY(8px);transition:opacity .3s,transform .3s,background 1s,color 1s}
+.mini.show{opacity:1;transform:none}
+.mini .ph{width:34px;height:34px;border-radius:50%}
+.mini b{display:block;font-size:12px}
+.mini small{display:block;font-size:10px;color:var(--card-sub)}
+.down{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);z-index:5;font-size:12px;padding:6px 14px;border-radius:999px;transition:opacity .3s}
+.down.hide{opacity:0}
+
+/* ② 글 화면 (모바일) */
+.phone{position:relative;width:274px;height:580px;margin:0 auto;border-radius:40px;overflow:hidden;border:7px solid #1c1c1e;box-shadow:0 22px 46px -24px rgba(0,0,0,.55)}
+.phone .scroller{scrollbar-width:none}
+.mx{position:absolute;top:12px;left:12px;z-index:5;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:12px;color:var(--pfg);background:var(--glass);border:1px solid var(--glass-bd);backdrop-filter:blur(10px)}
+.mpaper{margin:52px 9px 72px;padding:16px 14px 14px;border-radius:20px}
+.mpaper .chips span{font-size:10px;padding:3px 8px}
+.mpaper h2{font-size:19px;font-weight:600;line-height:1.3;margin:10px 0 3px}
+.mpaper .by{font-size:10px;margin-bottom:14px}
+.mpaper p{font-size:12px;line-height:1.85;margin:0 0 14px}
+.mpaper .shot,.mpaper .duo{margin-bottom:14px}
+.mpaper .shot .ph,.mpaper .duo .ph{border-radius:10px}
+.mpaper .shot figcaption{font-size:10px;margin-top:5px}
+.mpaper .duo{gap:6px}
+.mpaper .song{padding:8px;gap:10px;border-radius:14px;margin-bottom:16px}
+.mpaper .yt{width:96px;height:96px;border-radius:10px}
+.mpaper .yt i{width:30px;height:30px;font-size:10px}
+.mpaper .mi b{font-size:13px}
+.mpaper .mi span,.mpaper .mi small{font-size:10px}
+.mpaper .vol{margin-top:6px;font-size:11px}
+.mbar{position:absolute;left:10px;right:10px;bottom:10px;z-index:5;display:flex;gap:10px;align-items:center;padding:6px 14px 6px 6px;border-radius:999px}
+.mbar .ph{width:32px;height:32px;border-radius:50%}
+.mbar div{flex:1;min-width:0}
+.mbar b{display:block;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mbar small{display:block;font-size:9.5px;color:var(--card-sub)}
+
+/* ③ 글쓰기 */
+.write{height:640px}
+.wf{position:relative;z-index:2;height:100%;padding:20px;display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:16px}
+.ed{border-radius:20px;padding:20px 26px 18px 34px;display:flex;flex-direction:column;gap:8px;min-height:0;overflow:hidden}
+.edt{font-size:22px;font-weight:600;padding-bottom:10px;border-bottom:1px solid var(--card-bd)}
+.tools{display:flex;gap:6px;flex-wrap:wrap;padding:4px 0 6px}
+.tools span{font-size:11.5px;padding:5px 11px;border-radius:999px;background:var(--chip);border:1px solid var(--card-bd)}
+.blk{position:relative;border-radius:10px;padding:5px 8px;font-size:13px;line-height:1.75}
+.blk.sel{background:var(--chip);outline:1.5px dashed var(--card-bd)}
+.grip{position:absolute;left:-20px;top:7px;font-size:12px;color:var(--card-sub);letter-spacing:-2px}
+.ops{position:absolute;right:14px;top:14px;display:flex;gap:4px;z-index:2}
+.ops span{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:10px;background:rgba(0,0,0,.45);color:#fff}
+.blk .ph{height:118px;border-radius:10px}
+.blk.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cap{font-size:11px;color:var(--card-sub);text-align:center;margin-top:3px}
+.addrow{text-align:center;font-size:12px;color:var(--card-sub);border:1.5px dashed var(--card-bd);border-radius:10px;padding:8px}
+.set{border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:9px;min-height:0;overflow:hidden}
+.set h6{margin:0;font-size:11px;font-weight:600;color:var(--card-sub)}
+.in{display:flex;gap:6px;align-items:center;min-width:0;padding:6px 10px;border-radius:10px;background:var(--chip);border:1px solid var(--card-bd);font-size:12px;white-space:nowrap;overflow:hidden}
+.in .ok{margin-left:auto;font-size:10.5px;color:var(--card-sub);flex-shrink:0}
+.two2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.opt{display:flex;gap:4px;flex-wrap:wrap}
+.opt span{display:inline-flex;gap:4px;align-items:center;padding:4px 9px;border-radius:999px;font-size:11px;background:var(--chip);border:1px solid var(--card-bd)}
+.opt span.on{background:var(--card-fg);color:#1b2c47;border-color:transparent;font-weight:700}
+#root[data-t="day"]:not([data-w="rain"]) .opt span.on{color:#fff}
+.covers{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.covers .ph{aspect-ratio:1;border-radius:8px}
+.covers .ph.on{outline:2.5px solid #1f6fff;outline-offset:1px}
+.submit{margin-top:auto;text-align:center;font-weight:700;font-size:13px;padding:9px;border-radius:999px;background:#1f6fff;color:#fff}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3L17 7M7 17l-1.7 1.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-part" viewBox="0 0 24 24"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 1.8v1.6M1.8 8h1.6M3.6 3.6l1.1 1.1M12.4 3.6l-1.1 1.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M9.5 20h8a3.6 3.6 0 0 0 .5-7.16A4.9 4.9 0 0 0 9 11.8 3.9 3.9 0 0 0 9.5 20Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5h9.5a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 6.6 9.9 4.3 4.3 0 0 0 7 18.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-rain" viewBox="0 0 24 24"><path d="M7 15h9.5a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 6.6 6.4 4.3 4.3 0 0 0 7 15Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.5 18l-1 3M12.5 18l-1 3M16.5 18l-1 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-snow" viewBox="0 0 24 24"><path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="11" r="2.1" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="16.5" cy="16" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+</svg>
+
+<header class="top">
+  <div>
+    <h1>글 화면을 블로그 형식으로</h1>
+    <p>사진을 넘기는 대신, 글과 사진이 섞여서 아래로 이어져요. 첫 화면과 블로그 목록은 그대로예요.</p>
+  </div>
+  <div class="ctl">
+    <span>날씨<span class="seg" id="segW"></span></span>
+    <span>시간대<span class="seg" id="segT"></span></span>
+  </div>
+</header>
+
+<main id="root" data-w="clear" data-t="day">
+
+  <div class="cols a">
+    <figure class="view">
+      <figcaption>① 글 화면 (PC) <span class="hint">· 이 안에서 스크롤해 보세요</span> <span>· 하늘은 뒤에 고정되고 글만 움직여요</span></figcaption>
+      <div class="frame post">
+        <div class="scene" data-scene></div>
+        <span class="close">✕</span>
+        <div class="scroller" id="pcScroll"><article class="paper glass" data-article></article></div>
+        <span class="down glass" id="down">↓ 아래로 스크롤</span>
+        <div class="mini glass" id="mini"><span class="ph p5"></span><div><b data-f="song"></b><small data-f="artist"></small></div><span class="eq"><i></i><i></i><i></i></span><span>❚❚</span></div>
+      </div>
+    </figure>
+
+    <figure class="view">
+      <figcaption>② 글 화면 (모바일) <span class="hint">· 스크롤</span></figcaption>
+      <div class="phone">
+        <div class="scene sm" data-scene></div>
+        <span class="mx">✕</span>
+        <div class="scroller"><article class="mpaper glass" data-article></article></div>
+        <div class="mbar glass"><span class="ph p5"></span><div><b data-f="song"></b><small data-f="artist"></small></div><span class="eq"><i></i><i></i><i></i></span><span>❚❚</span></div>
+      </div>
+    </figure>
+  </div>
+
+  <figure class="view">
+    <figcaption>③ 글쓰기 <span>· 글과 사진을 조각(블록)으로 쌓아요. 조각은 끌어서 순서를 바꾸고, 사이에 새 조각을 끼워 넣을 수 있어요</span></figcaption>
+    <div class="frame write">
+      <div class="scene" data-scene></div>
+      <div class="wf">
+        <div class="ed glass">
+          <div class="edt" data-f="title"></div>
+          <div class="tools"><span>+ 글</span><span>+ 사진</span><span>+ 사진 나란히</span><span>+ 소제목</span><span>+ 구분선</span><span><b>B</b> 굵게</span></div>
+          <div class="blk" data-f="text"></div>
+          <div class="blk sel"><span class="grip">⋮⋮</span><div class="ops"><span>↑</span><span>↓</span><span>✕</span></div><span class="ph p1" data-f="photo"></span><div class="cap">창가 자리에서 (사진 설명)</div></div>
+          <div class="blk">점심은 근처에서 간단히 먹고, 계획 없이 골목을 걸었다.</div>
+          <div class="blk two"><span class="ph p5"></span><span class="ph p7"></span></div>
+          <div class="addrow">+ 여기에 조각 추가</div>
+        </div>
+        <div class="set glass">
+          <h6>글 정보</h6>
+          <div class="two2"><div class="in">데이트 ▾</div><div class="in" data-f="date"></div></div>
+          <div class="in"><svg class="wx" viewBox="0 0 24 24"><use href="#i-pin"/></svg><span data-f="place"></span><span class="ok">검색</span></div>
+          <h6>날씨 · 자동 입력</h6>
+          <div class="opt" id="optW"></div>
+          <div class="opt" id="optT"></div>
+          <h6>노래</h6>
+          <div class="in"><svg class="wx" viewBox="0 0 24 24"><use href="#i-note"/></svg>youtu.be/…<span class="ok">✓ 재생 가능</span></div>
+          <h6>대표 사진 · 지도 카드와 목록에 보여요</h6>
+          <div class="covers"><span class="ph p1 on" data-f="photo"></span><span class="ph p5"></span><span class="ph p7"></span><span class="ph p4"></span></div>
+          <div class="submit">올리기</div>
+        </div>
+      </div>
+    </div>
+  </figure>
+</main>
+
+<script>
+(function () {
+  var W = [
+    { k: 'clear', name: '맑음', icon: 'sun' },
+    { k: 'partly', name: '구름 조금', icon: 'part' },
+    { k: 'cloudy', name: '흐림', icon: 'cloud' },
+    { k: 'rain', name: '비', icon: 'rain' },
+    { k: 'snow', name: '눈', icon: 'snow' }
+  ];
+  var T = [{ k: 'day', name: '낮' }, { k: 'sunset', name: '노을' }, { k: 'night', name: '밤' }];
+  var POSTS = {
+    clear: { p: 'p1', title: '성수동 카페 데이트', date: '2026.12.20', place: '어니언 성수', temp: '3°', text: '햇살이 좋아서 창가 자리에 오래 앉아 있었다. 커피가 식는 줄도 모르고 한참을 떠들었다.', song: 'Love Lee', artist: 'AKMU' },
+    partly: { p: 'p4', title: '노을 보러 간 날', date: '2026.10.31', place: '반포한강공원', temp: '14°', text: '해가 다 질 때까지 아무 말 없이 앉아 있었다. 구름 사이로 번지는 색이 계속 바뀌었다.', song: '밤편지', artist: '아이유' },
+    cloudy: { p: 'p6', title: '겨울 바다', date: '2026.01.17', place: '해운대 해수욕장', temp: '2°', text: '흐린 날의 바다는 생각보다 조용했다. 따뜻한 캔커피 하나를 나눠 마셨다.', song: '오르트구름', artist: '윤하' },
+    rain: { p: 'p3', title: '비 오는 날 전시회', date: '2026.11.23', place: '국립현대미술관 서울', temp: '7°', text: '우산 하나를 같이 쓰고 걸었다. 전시보다 창밖 빗소리가 더 기억에 남는 날.', song: '비도 오고 그래서', artist: '헤이즈' },
+    snow: { p: 'p2', title: '첫눈 오던 날', date: '2026.12.07', place: '경의선숲길', temp: '-1°', text: '걷다가 갑자기 눈이 내려서 둘 다 멈춰 섰다. 올해 첫눈을 같이 봤다.', song: '눈사람', artist: '정승환' }
+  };
+  var root = document.getElementById('root');
+  function ico(id) { return '<svg class="wx" viewBox="0 0 24 24"><use href="#i-' + id + '"/></svg>'; }
+
+  var ARTICLE =
+    '<div class="chips"><span data-f="date"></span><span>' + ico('pin') + '<i data-f="place"></i></span><span><svg class="wx" viewBox="0 0 24 24"><use data-f="icon" href="#i-sun"/></svg><i data-f="wline"></i></span></div>' +
+    '<h2 data-f="title"></h2>' +
+    '<div class="by">데이트 게시판</div>' +
+    '<div class="song"><div class="yt ph p5"><i>❚❚</i><em>YouTube 화면</em></div><div class="mi"><small>' + ico('note') + ' 오늘의 노래 <span class="eq"><i></i><i></i><i></i></span></small><b data-f="song"></b><span data-f="artist"></span><div class="vol"><span>❚❚</span><span class="bar"></span></div></div></div>' +
+    '<p data-f="text"></p>' +
+    '<figure class="shot"><span class="ph p1" data-f="photo"></span><figcaption>창가 자리에서</figcaption></figure>' +
+    '<p>점심은 근처에서 간단히 먹고, 계획 없이 골목을 걸었다. 지나가다 눈에 띄는 가게에 들어가 보는 게 요즘 우리 방식이다.</p>' +
+    '<div class="duo"><span class="ph p5"></span><span class="ph p7"></span></div>' +
+    '<div class="sub">돌아오는 길</div>' +
+    '<p>버스 맨 뒷자리에 앉아서 오늘 찍은 사진을 같이 넘겨 봤다. 별일 없었는데도 오래 기억날 것 같은 하루.</p>' +
+    '<figure class="shot"><span class="ph p4"></span><figcaption>집에 가기 아쉬워서 한 장 더</figcaption></figure>' +
+    '<p>다음에는 조금 더 멀리 가 보기로 했다.</p>' +
+    '<div class="endnav"><span>← 이전 글 · 첫눈 오던 날</span><span>다음 글 · 가을 소풍 →</span></div>';
+
+  var LAYERS = '<i class="l stars"></i><i class="l sun"></i><i class="l sset"></i><i class="l moon"></i><i class="l clouds"><b></b><b></b><b></b><b></b><b></b></i><i class="l rain"></i><i class="l snow"></i><i class="l fog"></i>';
+  document.querySelectorAll('[data-scene]').forEach(function (s) { s.innerHTML = LAYERS; });
+  document.querySelectorAll('[data-article]').forEach(function (a) { a.innerHTML = ARTICLE; });
+
+  var segW = document.getElementById('segW'), segT = document.getElementById('segT');
+  var optW = document.getElementById('optW'), optT = document.getElementById('optT');
+  segW.innerHTML = W.map(function (w) { return '<button data-w="' + w.k + '" data-choice="weather-' + w.k + '">' + ico(w.icon) + w.name + '</button>'; }).join('');
+  segT.innerHTML = T.map(function (t) { return '<button data-t="' + t.k + '" data-choice="time-' + t.k + '">' + t.name + '</button>'; }).join('');
+
+  function apply() {
+    var wk = root.dataset.w, tk = root.dataset.t;
+    var w = W.filter(function (x) { return x.k === wk; })[0], p = POSTS[wk];
+    var vals = { title: p.title, date: p.date, place: p.place, text: p.text, song: p.song, artist: p.artist, wline: w.name + ' · ' + p.temp };
+    document.querySelectorAll('[data-f]').forEach(function (el) {
+      var f = el.dataset.f;
+      if (f === 'icon') el.setAttribute('href', '#i-' + w.icon);
+      else if (f === 'photo') el.className = el.className.replace(/\bp[1-7]\b/, p.p);
+      else if (vals[f] !== undefined) el.textContent = vals[f];
+    });
+    segW.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.dataset.w === wk); });
+    segT.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.dataset.t === tk); });
+    optW.innerHTML = W.map(function (x) { return '<span class="' + (x.k === wk ? 'on' : '') + '">' + ico(x.icon) + x.name + '</span>'; }).join('');
+    optT.innerHTML = T.map(function (x) { return '<span class="' + (x.k === tk ? 'on' : '') + '">' + x.name + '</span>'; }).join('') + '<span>' + p.temp + '</span>';
+  }
+  segW.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { root.dataset.w = b.dataset.w; apply(); } });
+  segT.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { root.dataset.t = b.dataset.t; apply(); } });
+  apply();
+
+  // 노래 칸이 화면 밖으로 나가면 작은 플레이어가 나타난다
+  var sc = document.getElementById('pcScroll'), mini = document.getElementById('mini'), down = document.getElementById('down');
+  sc.addEventListener('scroll', function () {
+    mini.classList.toggle('show', sc.scrollTop > 330);
+    down.classList.toggle('hide', sc.scrollTop > 40);
+  });
+  window.__set = function (w, t) { root.dataset.w = w; root.dataset.t = t; apply(); };
+})();
+</script>
+</body>
+</html>

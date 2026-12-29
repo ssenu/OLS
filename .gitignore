@@ -1,0 +1,29 @@
+# 계정 정보와 비밀 값: 절대 올리지 않는다
+.env
+.env.*
+!.env.example
+
+# 글, 사진, 데이터베이스
+/data/
+
+# 의존성, 빌드 결과
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# 테스트, 로그
+coverage/
+test-results/
+playwright-report/
+.playwright-mcp/
+*.log
+
+# 작업 도구
+.superpowers/
+.claude/settings.local.json
+
+# 운영체제
+.DS_Store
+Thumbs.db
