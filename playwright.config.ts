@@ -1,7 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const APP_URL = "http://127.0.0.1:3310";
-const FAKE_URL = "http://127.0.0.1:3311";
+/** 앱의 포트. 다음 번호는 가짜 서비스가 쓴다. 작업 폴더를 나눠 동시에 시험할 때는 OLS_E2E_PORT로 겹치지 않게 한다. */
+const PORT = Number(process.env.OLS_E2E_PORT ?? 3310);
+const APP_URL = `http://127.0.0.1:${PORT}`;
+const FAKE_URL = `http://127.0.0.1:${PORT + 1}`;
 
 /** 앱의 설정. 선택 값까지 모두 적는다. 개발용 .env가 있어도 시험에 섞이지 않게. */
 const SETTINGS = {
