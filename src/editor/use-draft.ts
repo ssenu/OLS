@@ -16,9 +16,10 @@ type Options = {
 /**
  * 글을 이 기기에 보관한다. 마지막으로 바뀌고 1초 뒤에, 그리고 화면이 가려지거나 떠날 때는 바로.
  * 보관하지 못한 글이 있으면 떠나기 전에 브라우저가 묻는다.
- * failed: 지금 글을 보관하지 못했다. discard: 보관본을 지우고, 이 화면의 글은 더 보관하지 않는다.
+ * failed: 지금 글을 보관하지 못했다. keep: 지금 바로 보관한다. 못 했으면 false.
+ * discard: 보관본을 지우고, 이 화면의 글은 더 보관하지 않는다.
  */
-export function useDraft(key: string, post: PostState, { savedAt, revived, onOutdated }: Options): { failed: boolean; discard: () => void } {
+export function useDraft(key: string, post: PostState, { savedAt, revived, onOutdated }: Options): { failed: boolean; keep: () => boolean; discard: () => void } {
   const [failed, setFailed] = useState(false);
   const [keeper] = useState(() => draftKeeper(key, savedAt));
   const latest = useRef(post);
@@ -29,10 +30,11 @@ export function useDraft(key: string, post: PostState, { savedAt, revived, onOut
   }, [post]);
 
   const save = useCallback(() => {
-    if (kept.current === latest.current) return;
+    if (kept.current === latest.current) return true;
     const ok = keeper.keep(isBlank(latest.current) ? null : toDraft(latest.current, new Date().toISOString()));
     if (ok) kept.current = latest.current;
     setFailed(!ok);
+    return ok;
   }, [keeper]);
 
   useEffect(() => {
@@ -84,5 +86,5 @@ export function useDraft(key: string, post: PostState, { savedAt, revived, onOut
     };
   }, [keeper, onOutdated]);
 
-  return { failed, discard: keeper.discard };
+  return { failed, keep: save, discard: keeper.discard };
 }

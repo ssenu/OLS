@@ -19,7 +19,8 @@ export const PUT = handle(async (req, { params }) => {
 
   const post = updatePost(params.id!, input, input.expectedUpdatedAt);
   if (post === "not-found") return missing();
-  if (post === "conflict") return fail(409, "그 사이 글이 바뀌었어요");
+  // 덮어쓰기로 하면 이 updatedAt을 보낸다.
+  if (post === "conflict") return Response.json({ error: "그 사이 글이 바뀌었어요", updatedAt: getPost(params.id!)!.updatedAt }, { status: 409 });
   return Response.json({ id: post.id, updatedAt: post.updatedAt });
 });
 

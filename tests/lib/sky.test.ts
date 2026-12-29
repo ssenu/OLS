@@ -117,9 +117,15 @@ for (const weather of WEATHERS)
         }
       });
 
+      // 글 정보에서 고른 단추와 "검색" 같은 진한 단추는 글자색을 바탕으로 쓴다.
+      test("글자색으로 칠한 단추의 글자가 읽힌다", () => {
+        expect(contrast(parse(vars["--on-fg"]!), parse(vars["--card-fg"]!))).toBeGreaterThanOrEqual(4.5);
+      });
+
       test("낮(비 제외)은 남색 글자, 비 / 노을 / 밤은 흰 글자", () => {
         const light = time === "day" && weather !== "rain";
         for (const fg of ["--card-fg", "--pfg"] as const) expect(luminance(parse(vars[fg]!)) < 0.5).toBe(light);
+        expect(vars["--scheme"]).toBe(light ? "light" : "dark");
       });
     });
 

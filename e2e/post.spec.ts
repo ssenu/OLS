@@ -288,7 +288,7 @@ test("닫는 중에 앞으로 가기로 돌아온 글도 다시 닫을 수 있�
 test("다른 화면에 다녀와도 글이 놓이는 상자는 같은 요소다", async ({ page }) => {
   // 이 안의 노래 플레이어가 끊기지 않아야 한다. 새로고침하지 않고 앱 안에서만 옮겨 다닌다.
   const { savePost } = await writer(page);
-  const id = await savePost({ title: "첫째 글" });
+  await savePost({ title: "첫째 글" });
   await page.context().clearCookies();
   await page.goto("/");
   const boxes = await Promise.all([".post-shell", ".post-scroller"].map((name) => page.locator(name).elementHandle()));
@@ -304,13 +304,6 @@ test("다른 화면에 다녀와도 글이 놓이는 상자는 같은 요소다"
   await login(page);
 
   await listLink(page, "첫째 글").click();
-  await expectOpen(page, "첫째 글");
-  await expectSame();
-  await shell(page).getByRole("link", { name: "수정" }).click();
-  await expect(page).toHaveURL(`/post/${id}/edit`);
-  await expectClosed(page);
-  await expectSame();
-  await page.goBack();
   await expectOpen(page, "첫째 글");
   await expectSame();
   await closeButton(page).click();

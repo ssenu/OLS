@@ -891,3 +891,81 @@ test("제목과 가수만 바꾸면 노래는 그대로 이어진다", () => {
   m.rename("닫힌 뒤", "");
   expect(m.getState().song).toBeNull();
 });
+
+describe("글쓰기 화면의 미리듣기", () => {
+  const whole = { ...song, start: null, end: null };
+  function preview() {
+    p = fakePlayer();
+    m = createMusic(p, { preview: true });
+    m.open(whole);
+  }
+
+  test("방문자의 선택을 읽지도 쓰지도 않고, 누르기 전에는 켜지 않는다", () => {
+    playing(A);
+    m.toggle();
+    m.toggleMute();
+    const kept = sessionStorage.getItem("ols-music");
+
+    preview();
+    expect(p.setMuted).toHaveBeenLastCalledWith(false);
+    expect(p.load.mock.calls).toEqual([["vid", 0, false]]);
+    expect(status()).toBe("paused");
+    m.toggle();
+    p.emit("playing");
+    expect(status()).toBe("playing");
+    m.toggle();
+    expect(status()).toBe("paused");
+    m.toggleMute();
+    expect(sessionStorage.getItem("ols-music")).toBe(kept);
+
+    // 여기서 멈춘 것이 다음에 열리는 글에 남지 않는다.
+    sessionStorage.clear();
+    p.emit("playing");
+    p.emit("paused");
+    expect(sessionStorage.getItem("ols-music")).toBeNull();
+  });
+
+  test("유튜브 화면에서 바로 켜도 이어진다", () => {
+    preview();
+    p.emit("playing");
+    expect(status()).toBe("playing");
+    expect(p.pause).not.toHaveBeenCalled();
+  });
+
+  test("restart: 멈춰 있었어도 정한 구간을 처음부터 켠다", () => {
+    preview();
+    m.restart({ ...song, start: 65, end: 108 });
+    expect(p.load).toHaveBeenLastCalledWith("vid", 65, true);
+    p.emit("playing");
+    tick(FADE_IN_MS);
+    expect(vol()).toBe(TARGET_VOLUME);
+    // 켜져 있었으면 줄인 뒤에 처음부터
+    m.restart({ ...song, start: 70, end: 108 });
+    tick(FADE_OUT_MS);
+    expect(p.load).toHaveBeenLastCalledWith("vid", 70, true);
+  });
+
+  test("retime: 듣는 중에 구간을 바꾸면 노래는 이어지고 새 구간을 따른다", () => {
+    playing({ start: 65, end: 108 });
+    p.load.mockClear();
+    // 구간을 풀면 끝 지점을 지나서도 이어진다. 줄어들던 소리도 다시 커진다.
+    p.time = 107;
+    tick(600);
+    expect(vol()).toBeLessThan(TARGET_VOLUME);
+    m.retime(null, null);
+    p.time = 120;
+    tick(FADE_IN_MS);
+    expect(vol()).toBe(TARGET_VOLUME);
+    expect(p.seek).not.toHaveBeenCalled();
+    // 지금 자리를 끝으로 정하면 바로 시작으로 돌아간다.
+    m.retime(100, 120);
+    tick(300);
+    expect(p.seek).toHaveBeenLastCalledWith(100);
+    expect(p.load).not.toHaveBeenCalled();
+    expect(status()).toBe("playing");
+
+    m.close();
+    m.retime(1, 20);
+    expect(m.getState().song).toBeNull();
+  });
+});

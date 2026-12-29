@@ -19,14 +19,23 @@ const weather: Reply = (query) => {
 
 const routes: Partial<Record<string, Reply>> = {
   "/health": () => ({ ok: true }),
-  "/nominatim": () => [
-    {
-      name: "서울숲",
-      display_name: "서울숲, 성수동1가, 성동구, 서울특별시, 대한민국",
-      lat: "37.5443878",
-      lon: "127.0374424",
-    },
-  ],
+  "/nominatim": (query) =>
+    query.get("q") === "없는 곳"
+      ? []
+      : [
+          {
+            name: "서울숲",
+            display_name: "서울숲, 성수동1가, 성동구, 서울특별시, 대한민국",
+            lat: "37.5443878",
+            lon: "127.0374424",
+          },
+          {
+            name: "서울숲역",
+            display_name: "서울숲역, 왕십리로, 성수동1가, 성동구, 서울특별시, 대한민국",
+            lat: "37.5436",
+            lon: "127.0447",
+          },
+        ],
   "/forecast": weather,
   "/archive": weather,
   "/oembed": () => ({ title: "시험 노래", author_name: "시험 가수 - Topic" }),

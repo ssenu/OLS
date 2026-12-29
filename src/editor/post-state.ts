@@ -26,7 +26,10 @@ export type EditorBlock = { id: string } & (
 export type BlockType = EditorBlock["type"];
 
 /** 쓰는 중인 글의 모든 것. 글 정보 칸들도 여기를 읽고 바꾼다. */
-export type PostState = Omit<PostInput, "blocks"> & { blocks: EditorBlock[]; weatherMode: Draft["weatherMode"]; baseUpdatedAt: Draft["baseUpdatedAt"] };
+export type PostState = Omit<PostInput, "blocks"> & { blocks: EditorBlock[]; weatherMode: Draft["weatherMode"]; baseUpdatedAt: Draft["baseUpdatedAt"]; typed: NonNullable<Draft["typed"]> };
+
+/** 고칠 글. 누가 썼는지는 화면에 필요 없어서 브라우저로 보내지 않는다. */
+export type EditedPost = Omit<Post, "author" | "createdAt">;
 
 /** crypto.randomUUID는 https에서만 있어서 쓰지 않는다. */
 const newBlockId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -52,7 +55,7 @@ export const slotsOf = (block: EditorBlock): PhotoSlot[] => ("photos" in block ?
 /* ---------- 시작과 보관 ---------- */
 
 /** 보관본, 고칠 글, 빈 글의 순서로 고른다. today는 이 기기의 YYYY-MM-DD */
-export function startPost({ initial, draft, boards, today }: { initial: Post | null; draft: Draft | null; boards: Board[]; today: string }): PostState {
+export function startPost({ initial, draft, boards, today }: { initial: EditedPost | null; draft: Draft | null; boards: Board[]; today: string }): PostState {
   const state = draft
     ? fromInput(draft.input, draft)
     : initial
@@ -74,9 +77,9 @@ const blankInput = (boards: Board[], today: string): PostInput => ({
   coverPhotoId: null,
 });
 
-function fromInput(input: PostInput, { weatherMode, baseUpdatedAt }: Pick<PostState, "weatherMode" | "baseUpdatedAt">): PostState {
+function fromInput(input: PostInput, { weatherMode, baseUpdatedAt, typed = {} }: Pick<Draft, "weatherMode" | "baseUpdatedAt" | "typed">): PostState {
   const { boardId, title, date, time, weather, temp, place, song, coverPhotoId } = input;
-  return { boardId, title, date, time, weather, temp, place, song, coverPhotoId, weatherMode, baseUpdatedAt, blocks: input.blocks.map(fromBlock) };
+  return { boardId, title, date, time, weather, temp, place, song, coverPhotoId, weatherMode, baseUpdatedAt, typed, blocks: input.blocks.map(fromBlock) };
 }
 
 /** 보관본에서는 ""가 빈자리다. */
@@ -93,8 +96,8 @@ function fromBlock(block: Block): EditorBlock {
   }
 }
 
-export function toDraft({ weatherMode, baseUpdatedAt, blocks, ...rest }: PostState, savedAt: string): Draft {
-  return { input: { ...rest, blocks: blocks.map(keptBlock) }, weatherMode, baseUpdatedAt, savedAt };
+export function toDraft({ weatherMode, baseUpdatedAt, typed, blocks, ...rest }: PostState, savedAt: string): Draft {
+  return { input: { ...rest, blocks: blocks.map(keptBlock) }, weatherMode, baseUpdatedAt, typed, savedAt };
 }
 
 function keptBlock(block: EditorBlock): Block {
@@ -130,13 +133,13 @@ function hasContent(block: EditorBlock, hasPhoto: (photo: PhotoSlot) => boolean)
 export const isEmptyBlock = (block: EditorBlock) => !hasContent(block, ({ id, upload }) => id !== null || upload !== null);
 
 /** 보관할 것이 없는 글. 게시판, 날짜, 시간대는 처음부터 정해져 있어서 보지 않는다. */
-export const isBlank = ({ title, weather, place, song, blocks }: PostState) =>
-  !hasText(title) && weather === null && place === null && song === null && !blocks.some((block) => hasContent(block, ({ id }) => id !== null));
+export const isBlank = ({ title, weather, place, song, typed, blocks }: PostState) =>
+  !hasText(title) && !hasText(typed.link ?? "") && weather === null && place === null && song === null && !blocks.some((block) => hasContent(block, ({ id }) => id !== null));
 
 /* ---------- 저장할 글 ---------- */
 
 /** 서버에 보낼 글. 빈 조각은 빠지고, 한 장만 채운 나란히는 사진 한 장이 된다. */
-export function toPostInput({ weatherMode: _mode, baseUpdatedAt: _base, blocks, coverPhotoId, ...rest }: PostState): PostInput {
+export function toPostInput({ weatherMode: _mode, baseUpdatedAt: _base, typed: _typed, blocks, coverPhotoId, ...rest }: PostState): PostInput {
   const photoIds = blocks.flatMap(slotsOf).map(({ id }) => id);
   return {
     ...rest,
@@ -185,7 +188,7 @@ export function attachPhotos(blocks: EditorBlock[], uploads: ReadonlyMap<string,
 
 /* ---------- 막는 까닭 ---------- */
 
-const over = (what: string, length: number, limit: number) =>
+export const over = (what: string, length: number, limit: number) =>
   length > limit ? `${what} ${limit.toLocaleString("ko")}자까지 쓸 수 있어요 (지금 ${length.toLocaleString("ko")}자)` : null;
 
 /** 서버는 제목의 앞뒤 공백을 빼고 센다. */

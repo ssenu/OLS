@@ -39,7 +39,8 @@ export interface PlayerAdapter {
   setMuted(on: boolean): void;
   /** 재생 위치(초). 광고가 나오는 동안에는 움직이지 않는다. */
   currentTime(): number;
-  onEvent(listener: (event: PlayerEvent) => void): () => void;
+  /** code: "error"일 때 플레이어가 알려준 번호. 플레이어를 만들지 못했으면 없다. */
+  onEvent(listener: (event: PlayerEvent, code?: number) => void): () => void;
 }
 
 export type MusicState = {
@@ -57,8 +58,12 @@ export type Music = {
   toggle(): void;
   toggleMute(): void;
   setPageHidden(hidden: boolean): void;
+  /** 멈춰 있었어도 이 노래를 시작 지점부터 켠다. 나머지는 open과 같다. */
+  restart(song: Song): void;
   /** 열린 노래의 제목과 가수만 바꾼다. 노래는 끊기지 않는다. */
   rename(title: string, artist: string): void;
+  /** 열린 노래의 구간만 바꾼다. 노래는 끊기지 않고, 지금부터 새 구간을 따른다. */
+  retime(start: number | null, end: number | null): void;
   /** 바뀌기 전까지는 같은 객체를 준다. */
   getState(): MusicState;
   subscribe(listener: () => void): () => void;
@@ -77,8 +82,12 @@ function recall(): Choice {
   return { paused: saved?.paused === true, muted: saved?.muted === true };
 }
 
-export function createMusic(player: PlayerAdapter): Music {
-  const choice = recall();
+/**
+ * preview: 글쓰기 화면의 미리듣기. 방문자의 선택을 읽지도 남기지도 않는다. 여기서 멈춘 것 때문에 글이 조용히 열리면 안 된다.
+ * 붙여넣은 노래가 저절로 켜지지 않게 멈춘 채로 시작한다.
+ */
+export function createMusic(player: PlayerAdapter, { preview = false } = {}): Music {
+  const choice = preview ? { paused: true, muted: false } : recall();
   let state: MusicState = { status: "idle", song: null, muted: choice.muted };
   const listeners = new Set<() => void>();
 
@@ -111,6 +120,7 @@ export function createMusic(player: PlayerAdapter): Music {
 
   function remember(change: Partial<Choice>) {
     Object.assign(choice, change);
+    if (preview) return;
     try {
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify(choice));
     } catch {
@@ -319,9 +329,19 @@ export function createMusic(player: PlayerAdapter): Music {
       if (status !== "blocked") set({ status: "paused" });
     },
 
+    restart(song) {
+      remember({ paused: false });
+      change(song);
+    },
+
     rename(title, artist) {
       const { song } = state;
       if (song && (song.title !== title || song.artist !== artist)) set({ song: { ...song, title, artist } });
+    },
+
+    retime(start, end) {
+      const { song } = state;
+      if (song && (song.start !== start || song.end !== end)) set({ song: { ...song, start, end } });
     },
 
     getState: () => state,

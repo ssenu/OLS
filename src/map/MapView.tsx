@@ -1,30 +1,19 @@
 "use client";
 
-import type { ErrorEvent, Map, MapSourceDataEvent, Marker, StyleSpecification } from "maplibre-gl";
+import type { Map } from "maplibre-gl";
 import { useCallback, useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type Ref } from "react";
 import { flushSync } from "react-dom";
 import { MapCredits } from "../components/Credits";
 import { boundsOf, wrapNear, type Bounds, type LngLat } from "../lib/geo";
 import { isPhoneLayout } from "./BottomSheet";
 import { clusterPins, dividingZoom, groupWith, MAX_ZOOM, refreshGroup, type PinGroup, type PinPost } from "./cluster";
-import { koreanSky } from "./map-theme";
+import { KOREA, loadMap, PLACE_ZOOM, type Loaded } from "./load-map";
 import { watchMouse } from "./mouse";
 import { PinMarker } from "./PinMarker";
 import { MapCard, PostCard, PostListCard } from "./PostCard";
 import "./map.css";
 
-const STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
-/** scripts/copy-maplibre.mjs가 복사해 둔다. */
-const WORKER_URL = "/maplibre/maplibre-gl-worker.mjs";
-const LOAD_TIMEOUT_MS = 15_000;
-
-const KOREA: Bounds = [124.5, 33, 131, 38.7];
 const WORLD: Bounds = [-180, -90, 180, 90];
-/** 한 곳을 보여줄 때의 확대 */
-const PLACE_ZOOM = 14;
-/** 세계를 모두 담을 수 있을 만큼 축소한다. */
-const MIN_ZOOM = -1;
-
 /** 핀에서 카드로 옮겨 가는 동안 기다려 주는 시간 */
 const LEAVE_MS = 150;
 const DIVIDE_MS = 800;
@@ -58,56 +47,6 @@ type Props = {
   onReady(): void;
   ref?: Ref<MapHandle>;
 };
-
-type Loaded = { map: Map; MarkerClass: typeof Marker };
-
-/** 기본 제한은 세계의 높이가 화면을 채울 때까지만 축소해서, 세로로 긴 폰에서는 먼 나라들이 한 번에 보이지 않는다. */
-function keepInWorld(container: HTMLElement) {
-  return (center: { lng: number; lat: number }, wanted: number) => {
-    const zoom = Math.max(MIN_ZOOM, Math.min(wanted, MAX_ZOOM));
-    const half = container.clientHeight / 2 / (512 * 2 ** zoom);
-    const y = Math.asinh(Math.tan((center.lat * Math.PI) / 180)) / (2 * Math.PI);
-    const room = Math.max(0, 0.5 - half);
-    const lat = (Math.atan(Math.sinh(Math.max(-room, Math.min(y, room)) * 2 * Math.PI)) * 180) / Math.PI;
-    return { lng: center.lng, lat, zoom };
-  };
-}
-
-/** 지도 코드와 스타일을 받아서 지도를 만든다. WebGL이 없으면 던진다. */
-async function createMap(container: HTMLElement, signal: AbortSignal): Promise<Loaded> {
-  const [gl, style] = await Promise.all([
-    import("maplibre-gl"),
-    fetch(STYLE_URL, { signal }).then((res) => {
-      if (!res.ok) throw new Error(`지도 스타일을 받지 못했어요: ${res.status}`);
-      return res.json() as Promise<StyleSpecification>;
-    }),
-    import("maplibre-gl/dist/maplibre-gl.css"),
-  ]);
-  signal.throwIfAborted();
-  gl.setWorkerUrl(WORKER_URL);
-  const constrain = keepInWorld(container);
-  const map = new gl.Map({
-    container,
-    style: koreanSky(style),
-    minZoom: MIN_ZOOM,
-    maxZoom: MAX_ZOOM,
-    maxPitch: 0,
-    dragRotate: false,
-    pitchWithRotate: false,
-    touchPitch: false,
-    // 출처는 끌어도 접히지 않게 직접 그린다.
-    attributionControl: false,
-    locale: { "Map.Title": "지도", "NavigationControl.ZoomIn": "확대", "NavigationControl.ZoomOut": "축소" },
-    transformConstrain: (center, zoom) => {
-      const kept = constrain(center, zoom);
-      return { center: new gl.LngLat(kept.lng, kept.lat), zoom: kept.zoom };
-    },
-  });
-  map.touchZoomRotate.disableRotation();
-  map.keyboard.disableRotation();
-  map.addControl(new gl.NavigationControl({ showCompass: false }), "bottom-right");
-  return { map, MarkerClass: gl.Marker };
-}
 
 /** 화면 밖으로 조금 나간 핀까지 담는 범위 */
 function boundsAround(map: Map): Bounds {
@@ -164,43 +103,21 @@ export function MapView({ pins, active, onActive, onOpen, onPinPress, onControl,
   const announceReady = useEffectEvent(onReady);
 
   useEffect(() => {
-    const controller = new AbortController();
-    let map: Map | undefined;
-    const clear = () => {
-      clearTimeout(timer);
-      controller.abort();
+    const remove = loadMap(containerRef.current!, {
+      onCreated: (created) => {
+        showStart(created.map);
+        setLoaded(created);
+      },
+      onReady: () => announceReady(),
+      onFail: () => {
+        setLoaded(null);
+        setFailed(true);
+      },
+    });
+    return () => {
       setLoaded(null);
-      map?.remove();
-      // 못 불러온 뒤에 다시 부르거나 화면을 떠날 때 또 불린다.
-      map = undefined;
+      remove();
     };
-    const fail = () => {
-      if (controller.signal.aborted) return;
-      clear();
-      setFailed(true);
-    };
-    const timer = setTimeout(fail, LOAD_TIMEOUT_MS);
-
-    createMap(containerRef.current!, controller.signal).then((created) => {
-      map = created.map;
-      // 첫 타일이 오거나, 타일이 안 와도 그릴 것을 다 그렸으면 쓸 수 있는 지도다.
-      let usable = false;
-      const settle = () => {
-        if (usable) return;
-        usable = true;
-        clearTimeout(timer);
-        announceReady();
-      };
-      map.on("load", settle);
-      map.on("sourcedata", (event: MapSourceDataEvent) => event.tile && settle());
-      // 타일 한 장이 안 온 것은 넘어간다. 타일이 어디 있는지를 못 받으면 빈 지도만 남는다.
-      map.on("error", (event: ErrorEvent & { sourceId?: string; tile?: unknown }) => {
-        if (!usable && event.sourceId && !event.tile) fail();
-      });
-      showStart(map);
-      setLoaded(created);
-    }).catch(fail);
-    return clear;
   }, [attempt]);
 
   function retry() {

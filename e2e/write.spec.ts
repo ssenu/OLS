@@ -1420,7 +1420,8 @@ test("360px에서 옆으로 넘치지 않고, 손가락으로 누를 만큼 크�
         const name = el.getAttribute("aria-label") ?? el.textContent;
         const problems = [];
         if (tall < 44 || wide < 44) problems.push(`${name}: ${wide}×${tall}`);
-        if (el.matches("input, [contenteditable]") && parseFloat(getComputedStyle(el).fontSize) < 16) problems.push(`${name}: 작은 글자`);
+        // 아이폰은 16px보다 작은 칸에 적기 시작하면 화면을 확대한다. radio에는 적을 글자가 없다.
+        if (el.matches("input:not([type=radio]), [contenteditable]") && parseFloat(getComputedStyle(el).fontSize) < 16) problems.push(`${name}: 작은 글자`);
         return problems;
       }),
     );

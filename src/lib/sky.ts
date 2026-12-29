@@ -86,11 +86,16 @@ function layers({ weather, time }: SkyKey): Layers {
   };
 }
 
-/** 낮(비 제외)은 밝은 유리와 남색 글자, 비 / 노을 / 밤은 어두운 유리와 흰 글자. */
+/**
+ * 낮(비 제외)은 밝은 유리와 남색 글자, 비 / 노을 / 밤은 어두운 유리와 흰 글자.
+ * --on-fg는 글자색으로 칠한 단추 위의 글자, --scheme은 브라우저가 그리는 것(달력 그림, 목록)에 줄 color-scheme.
+ */
 function glass({ weather, time }: SkyKey, { card, panel }: Sky): Record<`--${string}`, string> {
   if (time === "day" && weather !== "rain") {
     return {
+      "--scheme": "light",
       "--card-fg": "#10233f",
+      "--on-fg": "#fff",
       "--card-sub": "#44597a",
       "--card-bg": `rgba(255,255,255,${card})`,
       "--card-bd": "rgba(255,255,255,.95)",
@@ -104,7 +109,9 @@ function glass({ weather, time }: SkyKey, { card, panel }: Sky): Record<`--${str
     };
   }
   return {
+    "--scheme": "dark",
     "--card-fg": "#fff",
+    "--on-fg": "#1b2c47",
     "--card-sub": "rgba(255,255,255,.84)",
     "--card-bg": `rgba(15,25,50,${card})`,
     "--card-bd": "rgba(255,255,255,.36)",

@@ -1,0 +1,1286 @@
+import { fileURLToPath } from "node:url";
+import { expect, test, type Browser, type Locator, type Page, type Route } from "@playwright/test";
+import type { Draft } from "../src/editor/draft";
+import type { PostInput, PostSummary, Song } from "../src/lib/types";
+import { openDb } from "../src/server/db";
+import { collectPageErrors, e2eAccount, login, mockBrowserServices, resetData, writer } from "./helpers";
+import { drag, middle, settled } from "./landing-page";
+
+let pageErrors: Error[];
+test.beforeEach(async ({ page }) => {
+  await mockBrowserServices(page);
+  resetData();
+  pageErrors = collectPageErrors(page);
+  page.on("console", (message) => {
+    if (message.type() === "error" && /hydrat|React error/i.test(message.text())) pageErrors.push(new Error(message.text()));
+  });
+});
+test.afterEach(async ({ page }) => {
+  expect(pageErrors).toEqual([]);
+  // 준비되기 전이나 없앤 뒤의 플레이어를 부르지 않았는지
+  expect(await page.evaluate(() => (window as unknown as FakeWindow).__yt?.errors ?? [])).toEqual([]);
+});
+test.afterAll(() => resetData());
+
+/* ---------- 화면의 부분들 ---------- */
+
+const info = (page: Page) => page.locator(".write-info");
+const field = (page: Page, name: string) => page.locator(".write").getByLabel(name, { exact: true });
+const pick = (page: Page, name: string) => info(page).getByRole("radio", { name, exact: true });
+const button = (page: Page, name: string) => info(page).getByRole("button", { name, exact: true });
+const publish = (page: Page) => info(page).getByRole("button", { name: /^(올리기|올리는 중…)$/ });
+const title = (page: Page) => field(page, "제목");
+const body = (page: Page) => page.getByRole("textbox", { name: "글", exact: true });
+const results = (page: Page) => info(page).getByRole("list", { name: "찾은 곳" });
+const map = (page: Page) => page.locator(".write-map canvas");
+const pin = (page: Page) => page.locator(".write-map .maplibregl-marker");
+const sky = (page: Page) => page.locator(".write");
+const post = (page: Page) => page.locator(".post-shell");
+
+async function open(page: Page, path = "/write") {
+  await page.goto(path);
+  await expect(title(page)).toBeVisible();
+}
+
+async function expectSky(page: Page, weather: string, time: string) {
+  await expect(sky(page)).toHaveAttribute("data-w", weather);
+  await expect(sky(page)).toHaveAttribute("data-t", time);
+}
+
+async function search(page: Page, query: string) {
+  await field(page, "장소 검색").fill(query);
+  await button(page, "검색").click();
+}
+
+/** "서울숲"을 찾아 고른다. */
+async function choosePlace(page: Page) {
+  await search(page, "서울숲");
+  await results(page).getByRole("button", { name: /^서울숲 / }).click();
+  await expect(field(page, "장소 이름")).toHaveValue("서울숲");
+}
+
+/** 장소를 안 적어도 되는 글 */
+async function openDaily(page: Page) {
+  await open(page);
+  await field(page, "게시판").selectOption("일상");
+  await title(page).fill("집에서 보낸 날");
+}
+
+async function expectPublished(page: Page, name: string) {
+  await expect(page).toHaveURL(/\/post\/[^/]+$/);
+  await expect(post(page).getByRole("heading", { level: 1 })).toHaveText(name);
+}
+
+/** 올라간 글들. 최신 글이 먼저다. */
+const saved = async (page: Page): Promise<PostSummary[]> => (await (await page.request.get("/api/posts")).json()).items;
+
+const readDraft = (page: Page, key = "new") => page.evaluate((name): Draft | null => JSON.parse(localStorage.getItem(`ols-draft:${name}`) ?? "null"), key);
+const keptPlace = async (page: Page) => (await readDraft(page))?.input.place ?? null;
+
+const draftOf = (input: Partial<Draft["input"]>, rest: Partial<Draft> = {}): Draft => ({
+  input: { boardId: "", title: "", date: "2026-12-29", time: "day", weather: null, temp: null, place: null, song: null, blocks: [], coverPhotoId: null, ...input },
+  baseUpdatedAt: null,
+  weatherMode: "auto",
+  savedAt: "2026-12-29T00:00:00.000Z",
+  ...rest,
+});
+
+/** 화면을 열기 전에 보관본을 넣어 둔다. */
+const plantDraft = (page: Page, draft: Draft, key = "new") =>
+  page.addInitScript(
+    ([name, value]) => {
+      if (sessionStorage.getItem("planted")) return;
+      sessionStorage.setItem("planted", "yes");
+      localStorage.setItem(name!, value!);
+    },
+    [`ols-draft:${key}`, JSON.stringify(draft)],
+  );
+
+/** 요청을 붙들어 두고 시험이 하나씩 답하게 한다. 화면이 그만둔 요청에 답해도 된다. */
+async function hold(page: Page, url: string) {
+  const waiting: Route[] = [];
+  await page.route(url, (route) => void waiting.push(route));
+  const reply = async (index: number, json: unknown, status = 200) => {
+    await expect.poll(() => waiting.length).toBeGreaterThan(index);
+    await waiting[index]!.fulfill({ status, json }).catch(() => {});
+  };
+  return { waiting, reply, query: (index: number) => new URL(waiting[index]!.request().url()).searchParams };
+}
+
+/** 화면이 보낸 요청을 센다. */
+function countRequests(page: Page, path: string) {
+  const urls: URL[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === path) urls.push(url);
+  });
+  return urls;
+}
+
+/** 다른 사람이 그 사이 고친 것처럼 */
+function editElsewhere(id: string, name: string) {
+  const database = openDb(fileURLToPath(new URL("../.e2e-data/ols.db", import.meta.url)));
+  try {
+    database.prepare("UPDATE posts SET title = ?, updated_at = ? WHERE id = ?").run(name, new Date(Date.now() + 1000).toISOString(), id);
+  } finally {
+    database.close();
+  }
+}
+
+/* ---------- 유튜브 ---------- */
+
+type FakePlayer = { time: number; volume: number; state: number; iframe: HTMLIFrameElement; emit(name: string, data?: unknown): void };
+type FakeWindow = { __yt?: { calls: { method: string; args: unknown[] }[]; errors: string[]; players: FakePlayer[] } };
+
+const LINK = "https://youtu.be/dQw4w9WgXcQ";
+const VIDEO = "dQw4w9WgXcQ";
+
+/** 글쓰기 화면 안의 플레이어. 글 화면의 플레이어는 숨어서 따로 있다. */
+async function preview<T>(page: Page, look: (player: FakePlayer) => T): Promise<T> {
+  await expect(page.locator(".write-player iframe")).toBeVisible();
+  return page.evaluate(`(${look.toString()})(window.__yt.players.find((player) => player.iframe.closest(".write-player")))`) as Promise<T>;
+}
+const calls = (page: Page) => page.evaluate(() => (window as unknown as FakeWindow).__yt?.calls ?? []);
+const lastLoad = async (page: Page) => {
+  const { method, args } = (await calls(page)).findLast(({ method: name }) => /^(load|cue)Video/.test(name)) ?? { method: "", args: [] };
+  return [method, ...args];
+};
+const setTime = (page: Page, seconds: number) => page.evaluate((time) => void ((window as unknown as FakeWindow).__yt!.players.find((player) => player.iframe.closest(".write-player"))!.time = time), seconds);
+const fail = (page: Page, code: number) => page.evaluate((data) => (window as unknown as FakeWindow).__yt!.players.find((player) => player.iframe.closest(".write-player"))!.emit("onError", data), code);
+
+/** 링크를 적고 칸을 떠난다. */
+async function giveLink(page: Page, link: string) {
+  await field(page, "유튜브 링크").fill(link);
+  await field(page, "유튜브 링크").blur();
+}
+
+/* ---------- 장소 ---------- */
+
+test.describe("장소", () => {
+  test.beforeEach(async ({ page }) => {
+    await login(page);
+    await open(page);
+    await title(page).fill("서울숲 산책");
+  });
+
+  test("장소를 검색해 고르고, 핀을 옮기고, 이름을 고쳐 저장한다", async ({ page }) => {
+    await expect(map(page)).toHaveCount(0);
+    await search(page, "서울숲");
+    await expect(results(page).getByRole("button")).toHaveCount(2);
+    await expect(results(page)).toContainText("성동구, 서울특별시");
+    await expect(info(page).getByRole("link", { name: "© OpenStreetMap", exact: true })).toHaveAttribute("href", "https://www.openstreetmap.org/copyright");
+    await results(page).getByRole("button", { name: /^서울숲 / }).click();
+    await expect(results(page)).toHaveCount(0);
+    await expect.poll(() => keptPlace(page)).toEqual({ name: "서울숲", lat: 37.5443878, lng: 127.0374424 });
+
+    // 지도를 누른 곳으로 핀이 간다. 이름은 그대로다.
+    await map(page).scrollIntoViewIfNeeded();
+    const box = await settled(map(page));
+    await map(page).click({ position: { x: box.width / 2 + 40, y: box.height / 2 + 30 } });
+    await expect.poll(async () => (await keptPlace(page))?.lng).toBeGreaterThan(127.0375);
+    const clicked = (await keptPlace(page))!;
+    expect(clicked.lat).toBeLessThan(37.5443);
+    expect(clicked.name).toBe("서울숲");
+
+    // 핀을 끈다.
+    const from = middle(await settled(pin(page)));
+    await drag(page, from, { x: -60, y: -40 });
+    await expect.poll(async () => (await keptPlace(page))?.lng).toBeLessThan(clicked.lng);
+    const dragged = (await keptPlace(page))!;
+    expect(dragged.lat).toBeGreaterThan(clicked.lat);
+    expect(dragged.name).toBe("서울숲");
+
+    await field(page, "장소 이름").fill("서울숲 호숫가");
+    await publish(page).click();
+    await expectPublished(page, "서울숲 산책");
+    await expect(post(page).locator(".post-chips")).toContainText("서울숲 호숫가");
+    expect((await saved(page))[0]!.place).toEqual({ ...dragged, name: "서울숲 호숫가" });
+  });
+
+  test("입력 중에는 검색하지 않는다. 버튼이나 Enter로만", async ({ page }) => {
+    const asked = countRequests(page, "/api/places");
+    const box = field(page, "장소 검색");
+    await box.click();
+    await page.keyboard.type("서울숲", { delay: 120 });
+    // 글자를 조합하던 것을 끝내는 Enter. 사파리는 조합이 끝난 뒤에 keyCode 229로 알린다.
+    await box.dispatchEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true });
+    await box.dispatchEvent("keydown", { key: "Enter", keyCode: 229, bubbles: true, cancelable: true });
+    expect(asked).toHaveLength(0);
+    await page.keyboard.press("Enter");
+    await expect(results(page)).toBeVisible();
+    expect(asked.map((url) => url.searchParams.get("q"))).toEqual(["서울숲"]);
+    await button(page, "검색").click();
+    await expect.poll(() => asked.length).toBe(2);
+    // 빈 칸으로는 묻지 않는다.
+    await box.fill("  ");
+    await button(page, "검색").click();
+    await expect(info(page).getByText("찾을 곳을 적어 주세요")).toBeVisible();
+    await expect(box).toBeFocused();
+    expect(asked).toHaveLength(2);
+  });
+
+  test("다른 칸의 Enter로는 올라가지 않는다", async ({ page }) => {
+    const sent = countRequests(page, "/api/posts");
+    await choosePlace(page);
+    await giveLink(page, LINK);
+    for (const name of ["제목", "장소 이름", "기온", "유튜브 링크", "곡 제목", "가수", "시작", "끝"]) await field(page, name).press("Enter");
+    await expect(page).toHaveURL("/write");
+    expect(sent).toHaveLength(0);
+  });
+
+  test("다시 검색하면 앞의 검색을 대신하고, 늦게 온 앞의 답은 버린다", async ({ page }) => {
+    const { waiting, reply, query } = await hold(page, "**/api/places*");
+    const found = (name: string) => ({ places: [{ name, address: `${name}, 대한민국`, lat: 37, lng: 127 }] });
+    await search(page, "먼저");
+    await expect(info(page).getByText("찾는 중…")).toBeVisible();
+    await search(page, "나중");
+    await expect.poll(() => waiting.length).toBe(2);
+    expect(query(1).get("q")).toBe("나중");
+    await reply(1, found("나중"));
+    await expect(results(page)).toContainText("나중");
+    await reply(0, found("먼저"));
+    await expect(results(page).getByRole("button")).toHaveCount(1);
+    await expect(results(page)).toContainText("나중");
+  });
+
+  test("검색이 안 되면 지도를 눌러 찍는다", async ({ page }) => {
+    await search(page, "없는 곳");
+    await expect(info(page).getByText("찾은 곳이 없어요. 지도를 눌러 직접 찍을 수 있어요")).toBeVisible();
+    const { reply } = await hold(page, "**/api/places*");
+    await search(page, "서울숲");
+    await reply(0, { error: "장소 검색이 잠시 안 돼요. 지도를 눌러 직접 찍어 주세요." }, 502);
+    await expect(info(page).getByText("장소 검색이 잠시 안 돼요. 지도를 눌러 직접 찍어 주세요.")).toBeVisible();
+
+    await button(page, "지도에서 찍기").click();
+    await expect(pin(page)).toHaveCount(0);
+    await map(page).scrollIntoViewIfNeeded();
+    await settled(map(page));
+    await map(page).click({ position: { x: 100, y: 90 } });
+    await expect(pin(page)).toHaveCount(1);
+    // 이름이 없으면 바로 적게 한다.
+    await expect(field(page, "장소 이름")).toBeFocused();
+    await publish(page).click();
+    await expect(info(page).getByText("장소 이름을 적어 주세요")).toBeVisible();
+    await expect(field(page, "장소 이름")).toBeFocused();
+    await page.keyboard.type("우리만 아는 벤치");
+    await expect(info(page).getByText("장소 이름을 적어 주세요")).toHaveCount(0);
+    await publish(page).click();
+    await expectPublished(page, "서울숲 산책");
+    const [{ place }] = (await saved(page)) as [PostSummary];
+    expect(place!.name).toBe("우리만 아는 벤치");
+    // 처음 보이는 것은 한국이다.
+    expect(place!.lat).toBeGreaterThan(30);
+    expect(place!.lat).toBeLessThan(42);
+  });
+
+  test("장소를 지우고 다시 고를 수 있다", async ({ page }) => {
+    await choosePlace(page);
+    await expect(map(page)).toBeVisible();
+    await button(page, "장소 지우기").click();
+    await expect(field(page, "장소 이름")).toHaveCount(0);
+    await expect(map(page)).toHaveCount(0);
+    await expect(button(page, "지도에서 찍기")).toBeVisible();
+    await expect.poll(() => keptPlace(page)).toBeNull();
+    await choosePlace(page);
+    await expect(pin(page)).toHaveCount(1);
+  });
+
+  test("지도가 안 떠도 검색과 나머지는 그대로 된다", async ({ page }) => {
+    const refuse = (route: Route) => route.abort();
+    await page.route("https://tiles.openfreemap.org/**", refuse);
+    await button(page, "지도에서 찍기").click();
+    await expect(info(page).getByText("지도를 불러오지 못했어요")).toBeVisible();
+    await choosePlace(page);
+    await page.unroute("https://tiles.openfreemap.org/**", refuse);
+    await button(page, "다시 불러오기").click();
+    await expect(pin(page)).toHaveCount(1);
+    await publish(page).click();
+    await expectPublished(page, "서울숲 산책");
+  });
+
+  test("지도 코드는 장소가 있거나 지도에서 찍을 때만 불러온다", async ({ page }) => {
+    const asked: string[] = [];
+    page.on("request", (request) => /openfreemap|maplibre/.test(request.url()) && asked.push(request.url()));
+    await search(page, "서울숲");
+    await expect(results(page)).toBeVisible();
+    expect(asked).toEqual([]);
+    await button(page, "지도에서 찍기").click();
+    await expect(map(page)).toBeVisible();
+    expect(asked.length).toBeGreaterThan(0);
+  });
+});
+
+test("폰에서 한 손가락으로 지도 위를 밀면 화면이 스크롤되고, 핀은 한 손가락으로 끈다", async ({ browser, baseURL, browserName }) => {
+  test.skip(browserName !== "chromium", "손가락 신호는 Chromium에만 보낼 수 있다");
+  const context = await browser.newContext({ baseURL, viewport: { width: 360, height: 664 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3, locale: "ko-KR", timezoneId: "Asia/Seoul" });
+  try {
+    const page = await context.newPage();
+    page.on("pageerror", (error) => pageErrors.push(error));
+    await mockBrowserServices(page);
+    await login(page);
+    await open(page);
+    await search(page, "서울숲");
+    await results(page).getByRole("button", { name: /^서울숲 / }).tap();
+    await expect(pin(page)).toHaveCount(1);
+    await expect.poll(() => keptPlace(page)).not.toBeNull();
+    await map(page).evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const box = await settled(map(page));
+    const before = await keptPlace(page);
+
+    const touch = await context.newCDPSession(page);
+    const swipe = async (from: { x: number; y: number }, by: { x: number; y: number }) => {
+      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+      for (let step = 1; step <= 12; step++)
+        await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from.x + (by.x * step) / 12, y: from.y + (by.y * step) / 12 }] });
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    };
+    const scrolled = () => page.evaluate(() => window.scrollY);
+    const start = await scrolled();
+    await swipe({ x: box.x + 40, y: box.y + box.height - 20 }, { x: 0, y: -120 });
+    await expect.poll(scrolled).toBeGreaterThan(start + 60);
+    expect(await keptPlace(page)).toEqual(before);
+
+    // 흘러가던 것이 멎은 뒤에 핀을 끈다.
+    const at = middle(await settled(pin(page)));
+    const rest = await scrolled();
+    await swipe(at, { x: 50, y: 40 });
+    await expect.poll(async () => (await keptPlace(page))?.lng).toBeGreaterThan(before!.lng);
+    expect((await keptPlace(page))!.lat).toBeLessThan(before!.lat);
+    expect(await scrolled()).toBe(rest);
+
+    // 한 번 누르면 그 자리로 간다.
+    const moved = await keptPlace(page);
+    await map(page).tap({ position: { x: 30, y: 30 } });
+    await expect.poll(async () => (await keptPlace(page))?.lng).toBeLessThan(moved!.lng);
+  } finally {
+    await context.close();
+  }
+});
+
+/* ---------- 날씨 ---------- */
+
+test.describe("날씨", () => {
+  test.beforeEach(({ page }) => login(page));
+
+  test("장소와 날짜를 정하면 날씨와 기온이 채워지고, 시간대를 바꾸면 다시 채운다", async ({ page }) => {
+    const asked = countRequests(page, "/api/weather");
+    await open(page);
+    await title(page).fill("비 오는 날");
+    // 장소가 없으면 찾지 않는다.
+    await field(page, "날짜").fill("2026-12-01");
+    await expect(info(page).getByText("장소를 정하면 자동으로 채워요")).toBeVisible();
+    await choosePlace(page);
+    await expect(pick(page, "비")).toBeChecked();
+    await expect(field(page, "기온")).toHaveValue("12");
+    await expectSky(page, "rain", "day");
+    expect(asked).toHaveLength(1);
+    expect(Object.fromEntries(asked[0]!.searchParams)).toEqual({ lat: "37.5443878", lng: "127.0374424", date: "2026-12-01", time: "day" });
+
+    const { reply, query } = await hold(page, "**/api/weather*");
+    await pick(page, "밤").check();
+    await expect(info(page).getByText("날씨를 찾는 중이에요").first()).toBeVisible();
+    // 앞의 날씨가 새 시간대의 날씨인 것처럼 올라가지 않는다.
+    await expect(publish(page)).toBeDisabled();
+    await reply(0, { weather: "snow", temp: -3 });
+    expect(query(0).get("time")).toBe("night");
+    await expect(pick(page, "눈")).toBeChecked();
+    await expect(field(page, "기온")).toHaveValue("-3");
+    await expectSky(page, "snow", "night");
+    await publish(page).click();
+    await expectPublished(page, "비 오는 날");
+    await expect(post(page).locator(".post-chips")).toContainText("눈 -3° · 밤");
+  });
+
+  test("잇달아 바꾸면 마지막 것만 찾고, 늦게 온 앞의 답은 버린다", async ({ page }) => {
+    const { waiting, reply, query } = await hold(page, "**/api/weather*");
+    await open(page);
+    await choosePlace(page);
+    await expect.poll(() => waiting.length).toBe(1);
+    // 지우고 다시 쓰는 동안에는 묻지 않는다.
+    for (const date of ["2026-12-01", "2026-12-02", "2026-12-03"]) await field(page, "날짜").fill(date);
+    await expect.poll(() => waiting.length).toBe(2);
+    expect(query(1).get("date")).toBe("2026-12-03");
+    await reply(1, { weather: "partly", temp: 5 });
+    await expect(pick(page, "구름 조금")).toBeChecked();
+    await reply(0, { weather: "rain", temp: 20 });
+    await expect(field(page, "기온")).toHaveValue("5");
+    await expect(pick(page, "구름 조금")).toBeChecked();
+
+    // 찾는 동안 직접 고르면 그것이 이긴다.
+    await pick(page, "밤").check();
+    await expect.poll(() => waiting.length).toBe(3);
+    await pick(page, "눈").check();
+    await expect(publish(page)).toBeEnabled();
+    await reply(2, { weather: "rain", temp: 20 });
+    await expectSky(page, "snow", "night");
+    await expect(field(page, "기온")).toHaveValue("5");
+  });
+
+  test("못 찾으면 알려주고 직접 고르게 한다. 앞의 날짜에서 찾은 날씨는 남기지 않는다", async ({ page }) => {
+    await open(page);
+    await choosePlace(page);
+    await expect(pick(page, "비")).toBeChecked();
+    await page.route("**/api/weather*", (route) => route.fulfill({ json: { weather: null, temp: null } }));
+    await field(page, "날짜").fill("2026-12-01");
+    await expect(info(page).getByText("그날의 날씨를 찾지 못했어요. 직접 골라 주세요")).toBeVisible();
+    await expect(field(page, "기온")).toHaveValue("");
+    await expectSky(page, "clear", "day");
+    await expect(publish(page)).toBeEnabled();
+    await pick(page, "흐림").check();
+    await expect(info(page).getByText("그날의 날씨를 찾지 못했어요")).toHaveCount(0);
+    await expectSky(page, "cloudy", "day");
+  });
+
+  test("직접 고친 날씨는 날짜를 바꿔도 그대로. '자동으로 되돌리기'로 푼다", async ({ page }) => {
+    const asked = countRequests(page, "/api/weather");
+    await open(page);
+    await choosePlace(page);
+    await expect(pick(page, "비")).toBeChecked();
+    const back = button(page, "자동으로 되돌리기");
+    await expect(back).toHaveCount(0);
+    await field(page, "기온").fill("9");
+    await expect(back).toBeVisible();
+    await pick(page, "맑음").check();
+    await field(page, "날짜").fill("2026-12-01");
+    await pick(page, "노을").check();
+    await expectSky(page, "clear", "sunset");
+    // 찾기를 기다리는 시간보다 오래
+    await page.waitForTimeout(1500);
+    expect(asked).toHaveLength(1);
+    await expect(field(page, "기온")).toHaveValue("9");
+
+    await back.click();
+    await expect(pick(page, "비")).toBeChecked();
+    await expect(field(page, "기온")).toHaveValue("12");
+    expect(asked).toHaveLength(2);
+    expect(asked[1]!.searchParams.get("date")).toBe("2026-12-01");
+    await expect(back).toHaveCount(0);
+  });
+
+  test("날씨를 바꾸면 배경이 바로 바뀐다", async ({ page }) => {
+    await open(page);
+    await expectSky(page, "clear", "day");
+    await pick(page, "눈").check();
+    await expectSky(page, "snow", "day");
+    await pick(page, "밤").check();
+    await expectSky(page, "snow", "night");
+    await expect(title(page)).toHaveCSS("color", "rgb(255, 255, 255)");
+    await pick(page, "비").check();
+    await expectSky(page, "rain", "night");
+  });
+
+  test("영하의 기온을 적는다. 읽을 수 없으면 까닭을 알려준다", async ({ page }) => {
+    await openDaily(page);
+    const temp = field(page, "기온");
+    // 날씨가 없으면 기온도 쓰이지 않는다.
+    await expect(temp).toBeDisabled();
+    await pick(page, "눈").check();
+    // 숫자 자판에는 빼기가 없다.
+    expect(await temp.evaluate((el: HTMLInputElement) => [el.type, el.inputMode])).toEqual(["text", ""]);
+    await temp.pressSequentially("-");
+    const reason = info(page).getByText("기온은 -90에서 60 사이의 숫자로 적어 주세요");
+    await expect(reason).toHaveCount(0);
+    await temp.blur();
+    await expect(reason).toBeVisible();
+    await publish(page).click();
+    await expect(temp).toBeFocused();
+    await expect(page).toHaveURL("/write");
+    await temp.fill("−7");
+    await temp.blur();
+    await expect(reason).toHaveCount(0);
+    await expect(temp).toHaveValue("-7");
+    await publish(page).click();
+    await expectPublished(page, "집에서 보낸 날");
+    await expect(post(page).locator(".post-chips")).toContainText("눈 -7° · 낮");
+  });
+
+  test("날씨 '없음'을 고르면 날씨 칩이 없고 맑은 하늘이다", async ({ page }) => {
+    await open(page);
+    await title(page).fill("날씨는 비밀");
+    await choosePlace(page);
+    await expect(pick(page, "비")).toBeChecked();
+    await pick(page, "없음").check();
+    await expectSky(page, "clear", "day");
+    await expect(field(page, "기온")).toHaveValue("");
+    await publish(page).click();
+    await expectPublished(page, "날씨는 비밀");
+    await expect(post(page).locator(".post-chips .ols-chip")).toHaveCount(2);
+    expect((await saved(page))[0]).toMatchObject({ weather: null, temp: null });
+  });
+});
+
+/* ---------- 노래 ---------- */
+
+test.describe("노래", () => {
+  test.beforeEach(async ({ page }) => {
+    await login(page);
+    await openDaily(page);
+  });
+
+  test("유튜브 링크를 넣으면 재생 가능 여부와 제목이 나온다. t=65면 시작이 1:05", async ({ page }) => {
+    await expect(page.locator(".write-player")).toHaveCount(0);
+    await giveLink(page, `${LINK}?t=65`);
+    await expect(info(page).getByText("재생할 수 있어요")).toBeVisible();
+    await expect(field(page, "곡 제목")).toHaveValue("시험 노래");
+    await expect(field(page, "가수")).toHaveValue("시험 가수");
+    await expect(field(page, "시작")).toHaveValue("1:05");
+    await expect(field(page, "끝")).toHaveValue("");
+
+    const frame = page.locator(".write-player iframe");
+    await expect(frame).toBeVisible();
+    await frame.scrollIntoViewIfNeeded();
+    const { width, height } = (await frame.boundingBox())!;
+    expect(width).toBeGreaterThanOrEqual(200);
+    expect(height).toBeGreaterThanOrEqual(200);
+    // 그 위에 아무것도 없고, 누르기 전에는 켜지지 않는다.
+    const covering = await frame.evaluate((el) => {
+      const { x, y, width: w, height: h } = el.getBoundingClientRect();
+      return [0.03, 0.5, 0.97].flatMap((dx) => [0.03, 0.5, 0.97].map((dy) => document.elementFromPoint(x + w * dx, y + h * dy))).filter((top) => top !== el).map((top) => top?.className);
+    });
+    expect(covering).toEqual([]);
+    expect((await calls(page)).map(({ method }) => method)).not.toContain("loadVideoById");
+
+    await field(page, "곡 제목").fill("고친 제목");
+    await publish(page).click();
+    await expectPublished(page, "집에서 보낸 날");
+    expect((await saved(page))[0]!.song).toEqual({ videoId: VIDEO, title: "고친 제목", artist: "시험 가수", start: 65, end: null } satisfies Song);
+  });
+
+  test("붙여넣으면 칸을 떠나지 않아도 확인한다", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "클립보드는 Chromium에서만 시험한다");
+    await title(page).fill(LINK);
+    await title(page).press("Control+a");
+    await title(page).press("Control+x");
+    await field(page, "유튜브 링크").focus();
+    await page.keyboard.press("Control+v");
+    await expect(info(page).getByText("재생할 수 있어요")).toBeVisible();
+    await expect(field(page, "유튜브 링크")).toBeFocused();
+    await expect(field(page, "곡 제목")).toHaveValue("시험 노래");
+  });
+
+  test("영상 링크가 아니면 까닭을 알려주고 막는다. '노래 지우기'로 푼다", async ({ page }) => {
+    const reason = info(page).getByText("유튜브 링크를 넣어 주세요");
+    await field(page, "유튜브 링크").pressSequentially("youtu.be/");
+    await expect(reason).toHaveCount(0);
+    await field(page, "유튜브 링크").blur();
+    await expect(reason).toBeVisible();
+    await publish(page).click();
+    await expect(field(page, "유튜브 링크")).toBeFocused();
+    await giveLink(page, LINK);
+    await expect(reason).toHaveCount(0);
+    await expect(field(page, "곡 제목")).toHaveValue("시험 노래");
+    await button(page, "노래 지우기").click();
+    await expect(field(page, "유튜브 링크")).toHaveValue("");
+    await expect(field(page, "곡 제목")).toHaveCount(0);
+    await expect(page.locator(".write-player")).toHaveCount(0);
+    await publish(page).click();
+    await expectPublished(page, "집에서 보낸 날");
+    expect((await saved(page))[0]!.song).toBeNull();
+  });
+
+  test("새 링크는 앞의 노래를 바꾸고, 늦게 온 답은 그 뒤에 적은 것을 덮지 않는다", async ({ page }) => {
+    const { reply, query } = await hold(page, "**/api/song*");
+    const found = (name: string) => ({ videoId: "x", start: null, status: "ok", title: name, artist: `${name} 가수` });
+    await giveLink(page, "https://youtu.be/AAAAAAAAAAA");
+    await expect(info(page).getByText("노래를 확인하는 중이에요").first()).toBeVisible();
+    await expect(publish(page)).toBeDisabled();
+    await giveLink(page, "https://youtu.be/BBBBBBBBBBB?t=5");
+    await reply(1, found("둘째"));
+    expect(query(1).get("url")).toBe("https://youtu.be/BBBBBBBBBBB?t=5");
+    await expect(field(page, "곡 제목")).toHaveValue("둘째");
+    await reply(0, found("첫째"));
+    await expect(field(page, "곡 제목")).toHaveValue("둘째");
+    await expect(field(page, "시작")).toHaveValue("0:05");
+
+    // 답을 기다리는 동안 적은 제목은 남고, 비어 있는 가수만 채운다.
+    await giveLink(page, "https://youtu.be/CCCCCCCCCCC");
+    await expect(field(page, "곡 제목")).toHaveValue("");
+    await expect(field(page, "시작")).toHaveValue("");
+    await field(page, "곡 제목").fill("내가 적은 제목");
+    await reply(2, found("셋째"));
+    await expect(field(page, "가수")).toHaveValue("셋째 가수");
+    await expect(field(page, "곡 제목")).toHaveValue("내가 적은 제목");
+    await expect(publish(page)).toBeEnabled();
+  });
+
+  test("'여기부터', '여기까지'가 지금 위치를 적고, '구간 들어보기'가 그 구간을 튼다", async ({ page }) => {
+    await giveLink(page, LINK);
+    await button(page, "전체 듣기").click();
+    await expect(button(page, "일시정지")).toBeVisible();
+    await setTime(page, 65.8);
+    await button(page, "여기부터").click();
+    await expect(field(page, "시작")).toHaveValue("1:05");
+    await setTime(page, 108.2);
+    await button(page, "여기까지").click();
+    await expect(field(page, "끝")).toHaveValue("1:48");
+
+    await button(page, "구간 들어보기").click();
+    await expect.poll(() => lastLoad(page)).toEqual(["loadVideoById", VIDEO, 65]);
+    await expect.poll(() => preview(page, (player) => player.volume)).toBe(60);
+    // 끝에 가까워지면 줄어들고, 끝에서는 시작 지점으로 돌아간다.
+    await setTime(page, 106.7);
+    await expect.poll(() => preview(page, (player) => player.volume)).toBeLessThan(30);
+    await setTime(page, 108);
+    await expect.poll(async () => (await calls(page)).findLast(({ method }) => method === "seekTo")?.args[0]).toBe(65);
+    await expect.poll(() => preview(page, (player) => player.volume)).toBe(60);
+  });
+
+  test("구간을 정한 뒤에도 끝 지점을 지나서까지 듣고, 거기를 새 끝으로 정할 수 있다", async ({ page }) => {
+    await giveLink(page, `${LINK}?t=65`);
+    await field(page, "끝").fill("1:48");
+    await button(page, "구간 들어보기").click();
+    await expect.poll(() => preview(page, (player) => player.volume)).toBe(60);
+    await button(page, "전체 듣기").click();
+    await setTime(page, 140.4);
+    // 돌아가는지 보는 간격보다 오래
+    await page.waitForTimeout(700);
+    expect((await calls(page)).map(({ method }) => method)).not.toContain("seekTo");
+    expect(await preview(page, (player) => [player.state, player.time])).toEqual([1, 140.4]);
+    await button(page, "여기까지").click();
+    await expect(field(page, "끝")).toHaveValue("2:20");
+
+    // 구간을 듣는 중에 정한 끝은 바로 따른다. 듣던 노래가 줄어든 뒤에 구간의 처음부터 다시 켜진다.
+    await button(page, "구간 들어보기").click();
+    await expect.poll(async () => (await calls(page)).filter(({ method }) => method === "loadVideoById").length).toBe(2);
+    await expect.poll(() => preview(page, (player) => player.volume)).toBe(60);
+    await setTime(page, 100);
+    await button(page, "여기까지").click();
+    await expect(field(page, "끝")).toHaveValue("1:40");
+    await expect.poll(async () => (await calls(page)).findLast(({ method }) => method === "seekTo")?.args[0]).toBe(65);
+  });
+
+  test("10초보다 짧은 구간, 끝이 시작보다 앞이면 이유를 알려주고 못 올린다", async ({ page }) => {
+    await giveLink(page, `${LINK}?t=65`);
+    await expect(field(page, "곡 제목")).toHaveValue("시험 노래");
+    const sent = countRequests(page, "/api/posts");
+    for (const [end, reason] of [
+      ["1:10", "노래 구간은 10초 이상이어야 해요"],
+      ["0:40", "끝은 시작보다 뒤여야 해요"],
+      ["1:4x", "시간은 1:05처럼 적어 주세요"],
+    ] as const) {
+      await field(page, "끝").fill(end);
+      await field(page, "끝").blur();
+      await expect(info(page).getByText(reason)).toBeVisible();
+      await expect(field(page, "끝")).toHaveAccessibleDescription(reason);
+      await expect(button(page, "구간 들어보기")).toBeDisabled();
+      await publish(page).click();
+      await expect(field(page, "끝")).toBeFocused();
+    }
+    expect(sent).toHaveLength(0);
+    await field(page, "끝").fill("75");
+    await field(page, "끝").blur();
+    await expect(field(page, "끝")).toHaveValue("1:15");
+    await publish(page).click();
+    await expectPublished(page, "집에서 보낸 날");
+    expect((await saved(page))[0]!.song).toMatchObject({ start: 65, end: 75 });
+  });
+
+  test("확인하기 전에 떠났던 링크는 이어 쓸 때 확인한다", async ({ page }) => {
+    // 지금 글을 다 보관한 뒤라서, 떠날 때 다시 보관하지 않는다.
+    await expect.poll(async () => (await readDraft(page))?.input.title).toBe("집에서 보낸 날");
+    await page.evaluate((draft) => localStorage.setItem("ols-draft:new", draft), JSON.stringify(draftOf({ title: "쓰던 글" }, { typed: { link: `${LINK}?t=65` } })));
+    await page.evaluate(() => location.reload());
+    await expect(title(page)).toHaveValue("쓰던 글");
+    await expect(field(page, "곡 제목")).toHaveValue("시험 노래");
+    await expect(field(page, "시작")).toHaveValue("1:05");
+  });
+
+  const READERS = "이대로 올리면 읽는 사람에게는 곡 제목과 유튜브 링크만 보여요.";
+
+  test("퍼가기가 막힌 영상은 알려주고, 노래 없이 올릴 수 있다", async ({ page }) => {
+    const { reply } = await hold(page, "**/api/song*");
+    await giveLink(page, LINK);
+    await reply(0, { videoId: VIDEO, start: null, status: "blocked" });
+    await expect(info(page).getByText("퍼가기가 막힌 영상이에요")).toBeVisible();
+    await expect(info(page).getByText(READERS)).toBeVisible();
+    await expect(page.locator(".write-player")).toHaveCount(0);
+    await expect(publish(page)).toBeEnabled();
+    await button(page, "노래 지우기").click();
+    await publish(page).click();
+    await expectPublished(page, "집에서 보낸 날");
+    expect((await saved(page))[0]!.song).toBeNull();
+  });
+
+  for (const [code, reason] of [
+    [101, "퍼가기가 막힌 영상이에요"],
+    [150, "퍼가기가 막힌 영상이에요"],
+    [100, "지워졌거나 비공개인 영상이에요"],
+    [5, "재생할 수 없는 영상이에요"],
+  ] as const)
+    test(`플레이어가 ${code}번 오류를 내면 까닭을 알려주고, 노래와 함께 올릴 수 있다`, async ({ page }) => {
+      await giveLink(page, LINK);
+      await expect(info(page).getByText("재생할 수 있어요")).toBeVisible();
+      await button(page, "전체 듣기").click();
+      await fail(page, code);
+      await expect(info(page).getByText(reason)).toBeVisible();
+      await expect(info(page).getByText(READERS)).toBeVisible();
+      await expect(info(page).getByText("재생할 수 있어요")).toHaveCount(0);
+      await expect(page.locator(".write-player")).toHaveCount(0);
+      if (code !== 101) return;
+      await publish(page).click();
+      await expectPublished(page, "집에서 보낸 날");
+      expect((await saved(page))[0]!.song).toMatchObject({ videoId: VIDEO, title: "시험 노래" });
+    });
+
+  test("유튜브가 안 열리거나 노래 정보를 못 받아도 노래를 적어서 올린다", async ({ page }) => {
+    await page.route("https://www.youtube.com/iframe_api*", (route) => route.abort());
+    await page.route("**/api/song*", (route) => route.fulfill({ json: { videoId: VIDEO, start: null, status: "unavailable" } }));
+    await page.reload();
+    await expect(title(page)).toBeVisible();
+    await giveLink(page, LINK);
+    await expect(info(page).getByText("노래 정보를 가져오지 못했어요. 곡 제목과 가수를 직접 적어 주세요")).toBeVisible();
+    await expect(info(page).getByText("지금은 들어볼 수 없어요. 시간은 직접 적을 수 있어요")).toBeVisible();
+    await field(page, "곡 제목").fill("밤편지");
+    await field(page, "시작").fill("0:30");
+    await publish(page).click();
+    await expect(page).toHaveURL(/\/post\//);
+    expect((await saved(page))[0]!.song).toEqual({ videoId: VIDEO, title: "밤편지", artist: "", start: 30, end: null });
+  });
+
+  test("다른 탭으로 가면 미리듣기가 멈추고, 돌아오면 이어진다", async ({ page }) => {
+    await giveLink(page, LINK);
+    await button(page, "전체 듣기").click();
+    await expect.poll(() => preview(page, (player) => player.state)).toBe(1);
+    const setHidden = (hidden: boolean) =>
+      page.evaluate((value) => {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => value });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, hidden);
+    await setHidden(true);
+    await expect.poll(() => preview(page, (player) => player.state)).toBe(2);
+    await setHidden(false);
+    await expect.poll(() => preview(page, (player) => player.state)).toBe(1);
+  });
+
+  test("미리듣기에서 멈춘 것은 글 화면에 남지 않아서, 올린 글의 노래가 바로 켜진다", async ({ page }) => {
+    await giveLink(page, LINK);
+    await button(page, "전체 듣기").click();
+    await button(page, "일시정지").click();
+    await expect(button(page, "전체 듣기")).toBeVisible();
+    expect(await page.evaluate(() => sessionStorage.getItem("ols-music"))).toBeNull();
+    await publish(page).click();
+    await expectPublished(page, "집에서 보낸 날");
+    await expect(post(page).getByRole("region", { name: "오늘의 노래" }).getByRole("button", { name: "일시정지", exact: true })).toBeVisible();
+  });
+});
+
+/* ---------- 대표 사진 ---------- */
+
+test("대표 사진을 고르면 목록과 지도 카드에 나온다", async ({ page }, testInfo) => {
+  const { savePhoto } = await writer(page);
+  const [first, second, third] = [await savePhoto(40, 60), await savePhoto(41, 60), await savePhoto(42, 60)];
+  await plantDraft(
+    page,
+    draftOf({
+      title: "사진이 많은 날",
+      date: "2026-12-01",
+      place: { name: "서울숲", lat: 37.5444, lng: 127.0374 },
+      blocks: [
+        { id: "1", type: "photo", photoId: first, caption: "" },
+        { id: "2", type: "pair", photoIds: [second, third] },
+      ],
+    }),
+  );
+  await open(page);
+  await field(page, "게시판").selectOption("데이트");
+  const covers = info(page).getByRole("radiogroup", { name: "대표 사진" });
+  await expect(covers.getByRole("radio")).toHaveCount(3);
+  await expect(covers.getByRole("radio").nth(0)).toBeChecked();
+  await covers.getByRole("radio").nth(2).check();
+  await expect.poll(async () => (await readDraft(page))?.input.coverPhotoId).toBe(third);
+
+  // 고른 사진이 글에서 빠지면 다시 첫 사진이다.
+  const pair = page.getByRole("group", { name: /사진 나란히 조각/ });
+  await pair.getByRole("button", { name: "둘째 사진 빼기" }).click();
+  await expect(covers.getByRole("radio")).toHaveCount(2);
+  await expect(covers.getByRole("radio").nth(0)).toBeChecked();
+  await covers.getByRole("radio").nth(1).check();
+  await publish(page).click();
+  await expectPublished(page, "사진이 많은 날");
+  expect((await saved(page))[0]!.cover).toBe(second);
+
+  await page.goto("/blog");
+  await expect(page.locator(`img[src="/photos/${second}-thumb.webp"]`)).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const mark = page.locator(".map-pin");
+  await expect(mark).toBeVisible();
+  await page.mouse.move(1, 1);
+  if (testInfo.project.name === "phone") await mark.click();
+  else await mark.hover();
+  await expect(page.locator(testInfo.project.name === "phone" ? ".sheet-summary" : ".map-card").locator(`img[src*="${second}"]`)).toBeVisible();
+});
+
+test("사진이 없으면 그날의 하늘이 대표 그림이라고 알려준다", async ({ page }) => {
+  await login(page);
+  await open(page);
+  await expect(info(page).getByText("사진이 없으면 그날의 하늘이 대표 그림이 돼요")).toBeVisible();
+  await expect(info(page).getByRole("radiogroup", { name: "대표 사진" })).toHaveCount(0);
+});
+
+/* ---------- 올리기 ---------- */
+
+test.describe("올리기", () => {
+  test.beforeEach(({ page }) => login(page));
+
+  test("필수 항목이 비면 그 칸으로 데려간다", async ({ page }) => {
+    await open(page);
+    const sent = countRequests(page, "/api/posts");
+    await field(page, "날짜").fill("");
+    await expect(page.getByText("제목을 적어 주세요")).toHaveCount(0);
+    const bring = async (name: string, reason: string) => {
+      await publish(page).click();
+      await expect(field(page, name)).toBeFocused();
+      await expect(field(page, name)).toBeInViewport();
+      await expect(field(page, name)).toHaveAccessibleDescription(reason);
+      await expect(page.getByText(reason)).toBeVisible();
+    };
+    await bring("제목", "제목을 적어 주세요");
+    await page.keyboard.type("집에서 보낸 날");
+    await expect(page.getByText("제목을 적어 주세요")).toHaveCount(0);
+    await bring("날짜", "날짜를 골라 주세요");
+    await field(page, "날짜").fill("2026-12-01");
+    await bring("장소 검색", "이 게시판은 장소가 필요해요. 찾아서 고르거나 지도에서 찍어 주세요");
+    await field(page, "게시판").selectOption("일상");
+    await expect(page.getByText("이 게시판은 장소가 필요해요")).toHaveCount(0);
+    expect(sent).toHaveLength(0);
+    await publish(page).click();
+    await expectPublished(page, "집에서 보낸 날");
+  });
+
+  test("게시판마다 장소가 필수인지 알려준다. 지운 게시판의 보관본은 다시 고르게 한다", async ({ page }) => {
+    await plantDraft(page, draftOf({ title: "오래된 글", boardId: "gone" }));
+    await open(page);
+    await expect(field(page, "게시판")).toHaveValue("");
+    await publish(page).click();
+    await expect(field(page, "게시판")).toBeFocused();
+    await expect(info(page).getByText("게시판을 골라 주세요").last()).toBeVisible();
+    await field(page, "게시판").selectOption("데이트");
+    await expect(info(page).getByRole("heading", { name: "장소 · 필수" })).toBeVisible();
+    await field(page, "게시판").selectOption("일상");
+    await expect(info(page).getByRole("heading", { name: "장소 · 선택" })).toBeVisible();
+    await publish(page).click();
+    await expectPublished(page, "오래된 글");
+  });
+
+  test("날짜는 이 기기의 오늘에서 시작하고, 미래 날짜는 막는다", async ({ page }) => {
+    await openDaily(page);
+    const today = await page.evaluate(() => new Date().toLocaleDateString("sv-SE"));
+    await expect(field(page, "날짜")).toHaveValue(today);
+    await expect(field(page, "날짜")).toHaveAttribute("max", today);
+    await field(page, "날짜").fill("2099-01-01");
+    await field(page, "날짜").blur();
+    await expect(info(page).getByText("미래 날짜는 쓸 수 없어요")).toBeVisible();
+    await publish(page).click();
+    await expect(field(page, "날짜")).toBeFocused();
+    await expect(page).toHaveURL("/write");
+  });
+
+  test("올리면 그 글이 열리고, 닫으면 첫 화면이다", async ({ page }) => {
+    await page.goto("/blog");
+    await page.getByRole("link", { name: "글쓰기" }).click();
+    await expect(title(page)).toBeVisible();
+    await field(page, "게시판").selectOption("일상");
+    await title(page).fill("집에서 보낸 날");
+    await body(page).click();
+    await page.keyboard.type("영화를 봤다.");
+    await expect.poll(async () => (await readDraft(page))?.input.title).toBe("집에서 보낸 날");
+    await publish(page).click();
+    await expectPublished(page, "집에서 보낸 날");
+    await expect(post(page)).toContainText("영화를 봤다.");
+    expect(await readDraft(page)).toBeNull();
+
+    // 뒤로 가도 빈 글쓰기 화면이 나오지 않는다.
+    await page.goBack();
+    await expect(page).toHaveURL("/blog");
+    await page.goForward();
+    await expectPublished(page, "집에서 보낸 날");
+    await post(page).getByRole("button", { name: "닫기" }).click();
+    await expect(page).toHaveURL("/");
+    await page.goto("/write");
+    await expect(title(page)).toHaveValue("");
+  });
+
+  test("올리기를 두 번 눌러도 글은 하나", async ({ page }) => {
+    await openDaily(page);
+    let held: Route | undefined;
+    let count = 0;
+    await page.route("**/api/posts", (route) => {
+      count++;
+      held = route;
+    });
+    await publish(page).dblclick();
+    await expect(publish(page)).toHaveText("올리는 중…");
+    await expect(publish(page)).toBeDisabled();
+    await expect.poll(() => count).toBe(1);
+    await held!.continue();
+    await expectPublished(page, "집에서 보낸 날");
+    expect(count).toBe(1);
+    await page.unroute("**/api/posts");
+    expect(await saved(page)).toHaveLength(1);
+  });
+
+  test("연결이 끊기거나 서버가 멈추면 까닭을 보이고, 글은 남고, 다시 누를 수 있다", async ({ page }) => {
+    await openDaily(page);
+    const { waiting, reply } = await hold(page, "**/api/posts");
+    await publish(page).click();
+    await expect.poll(() => waiting.length).toBe(1);
+    await waiting[0]!.abort("internetdisconnected");
+    await expect(info(page).getByRole("alert")).toHaveText("글을 보내지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.");
+    await expect(publish(page)).toBeEnabled();
+    await publish(page).click();
+    await reply(1, { error: "문제가 생겼어요. 잠시 뒤에 다시 해 주세요." }, 500);
+    await expect(info(page).getByRole("alert")).toHaveText("문제가 생겼어요. 잠시 뒤에 다시 해 주세요.");
+    await publish(page).click();
+    await reply(2, { error: "사진을 찾을 수 없어요. 다시 올려 주세요" }, 400);
+    await expect(info(page).getByRole("alert")).toHaveText("사진을 찾을 수 없어요. 다시 올려 주세요");
+    await expect(title(page)).toHaveValue("집에서 보낸 날");
+    await page.unroute("**/api/posts");
+    await publish(page).click();
+    await expectPublished(page, "집에서 보낸 날");
+  });
+
+  test("로그인이 풀린 채 올리기를 누르면 글이 남아 있고, 다시 로그인하면 이어 쓴다", async ({ page }) => {
+    await openDaily(page);
+    await body(page).click();
+    await page.keyboard.type("밤새 쓴 글");
+    await page.context().clearCookies();
+    await publish(page).click();
+    await expect(info(page).getByRole("alert")).toContainText("로그인이 풀렸어요. 다시 로그인하면 이어서 쓸 수 있어요");
+    // 1초를 기다리지 않고 바로 보관한다.
+    expect((await readDraft(page))?.input).toMatchObject({ title: "집에서 보낸 날", blocks: [{ type: "text", runs: [{ text: "밤새 쓴 글" }] }] });
+    await info(page).getByRole("link", { name: "로그인", exact: true }).click();
+    await expect(page).toHaveURL("/login?next=%2Fwrite");
+    await page.getByLabel("아이디").fill(e2eAccount.id);
+    await page.getByLabel("비밀번호").fill(e2eAccount.password);
+    await page.getByRole("button", { name: "로그인", exact: true }).click();
+    await expect(page).toHaveURL("/write");
+    await expect(page.getByText("쓰던 글을 이어서 쓰고 있어요")).toBeVisible();
+    await expect(title(page)).toHaveValue("집에서 보낸 날");
+    await expect(body(page)).toHaveText("밤새 쓴 글");
+    await publish(page).click();
+    await expectPublished(page, "집에서 보낸 날");
+  });
+
+  test("보관할 수 없는 기기에서 로그인이 풀리면 새 탭에서 로그인하고, 쓰던 화면에서 올린다", async ({ page }) => {
+    await page.addInitScript(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException("full", "QuotaExceededError");
+      };
+    });
+    await openDaily(page);
+    await page.context().clearCookies();
+    await publish(page).click();
+    await expect(info(page).getByRole("alert")).toContainText("로그인이 풀렸어요");
+    const [other] = await Promise.all([page.waitForEvent("popup"), info(page).getByRole("link", { name: "새 탭에서 로그인", exact: true }).click()]);
+    // 새 탭이 /write로 가면 같은 글을 쓰는 화면이 둘이 된다.
+    await expect(other).toHaveURL("/login?next=/blog");
+    await other.close();
+    await expect(title(page)).toHaveValue("집에서 보낸 날");
+    await login(page);
+    // 떠날 때 묻지 않는다.
+    page.on("dialog", (dialog) => {
+      pageErrors.push(new Error(`묻지 않아야 한다: ${dialog.type()}`));
+      void dialog.accept();
+    });
+    await publish(page).click();
+    await expectPublished(page, "집에서 보낸 날");
+  });
+});
+
+/* ---------- 고치기 ---------- */
+
+test.describe("고치기", () => {
+  const dinner: Partial<PostInput> = { title: "저녁 먹은 날", date: "2026-12-01", weather: "snow", temp: -2, time: "night", song: { videoId: VIDEO, title: "눈사람", artist: "정승환", start: 5, end: 65 } };
+
+  test("로그인이 필요하고, 없는 글은 404", async ({ page }) => {
+    const { savePost } = await writer(page);
+    const id = await savePost(dinner);
+    expect((await page.request.get("/post/nope/edit")).status()).toBe(404);
+    const html = await (await page.request.get(`/post/${id}/edit`)).text();
+    expect(html).toContain("저녁 먹은 날");
+    // 쓴 사람의 계정은 화면에 필요 없다.
+    expect(html).not.toContain(e2eAccount.id);
+    await page.context().clearCookies();
+    await page.goto(`/post/${id}/edit`);
+    await expect(page).toHaveURL(`/login?next=${encodeURIComponent(`/post/${id}/edit`)}`);
+  });
+
+  test("글에서 '수정'으로 열어 고치고 올린다. 날씨와 노래는 저절로 바뀌지 않는다", async ({ page }) => {
+    const { savePost } = await writer(page);
+    const id = await savePost(dinner);
+    const lookups = [countRequests(page, "/api/weather"), countRequests(page, "/api/song")];
+    await page.goto(`/post/${id}`);
+    const reading = await page.evaluateHandle(() => document);
+    await post(page).getByRole("link", { name: "수정" }).click();
+    await expect(page).toHaveURL(`/post/${id}/edit`);
+    await expect(title(page)).toHaveValue("저녁 먹은 날");
+    // 보던 글과 노래가 남지 않게 화면을 새로 연다. 옛 문서는 더 물을 수 없다.
+    await expect(reading.evaluate((old) => old === document)).rejects.toThrow();
+    await expect(field(page, "날짜")).toHaveValue("2026-12-01");
+    await expect(pick(page, "눈")).toBeChecked();
+    await expect(pick(page, "밤")).toBeChecked();
+    await expect(field(page, "기온")).toHaveValue("-2");
+    await expect(field(page, "장소 이름")).toHaveValue("서울숲");
+    await expect(field(page, "유튜브 링크")).toHaveValue(`https://youtu.be/${VIDEO}`);
+    await expect(field(page, "곡 제목")).toHaveValue("눈사람");
+    await expect(field(page, "끝")).toHaveValue("1:05");
+    await expect(page.getByRole("link", { name: "나가기" })).toHaveAttribute("href", `/post/${id}`);
+
+    await title(page).fill("저녁 먹고 걸은 날");
+    await field(page, "날짜").fill("2026-12-02");
+    await expect.poll(async () => (await readDraft(page, id))?.input.title).toBe("저녁 먹고 걸은 날");
+    expect(lookups.flat()).toEqual([]);
+    await publish(page).click();
+    await expect(page).toHaveURL(`/post/${id}`);
+    await expect(post(page).getByRole("heading", { level: 1 })).toHaveText("저녁 먹고 걸은 날");
+    expect(await readDraft(page, id)).toBeNull();
+    const posts = await saved(page);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ id, ...dinner, title: "저녁 먹고 걸은 날", date: "2026-12-02" });
+  });
+
+  test("다른 사람이 먼저 고쳤으면 알려주고, 내 내용은 화면에 남는다", async ({ page }) => {
+    const { savePost } = await writer(page);
+    const id = await savePost(dinner);
+    await open(page, `/post/${id}/edit`);
+    editElsewhere(id, "그 사람이 고친 제목");
+    await title(page).fill("내가 고친 제목");
+    await publish(page).click();
+    const alert = info(page).getByRole("alert");
+    await expect(alert).toContainText("그 사이 글이 바뀌었어요");
+    await expect(title(page)).toHaveValue("내가 고친 제목");
+    expect((await saved(page))[0]!.title).toBe("그 사람이 고친 제목");
+    const [other] = await Promise.all([page.waitForEvent("popup"), alert.getByRole("link", { name: "바뀐 글 보기" }).click()]);
+    await expect(other).toHaveURL(`/post/${id}`);
+    await other.close();
+
+    // 그냥 다시 누르면 덮지 않는다.
+    await publish(page).click();
+    await expect(alert).toContainText("그 사이 글이 바뀌었어요");
+    expect((await saved(page))[0]!.title).toBe("그 사람이 고친 제목");
+
+    const overwrite = alert.getByRole("button", { name: "내 글로 저장하기" });
+    const dialog = page.getByRole("dialog", { name: "바뀐 글을 덮어쓸까요?" });
+    await overwrite.click();
+    await dialog.getByRole("button", { name: "취소" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(overwrite).toBeFocused();
+    expect((await saved(page))[0]!.title).toBe("그 사람이 고친 제목");
+
+    // 묻는 동안 또 바뀌었으면 다시 묻는다.
+    await overwrite.click();
+    editElsewhere(id, "또 고친 제목");
+    await dialog.getByRole("button", { name: "내 글로 저장하기" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(publish(page)).toBeEnabled();
+    expect((await saved(page))[0]!.title).toBe("또 고친 제목");
+    await overwrite.click();
+    await dialog.getByRole("button", { name: "내 글로 저장하기" }).click();
+    await expect(page).toHaveURL(`/post/${id}`);
+    await expect(post(page).getByRole("heading", { level: 1 })).toHaveText("내가 고친 제목");
+  });
+
+  test("그 사이 지워진 글이면 알려주고, 쓴 것은 남는다", async ({ page }) => {
+    const { savePost } = await writer(page);
+    const id = await savePost(dinner);
+    await open(page, `/post/${id}/edit`);
+    await page.request.delete(`/api/posts/${id}`, { headers: { origin: new URL(page.url()).origin } });
+    await publish(page).click();
+    await expect(info(page).getByRole("alert")).toHaveText("없는 글이에요");
+    await expect(title(page)).toHaveValue("저녁 먹은 날");
+  });
+});
+
+// 브라우저는 떠난 화면을 그대로 두었다가 뒤로 가면 되살린다. 고치는 화면은 처음에 받은 글을 갖고 있어서 옛 글이 될 수 있다.
+test.describe("뒤로 가기로 되살아난 화면", () => {
+  let cached: Browser;
+  let page: Page;
+  let id: string;
+  test.beforeEach(async ({ playwright, browserName, baseURL }) => {
+    test.skip(browserName !== "chromium", "화면을 되살리게 할 수 있는 시험용 브라우저는 Chromium뿐이다");
+    // write.spec.ts의 같은 이름의 시험을 보라.
+    cached = await playwright.chromium.launch({ channel: "chromium", ignoreDefaultArgs: ["--disable-back-forward-cache"] });
+    page = await cached.newPage({ baseURL, locale: "ko-KR" });
+    page.on("pageerror", (error) => pageErrors.push(error));
+    page.on("dialog", (dialog) => void dialog.accept());
+    await mockBrowserServices(page);
+    // 되살아난 화면이 스스로 새로 받으므로, 되살아났던 것은 이 탭에 적어 둔다.
+    await page.addInitScript(() => addEventListener("pageshow", (event) => event.persisted && sessionStorage.setItem("revived", "yes")));
+    const { savePost, dailyBoard } = await writer(page);
+    id = await savePost({ title: "처음 제목", date: "2026-12-01", boardId: dailyBoard, place: null });
+  });
+  test.afterEach(() => cached?.close());
+
+  const edit = async () => {
+    await post(page).getByRole("link", { name: "수정" }).click();
+    await expect(title(page)).toBeVisible();
+  };
+  const leave = async (path: string) => {
+    await page.getByRole("link", { name: "나가기" }).click();
+    await expect(page).toHaveURL(path);
+  };
+  /** 되살아난 화면에는 load가 다시 오지 않아서 page.goBack()은 끝나지 않는다. */
+  const back = async (steps: number, path: string) => {
+    await page.evaluate((count) => void setTimeout(() => history.go(-count)), steps);
+    await expect(page).toHaveURL(path);
+  };
+  const publishAs = async (name: string) => {
+    await title(page).fill(name);
+    await publish(page).click();
+    await expect(page).toHaveURL(`/post/${id}`);
+    await expect(post(page).getByRole("heading", { level: 1 })).toHaveText(name);
+  };
+  const expectRevived = async () => expect(await page.evaluate(() => sessionStorage.getItem("revived"))).toBe("yes");
+  /** 고치기 시작한 때도 지금 글의 것이다. 그래서 바뀌었다고 묻지 않고 저장된다. */
+  const expectFresh = async (name: string) => {
+    await expect(title(page)).toHaveValue(name);
+    await expectRevived();
+    await publishAs("다시 고친 제목");
+    expect((await saved(page))[0]!.title).toBe("다시 고친 제목");
+  };
+
+  test("고치던 글을 다른 화면에서 올렸으면, 옛 글이 아니라 올린 글을 새로 받아서 연다", async () => {
+    await page.goto(`/post/${id}`);
+    await edit();
+    await title(page).fill("고치던 제목");
+    await expect.poll(async () => (await readDraft(page, id))?.input.title).toBe("고치던 제목");
+    await leave(`/post/${id}`);
+    await edit();
+    await expect(title(page)).toHaveValue("고치던 제목");
+    await publishAs("올린 제목");
+    // 글 화면을 지나 처음의 고치는 화면으로
+    await back(2, `/post/${id}/edit`);
+    await expectFresh("올린 제목");
+  });
+
+  test("손대지 않고 떠났던 화면도, 그 사이 글이 바뀌었을 수 있어서 새로 받는다", async () => {
+    await page.goto(`/post/${id}`);
+    await edit();
+    await leave(`/post/${id}`);
+    await edit();
+    await publishAs("올린 제목");
+    await back(2, `/post/${id}/edit`);
+    await expectFresh("올린 제목");
+  });
+
+  test("그 사이 더 고친 보관본이 있으면 거기에서 이어 쓴다", async () => {
+    await page.goto(`/post/${id}`);
+    await edit();
+    await title(page).fill("고치던 제목");
+    await leave(`/post/${id}`);
+    await edit();
+    await title(page).fill("더 고친 제목");
+    await leave(`/post/${id}`);
+    await back(3, `/post/${id}/edit`);
+    await expect(title(page)).toHaveValue("더 고친 제목");
+    await expectRevived();
+    await publishAs("올린 제목");
+  });
+
+  test("달라진 것이 없으면 고치던 화면 그대로다", async () => {
+    await page.goto(`/post/${id}`);
+    await edit();
+    await title(page).fill("고치던 제목");
+    await title(page).evaluate((el) => el.setAttribute("data-same", "yes"));
+    await leave(`/post/${id}`);
+    await back(1, `/post/${id}/edit`);
+    await expect(title(page)).toHaveAttribute("data-same", "yes");
+    await expect(title(page)).toHaveValue("고치던 제목");
+    await expectRevived();
+  });
+
+  test("새 글을 올린 뒤에 뒤로 가도, 올린 글이 글쓰기 화면에 되살아나지 않는다", async () => {
+    const enter = async () => {
+      await page.getByRole("link", { name: "글쓰기" }).click();
+      await expect(title(page)).toBeVisible();
+    };
+    await page.goto("/blog");
+    await enter();
+    await field(page, "게시판").selectOption("일상");
+    await title(page).fill("새로 쓴 글");
+    await leave("/blog");
+    await enter();
+    await expect(title(page)).toHaveValue("새로 쓴 글");
+    await publish(page).click();
+    await expectPublished(page, "새로 쓴 글");
+    await back(2, "/write");
+    await expect(title(page)).toHaveValue("");
+    await expectRevived();
+    expect(await readDraft(page)).toBeNull();
+  });
+});
+
+/* ---------- 폰 ---------- */
+
+test("보관하지 못한다는 것은 폰에서 '올리기' 옆에도 보이고, 두 번 읽어 주지 않는다", async ({ page }, testInfo) => {
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException("full", "QuotaExceededError");
+    };
+  });
+  await login(page);
+  await openDaily(page);
+  const near = info(page).getByText("글이 이 기기에 보관되지 않고 있어요. 다 올릴 때까지 이 화면을 닫지 마세요.");
+  // 읽어 주는 것은 본문의 알림이다.
+  await expect(page.getByRole("status").filter({ hasText: "이 기기에 글을 보관하지 못하고 있어요" })).toBeVisible();
+  await publish(page).scrollIntoViewIfNeeded();
+  if (testInfo.project.name === "phone") await expect(near).toBeInViewport();
+  // PC에서는 본문의 알림이 늘 옆에 보인다.
+  else await expect(near).toBeHidden();
+  expect(await near.evaluate((el) => el.closest("[role=status], [role=alert], [aria-live]"))).toBeNull();
+});
+
+test("글 정보도 360px에서 넘치지 않고, 글자는 16px, 누르는 곳은 44px 이상", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "phone", "phone만");
+  const { savePhoto } = await writer(page);
+  const photos = [await savePhoto(40, 60), await savePhoto(41, 60)] as [string, string];
+  const long = "가나다라마바사".repeat(12);
+  await plantDraft(
+    page,
+    draftOf({ title: "폰에서", blocks: [{ id: "1", type: "pair", photoIds: photos }], song: { videoId: VIDEO, title: long, artist: long, start: 100, end: 65 } }, { typed: { link: "링크가 아닌 글자" } }),
+  );
+  await open(page);
+
+  const check = async () => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    const trouble = await info(page).locator("button, a, input, select").evaluateAll((list) =>
+      list.flatMap((el) => {
+        if (!el.checkVisibility({ visibilityProperty: true })) return [];
+        const { width, height, left, right } = el.getBoundingClientRect();
+        const after = getComputedStyle(el, "::after");
+        const tall = Math.max(height, parseFloat(after.height) || 0);
+        const wide = Math.max(width, parseFloat(after.width) || 0);
+        const name = el.getAttribute("aria-label") || el.id || (el.closest("label") ?? el).textContent;
+        const found = [];
+        if (tall < 44 || wide < 44) found.push(`${name}: ${wide}×${tall}`);
+        if (left < 0 || right > 360) found.push(`${name}: ${left}~${right}`);
+        if (el.matches("input:not([type=radio]), select") && parseFloat(getComputedStyle(el).fontSize) < 16) found.push(`${name}: 작은 글자`);
+        return found;
+      }),
+    );
+    expect(trouble).toEqual([]);
+  };
+  await search(page, "서울숲");
+  await expect(results(page)).toBeVisible();
+  await publish(page).click();
+  await expect(info(page).locator(".write-problem")).not.toHaveCount(0);
+  await check();
+
+  await results(page).getByRole("button").first().click();
+  await expect(pin(page)).toHaveCount(1);
+  await field(page, "장소 이름").fill(long);
+  await expect(field(page, "기온")).toHaveValue("12");
+  await expect(page.locator(".write-player iframe")).toBeVisible();
+  await check();
+
+  await field(page, "유튜브 링크").fill(LINK);
+  await field(page, "끝").fill("3:00");
+  await page.route("**/api/posts", (route) => route.fulfill({ status: 401, json: { error: "로그인해 주세요." } }));
+  await field(page, "게시판").selectOption("일상");
+  await field(page, "끝").blur();
+  await expect(publish(page)).toBeEnabled();
+  await publish(page).click();
+  await expect(info(page).getByRole("alert")).toBeVisible();
+  await check();
+});

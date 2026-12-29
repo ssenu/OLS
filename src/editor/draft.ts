@@ -8,6 +8,8 @@ export type Draft = {
   /** 고치기 시작한 글의 updatedAt. 새 글이면 null */
   baseUpdatedAt: string | null;
   weatherMode: "auto" | "manual";
+  /** 글 정보 칸에 쓰다가 만, 아직 값이 되지 못한 글자. 예: 확인하지 않은 링크, "1:" */
+  typed?: { link?: string; temp?: string; start?: string; end?: string };
   savedAt: string;
 };
 
@@ -16,6 +18,7 @@ const nameOf = (key: string) => `ols-draft:${key}`;
 const photoId = z.string().regex(/^([A-Za-z0-9]{22})?$/);
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
 const second = z.number().nullable();
+const typed = z.string().optional();
 
 const block = z.discriminatedUnion("type", [
   z.object({ id, type: z.literal("text"), runs: z.array(z.object({ text: z.string(), bold: z.literal(true).optional() })) }),
@@ -41,6 +44,7 @@ const draftSchema: z.ZodType<Draft> = z.object({
   }),
   baseUpdatedAt: z.string().nullable(),
   weatherMode: z.enum(["auto", "manual"]),
+  typed: z.object({ link: typed, temp: typed, start: typed, end: typed }).optional(),
   savedAt: z.string(),
 });
 

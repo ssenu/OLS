@@ -3,19 +3,26 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Sky, SkyScope } from "../components/Sky";
 import { skyOf, type SkyKey } from "../lib/sky";
-import type { Board, Post } from "../lib/types";
+import type { Board } from "../lib/types";
 import { BlockEditor } from "./BlockEditor";
 import { Confirm } from "./Confirm";
 import { loadDraft } from "./draft";
-import { attachPhotos, publishProblems, startPost, titleProblem, type PostState } from "./post-state";
+import { fieldProps, Reason } from "./fields";
+import { attachPhotos, publishProblems, startPost, titleProblem, type EditedPost, type PostState } from "./post-state";
+import { PostInfo } from "./PostInfo";
+import { PublishBar } from "./PublishBar";
+import { today } from "./today";
 import { createUploader, sendPhoto } from "./upload";
 import type { ChangePost } from "./use-block-actions";
 import { useDraft } from "./use-draft";
+import { usePublish } from "./use-publish";
+import { useSong } from "./use-song";
+import { useWeather } from "./use-weather";
 import "./editor.css";
 
 type Props = {
   /** 고칠 글. 새 글이면 null */
-  initial: Post | null;
+  initial: EditedPost | null;
   boards: Board[];
 };
 
@@ -47,15 +54,13 @@ export function Editor({ initial, boards }: Props) {
       revived={start.revived}
       restarted={start.round > 0}
       draftKey={draftKey}
-      editing={initial !== null}
+      editingId={initial?.id ?? null}
+      boards={boards}
       onRestart={() => begin(start.round + 1)}
       onOutdated={() => begin(start.round + 1, true)}
     />
   );
 }
-
-/** 이 기기의 오늘. 스웨덴의 날짜 표기가 YYYY-MM-DD이다. */
-const today = () => new Date().toLocaleDateString("sv-SE");
 
 function Frame({ sky, children }: { sky: SkyKey; children: ReactNode }) {
   return (
@@ -75,13 +80,15 @@ type DeskProps = {
   revived: boolean;
   restarted: boolean;
   draftKey: string;
-  editing: boolean;
+  editingId: string | null;
+  boards: Board[];
   onRestart: () => void;
   onOutdated: () => void;
 };
 
-function Desk({ start, savedAt, revived, restarted, draftKey, editing, onRestart, onOutdated }: DeskProps) {
+function Desk({ start, savedAt, revived, restarted, draftKey, editingId, boards, onRestart, onOutdated }: DeskProps) {
   const resumed = savedAt !== null;
+  const editing = editingId !== null;
   // 쓰는 중인 글은 여기 한 곳에만 있다.
   const [post, setPost] = useState(start);
   const change = useCallback<ChangePost>((next) => {
@@ -105,10 +112,12 @@ function Desk({ start, savedAt, revived, restarted, draftKey, editing, onRestart
   const [missing, setMissing] = useState<ReadonlySet<string>>(new Set());
   const reportMissing = useCallback((photoId: string) => setMissing((known) => new Set(known).add(photoId)), []);
 
-  const { failed: notKept, discard } = useDraft(draftKey, post, { savedAt, revived, onOutdated });
+  const { failed: notKept, keep, discard } = useDraft(draftKey, post, { savedAt, revived, onOutdated });
+  const { reasons, setTyping, sending, published, refused, publish, overwrite } = usePublish({ post, boards, editingId, keep, discard });
   // 떠나면 잃는 사진. 사파리는 "뒤로"에서 묻기도 전에 보내던 것을 멈추므로, 다시 보낼 수 있는 사진까지 센다.
   const unsent = [...uploads.values()].some(({ status, error }) => status !== "done" && error?.kind !== "refused");
-  useLeaveGuard(unsent);
+  useLeaveGuard(unsent && !published);
+  useFreshPost(editingId);
   useDropGuard();
 
   const [asking, setAsking] = useState(false);
@@ -118,18 +127,23 @@ function Desk({ start, savedAt, revived, restarted, draftKey, editing, onRestart
     if (restarted && !resumed) titleRef.current!.focus();
   }, [restarted, resumed]);
 
-  const titleTrouble = titleProblem(post.title);
-  const problems = publishProblems(post, uploads, missing);
+  const weather = useWeather(post, change);
+  const song = useSong(change);
+  const waiting = publishProblems(post, uploads, missing);
+  if (weather === "looking") waiting.push("날씨를 찾는 중이에요");
+  if (song.checked?.status === "looking") waiting.push("노래를 확인하는 중이에요");
+
+  const titleTrouble = titleProblem(post.title) ?? reasons.title;
 
   return (
     <Frame sky={skyOf(post)}>
-      <section className="write-body ols-card" aria-labelledby="write-heading">
+      <section className="write-body ols-card" aria-labelledby="write-heading" inert={sending}>
         <h1 id="write-heading" className="ols-sr">
           {editing ? "글 고치기" : "글쓰기"}
         </h1>
         <header className="write-head">
           {/* Link가 아니라서, 사진을 올리는 중이면 떠나기 전에 브라우저가 묻는다. */}
-          <a href="/blog">나가기</a>
+          <a href={editing ? `/post/${editingId}` : "/blog"}>나가기</a>
           {resumed && (
             <p>
               쓰던 글을 이어서 쓰고 있어요
@@ -147,31 +161,23 @@ function Desk({ start, savedAt, revived, restarted, draftKey, editing, onRestart
           )}
         </header>
         <input
+          {...fieldProps("title", { title: titleTrouble })}
           ref={titleRef}
           className="write-title"
           aria-label="제목"
           placeholder="제목"
           autoComplete="off"
-          aria-invalid={titleTrouble !== null}
           value={post.title}
           onChange={(event) => change({ title: event.target.value })}
         />
-        {titleTrouble && <p className="write-problem">{titleTrouble}</p>}
+        <Reason field="title" reasons={{ title: titleTrouble }} />
         <BlockEditor blocks={post.blocks} change={change} uploader={uploader} missing={missing} onMissing={reportMissing} notKept={notKept} />
       </section>
 
       <aside className="write-info ols-card" aria-labelledby="write-info-heading">
         <h2 id="write-info-heading">글 정보</h2>
-        <div className="write-publish">
-          <div role="status">
-            {problems.map((problem) => (
-              <p key={problem}>{problem}</p>
-            ))}
-          </div>
-          <button type="button" disabled={problems.length > 0}>
-            올리기
-          </button>
-        </div>
+        <PostInfo post={post} change={change} boards={boards} missing={missing} weather={weather} song={song} reasons={reasons} onTyping={setTyping} locked={sending} />
+        <PublishBar waiting={waiting} sending={sending} refused={refused} notKept={notKept} editingId={editingId} onPublish={publish} onOverwrite={overwrite} />
       </aside>
 
       {asking && (
@@ -188,6 +194,19 @@ function Desk({ start, savedAt, revived, restarted, draftKey, editing, onRestart
       )}
     </Frame>
   );
+}
+
+/**
+ * 고치는 화면이 뒤로 가기로 되살아났는데 보관본이 없으면 새로 받는다. 처음에 받은 글은 그 사이 옛 글이 되었을 수 있다.
+ * 보관본이 있으면 거기에서 이어 쓴다(useDraft). editingId: 고치는 글. 새 글이면 null
+ */
+function useFreshPost(editingId: string | null) {
+  useEffect(() => {
+    if (editingId === null) return;
+    const onPageShow = (event: PageTransitionEvent) => event.persisted && loadDraft(editingId) === null && location.reload();
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, [editingId]);
 }
 
 /** active인 동안 화면을 떠나려 하면 브라우저가 묻는다. */

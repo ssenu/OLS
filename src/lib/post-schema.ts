@@ -5,16 +5,19 @@ import { TIMES, WEATHERS, type PostInput } from "./types";
 // 쓰기 API가 받는 것의 모양과 한도. 시계나 DB를 봐야 아는 것은 server/post-check.ts가 본다.
 // z.object는 정하지 않은 칸을 버리므로, 여기 적힌 모양만 저장된다.
 
-const FIRST_DATE = "1900-01-01";
-const MIN_SONG_SECONDS = 10;
+export const FIRST_DATE = "1900-01-01";
+export const MIN_SONG_SECONDS = 10;
+/** 노래의 시작과 끝으로 적을 수 있는 가장 큰 초 */
+export const MAX_SONG_SECONDS = 86_400;
+export const TEMPS = { min: -90, max: 60 } as const;
 
 /** 글자 수와 개수의 한도. 글쓰기 화면도 이 값으로 미리 알려준다. */
-export const LIMITS = { title: 100, text: 20_000, runs: 2000, caption: 200, heading: 100, blocks: 300 } as const;
+export const LIMITS = { title: 100, text: 20_000, runs: 2000, caption: 200, heading: 100, blocks: 300, placeName: 100, song: 200 } as const;
 
 /** server/photo-files.ts의 사진 ID와 같은 모양 */
 const photoId = z.string().regex(/^[A-Za-z0-9]{22}$/);
 const blockId = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
-const second = z.number().int().min(0).max(86_400).nullable();
+const second = z.number().int().min(0).max(MAX_SONG_SECONDS).nullable();
 
 const run = z
   .object({ text: z.string(), bold: z.boolean().optional() })
@@ -35,7 +38,7 @@ const block = z.discriminatedUnion("type", [
 ]);
 
 const place = z.object({
-  name: z.string().trim().min(1).max(100),
+  name: z.string().trim().min(1).max(LIMITS.placeName),
   lat: z.number().min(-90).max(90),
   lng: z.number().min(-180).max(180),
 });
@@ -43,8 +46,8 @@ const place = z.object({
 const song = z
   .object({
     videoId: z.string().regex(/^[A-Za-z0-9_-]{11}$/),
-    title: z.string().trim().max(200),
-    artist: z.string().trim().max(200),
+    title: z.string().trim().max(LIMITS.song),
+    artist: z.string().trim().max(LIMITS.song),
     start: second,
     end: second,
   })
@@ -57,7 +60,7 @@ export const postInputSchema: z.ZodType<PostInput> = z
     date: z.string().refine((value) => isDate(value) && value >= FIRST_DATE, "날짜를 확인해 주세요"),
     time: z.enum(TIMES),
     weather: z.enum(WEATHERS).nullable(),
-    temp: z.number().min(-90).max(60).nullable(),
+    temp: z.number().min(TEMPS.min).max(TEMPS.max).nullable(),
     place: place.nullable(),
     song: song.nullable(),
     blocks: z

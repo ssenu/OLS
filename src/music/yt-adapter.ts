@@ -19,6 +19,7 @@ type YTPlayer = {
   mute(): void;
   unMute(): void;
   getCurrentTime(): number;
+  destroy(): void;
 };
 
 type YTApi = {
@@ -32,7 +33,7 @@ type YTApi = {
         onReady(event: { target: YTPlayer }): void;
         onStateChange(event: { data: number }): void;
         onAutoplayBlocked(): void;
-        onError(): void;
+        onError(event: { data: number }): void;
       };
     },
   ) => unknown;
@@ -69,18 +70,21 @@ function loadApi(): Promise<YTApi> {
 export type YouTubePlayer = PlayerAdapter & {
   /** 스크립트를 받고 플레이어를 만들어 둔다. 재생은 하지 않는다. load()는 이것을 알아서 부른다. */
   prepare(): void;
+  /** 플레이어를 없앤다. 소리도 바로 멈춘다. 다시 load()를 부르면 새로 만든다. */
+  destroy(): void;
 };
 
 /** host 안에 플레이어를 하나 만든다. host는 prepare()나 load()를 처음 부를 때 화면에 있어야 한다. */
 export function createYouTubePlayer(host: () => HTMLElement): YouTubePlayer {
-  const listeners = new Set<(event: PlayerEvent) => void>();
-  const emit = (event: PlayerEvent) => {
-    for (const listener of [...listeners]) listener(event);
+  const listeners = new Set<(event: PlayerEvent, code?: number) => void>();
+  const emit = (event: PlayerEvent, code?: number) => {
+    for (const listener of [...listeners]) listener(event, code);
   };
 
   /** 준비된 뒤에만 있다. */
   let player: YTPlayer | null = null;
-  let preparing = false;
+  /** 만들고 있거나 만든 플레이어마다 하나. 없앤 플레이어가 뒤늦게 보낸 소식을 가려낸다. */
+  let current: object | null = null;
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
   /** 준비되기 전에 부른 것 가운데 아직 뜻이 있는 것. 종류마다 마지막 하나만 남긴다. */
   let held: { video?: { id: string; start: number; autoplay: boolean }; volume?: number; muted?: boolean } = {};
@@ -103,10 +107,13 @@ export function createYouTubePlayer(host: () => HTMLElement): YouTubePlayer {
   }
 
   async function prepare() {
-    if (preparing) return;
-    preparing = true;
+    if (current) return;
+    const mine = {};
+    const wanted = () => current === mine;
+    current = mine;
     try {
       const { Player } = await loadApi();
+      if (!wanted()) return;
       // 플레이어는 이 요소를 iframe으로 바꿔 놓는다.
       const target = document.createElement("div");
       host().append(target);
@@ -115,23 +122,32 @@ export function createYouTubePlayer(host: () => HTMLElement): YouTubePlayer {
         height: SIZE,
         playerVars: { playsinline: 1 },
         events: {
-          onReady: (event) => onReady(event.target),
+          onReady: (event) => (wanted() ? onReady(event.target) : event.target.destroy()),
           onStateChange: ({ data }) => {
             const event = EVENTS[data];
-            if (event) emit(event);
+            if (event && wanted()) emit(event);
           },
-          onAutoplayBlocked: () => emit("blocked"),
-          onError: () => emit("error"),
+          onAutoplayBlocked: () => wanted() && emit("blocked"),
+          onError: ({ data }) => wanted() && emit("error", data),
         },
       });
     } catch {
-      preparing = false;
+      if (!wanted()) return;
+      current = null;
       giveUp();
     }
   }
 
   const adapter: YouTubePlayer = {
     prepare,
+
+    destroy() {
+      clearTimeout(readyTimer);
+      current = null;
+      held = {};
+      player?.destroy();
+      player = null;
+    },
 
     load(id, start, autoplay) {
       if (player) return autoplay ? player.loadVideoById(id, start) : player.cueVideoById(id, start);

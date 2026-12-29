@@ -359,10 +359,13 @@ describe("글 고치기", () => {
     expect(res.updatedAt).not.toBe(before.updatedAt);
     expect(getPost(id)).toMatchObject({ title: "새 제목", author: "one", createdAt: before.createdAt });
   });
-  test("그 사이 고쳐졌으면 409", async () => {
+  test("그 사이 고쳐졌으면 409와, 지금 글의 updatedAt. 그것을 보내면 저장된다", async () => {
     const id = await made();
-    expect(await put(id, { expectedUpdatedAt: "예전 값", title: "덮기" })).toEqual({ status: 409, error: "그 사이 글이 바뀌었어요" });
+    const { updatedAt } = getPost(id)!;
+    expect(await put(id, { expectedUpdatedAt: "예전 값", title: "덮기" })).toEqual({ status: 409, error: "그 사이 글이 바뀌었어요", updatedAt });
     expect(getPost(id)!.title).toBe("제목");
+    expect((await put(id, { expectedUpdatedAt: updatedAt, title: "덮기" })).status).toBe(200);
+    expect(getPost(id)!.title).toBe("덮기");
   });
   test("expectedUpdatedAt이 없으면 400", async () => {
     const id = await made();
