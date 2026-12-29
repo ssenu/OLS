@@ -57,6 +57,12 @@ export function useTour({ pins, mapRef, visible, afterPost }: Options) {
     setChosen((now) => (now.flying ? NOTHING : now));
   }, [tour, mapRef]);
 
+  /** 시트에 보이는 글을 누르거나 고르며 멈춘다. 이동 중이어도 누르는 사이에 다른 글로 바뀌지 않게 그대로 둔다. */
+  const stopAtShown = useCallback(() => {
+    setChosen((now) => (now.flying ? { ...now, flying: false } : now));
+    stop();
+  }, [stop]);
+
   const resume = useCallback(() => {
     setControlled(false);
     tour.start(0);
@@ -104,6 +110,7 @@ export function useTour({ pins, mapRef, visible, afterPost }: Options) {
     offered: ready && pins.length > 0 && !motionReduced,
     onReady,
     stop,
+    stopAtShown,
     resume,
   };
 }

@@ -215,6 +215,43 @@ test.describe("PC", () => {
     await expect(card(page)).toHaveCount(0);
   });
 
+  test("Escape로 닫은 카드는 같은 핀 위에서 조금 움직여도 다시 뜨지 않고, 나갔다 오면 뜬다", async ({ page }) => {
+    const { savePost } = await writer(page);
+    await savePost(cafe);
+    await openStill(page);
+    const { x, y } = middle(await settled(pin(page, CAFE)));
+    await page.mouse.move(x, y, { steps: 4 });
+    await expect(card(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(card(page)).toHaveCount(0);
+    await page.mouse.move(x + 6, y, { steps: 3 });
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await expect(card(page)).toHaveCount(0);
+
+    const spot = await emptySpot(page);
+    await page.mouse.move(spot.x, spot.y);
+    await page.mouse.move(x, y, { steps: 4 });
+    await expect(card(page)).toBeVisible();
+  });
+
+  test("카드 안에 초점이 있는 동안 카드가 남고, 초점이 떠나면 사라진다", async ({ page }) => {
+    const { savePost } = await writer(page);
+    await savePost(cafe);
+    await page.clock.install(); // 사라질 카드라면 시계를 넘기는 순간 사라진다.
+    await openStill(page);
+    await canvas(page).focus();
+    for (let n = 0; n < 10 && !(await pin(page, CAFE).evaluate((el) => el === document.activeElement)); n++) await page.keyboard.press("Tab");
+    const title = link(card(page), "성수동 카페 데이트");
+    await expect(title).toBeVisible();
+    // 화면 읽기 프로그램은 핀에서 카드로 바로 건너간다.
+    await title.focus();
+    await page.clock.fastForward(1000);
+    await expect(title).toBeFocused();
+    await canvas(page).focus();
+    await page.clock.fastForward(1000);
+    await expect(card(page)).toHaveCount(0);
+  });
+
   test("숫자 핀을 누르면 확대하고, 더 못 나누면 글 목록", async ({ page }) => {
     const { savePost } = await writer(page);
     await savePost(sea);

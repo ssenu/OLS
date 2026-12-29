@@ -38,7 +38,7 @@ export function Landing({ pins, recent, intro, loggedIn }: Props) {
 
   const mapRef = useRef<MapHandle>(null);
   const tour = useTour({ pins, mapRef, visible, afterPost: usePostShell().afterPost });
-  const { chosen, stop, resume } = tour;
+  const { chosen, stop, stopAtShown, resume } = tour;
 
   // 고른 핀. 글을 지우거나 고친 뒤에 서버 화면을 다시 받으면 카드도 새 내용이 된다.
   const active = useMemo(() => chosen && refreshGroup(chosen, pins), [chosen, pins]);
@@ -57,8 +57,14 @@ export function Landing({ pins, recent, intro, loggedIn }: Props) {
   const closeSheet = useCallback(() => setSheetOpen(false), []);
   const openPost = useCallback((id: string) => router.push(`/post/${id}`, { scroll: false }), [router]);
 
+  /** 시트의 요약을 누르거나 고른 것이면 거기 보이는 글을 남긴다. */
+  const stopAt = (target: Element) => (target.closest(".sheet-summary") ? stopAtShown() : stop());
+
   // 글은 서버의 답이 와야 열린다. 그사이에 지도가 떠나지 않게 누르자마자 멈춘다.
-  const stopForPost = (event: MouseEvent) => (event.target as Element).closest('a[href^="/post/"]') && stop();
+  function stopForPost(event: MouseEvent) {
+    const link = (event.target as Element).closest('a[href^="/post/"]');
+    if (link) stopAt(link);
+  }
 
   function toggleTour() {
     if (tour.running) return stop();
@@ -94,7 +100,7 @@ export function Landing({ pins, recent, intro, loggedIn }: Props) {
             id={sheetId}
             open={sheetOpen}
             onOpenChange={changeSheet}
-            onTouch={stop}
+            onTouch={stopAt}
             summary={<Summary active={active} newest={recent[0]} />}
             // 둘러보기가 넘어갈 때마다 읽어 주지는 않는다.
             announce={tour.controlled}

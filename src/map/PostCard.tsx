@@ -10,7 +10,7 @@ import { wrapNear, type LngLat } from "../lib/geo";
 import { skyOf, WEATHER_LABEL } from "../lib/sky";
 import type { PostSummary } from "../lib/types";
 import type { PinGroup, PinPost } from "./cluster";
-import { mouseMoved } from "./mouse";
+import { useMouseEnter } from "./mouse";
 
 const joined = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(" · ");
 
@@ -95,6 +95,7 @@ type MapCardProps = {
   map: Map;
   /** 핀의 자리 */
   at: LngLat;
+  /** 마우스를 올리거나 안에 초점이 왔을 때와 떠났을 때 */
   onEnter(): void;
   onLeave(): void;
   children: ReactNode;
@@ -103,6 +104,7 @@ type MapCardProps = {
 /** 핀 위에 뜨는 상자. 지도가 움직이면 따라가고, 늘 지도 안에 모두 보인다. 폰에서는 CSS로 숨긴다. */
 export function MapCard({ map, at: { lng, lat }, onEnter, onLeave, children }: MapCardProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const mouseEnter = useMouseEnter(onEnter);
 
   useLayoutEffect(() => {
     const card = ref.current!;
@@ -134,9 +136,10 @@ export function MapCard({ map, at: { lng, lat }, onEnter, onLeave, children }: M
     <div
       ref={ref}
       className="map-card"
-      onPointerEnter={(event) => mouseMoved(event) && onEnter()}
-      onPointerMove={(event) => mouseMoved(event) && onEnter()}
+      {...mouseEnter}
       onPointerLeave={(event) => event.pointerType !== "touch" && onLeave()}
+      onFocus={onEnter}
+      onBlur={onLeave}
     >
       {children}
     </div>

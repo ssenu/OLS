@@ -26,8 +26,8 @@ type Props = {
   id: string;
   open: boolean;
   onOpenChange(open: boolean): void;
-  /** 폰에서 시트를 만지거나 요약에 초점이 가면, 하려던 일보다 먼저 부른다. */
-  onTouch(): void;
+  /** 폰에서 시트를 만지거나 요약에 초점이 가면, 하려던 일보다 먼저 부른다. target은 만진 요소다. */
+  onTouch(target: Element): void;
   /** 닫혀 있을 때 보이는 요약 */
   summary: ReactNode;
   /** 요약이 바뀌면 화면을 못 보는 사람에게 읽어 줄지 */
@@ -62,12 +62,12 @@ export function BottomSheet({ id, open, onOpenChange, onTouch, summary, announce
   }, [open, onOpenChange]);
 
   function start(event: PointerEvent) {
-    if (isPhoneLayout()) onTouch();
+    const target = event.target as Element;
+    if (isPhoneLayout()) onTouch(target);
     // 끄는 동안에 닿은 다른 손가락은 보지 않는다.
     if (drag.current?.moving) return;
     dragged.current = false;
     if (!event.isPrimary || event.button !== 0 || !isPhoneLayout()) return;
-    const target = event.target as Element;
     const inBody = bodyRef.current!.contains(target);
     // 안쪽은 손가락으로, 맨 위에서만 끌어내린다. 목록은 스스로 스크롤된다.
     if (inBody && (event.pointerType === "mouse" || bodyRef.current!.scrollTop > 0)) return;
@@ -151,7 +151,7 @@ export function BottomSheet({ id, open, onOpenChange, onTouch, summary, announce
           소개와 최근 기록
         </button>
         <div className="sheet-content">
-          <div className="sheet-summary" aria-live={announce ? "polite" : "off"} onFocus={onTouch}>
+          <div className="sheet-summary" aria-live={announce ? "polite" : "off"} onFocus={(event) => onTouch(event.target)}>
             {summary}
           </div>
           <div ref={bodyRef} id={id} className="sheet-body">

@@ -1,6 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { PostInput } from "../src/lib/types";
-import type { MapHandle } from "../src/map/MapView";
 import { collectPageErrors, mockBrowserServices, resetData, showRecent, tourButton, TOURING, TOUR_STOPPED, writer } from "./helpers";
 import {
   behind,
@@ -17,7 +16,6 @@ import {
   middle,
   pins,
   refresh,
-  SEONGSU,
   sheet,
   shell,
   summary,
@@ -101,17 +99,19 @@ async function nextStop(page: Page, wait: number) {
   return (await shown(page).textContent())!;
 }
 
-type Phase = "떠나기 전" | "이동 중" | "머무는 중";
+/** "다음 이동 중"에는 앞에 들른 글이 하늘과 시트에 남아 있다. */
+type Phase = "떠나기 전" | "이동 중" | "머무는 중" | "다음 이동 중";
+/** 그때까지 간다. 들른 곳이 있으면 마지막에 들른 글의 제목을 준다. */
 async function openAt(page: Page, phase: Phase) {
   await open(page);
-  if (phase === "머무는 중") return nextStop(page, START);
-  if (phase === "이동 중") {
-    const before = await layout(page);
-    await page.clock.fastForward(START);
-    await page.clock.fastForward(700);
-    await expectMoved(page, before);
-  }
-  return null;
+  if (phase === "떠나기 전") return null;
+  const visited = phase === "이동 중" ? null : await nextStop(page, START);
+  if (phase === "머무는 중") return visited;
+  const before = await layout(page);
+  await page.clock.fastForward(visited ? STAY : START);
+  await page.clock.fastForward(700);
+  await expectMoved(page, before);
+  return visited;
 }
 
 // ---------- 자리 ----------
@@ -216,6 +216,26 @@ test("카드는 지도가 다 멎은 뒤에 뜬다", async ({ page }) => {
   await expectCentered(page, (await shown(page).textContent())!);
   await page.clock.runFor(1000);
   await expectStill(page, there);
+});
+
+test("멀리서 떠나도 확대 14로, 그곳이 카드를 띄울 자리의 가운데에 온다", async ({ page }) => {
+  const { savePost } = await writer(page);
+  await savePost(ONE);
+  await savePost(TWO);
+  await savePost({ title: "바다", place: BUSAN });
+  await open(page);
+  await expect(pins(page)).toHaveCount(2);
+  const visited: string[] = [];
+  for (const wait of [START, STAY, STAY]) {
+    const title = await nextStop(page, wait);
+    visited.push(title);
+    await expectCentered(page, title);
+    if (title === "바다") continue;
+    const { 하나, 둘 } = await layout(page);
+    // 확대 14에서 600m는 158px쯤이다.
+    expect(둘!.x - 하나!.x).toBeCloseTo((512 * 2 ** 14 * (TWO.place!.lng - ONE.place!.lng)) / 360, 0);
+  }
+  expect(visited.sort()).toEqual(["둘", "바다", "하나"]);
 });
 
 /** 핀은 보이지만 지도 그림은 아직 오지 않은 화면. 돌려주는 함수를 부르면 온다. */
@@ -352,6 +372,7 @@ type Signal = {
 };
 const ALL: Phase[] = ["떠나기 전", "이동 중", "머무는 중"];
 const AT_STOP: Phase[] = ["머무는 중"];
+const SINCE_STOP: Phase[] = ["머무는 중", "다음 이동 중"];
 
 async function pressAt(page: Page, to: { x: number; y: number }) {
   await page.mouse.move(to.x, to.y);
@@ -434,6 +455,15 @@ test.describe("PC", () => {
       phases: AT_STOP,
     },
     { name: "카드 누르기", act: (page) => card(page).click(), worked: opens, phases: AT_STOP },
+    {
+      name: "카드의 링크에 초점",
+      act: (page) => shown(page).focus(),
+      async worked(page, _before, now) {
+        await expect(shown(page)).toHaveText([now!]);
+        await expect(shown(page)).toBeFocused();
+      },
+      phases: AT_STOP,
+    },
     { name: "확대 버튼", act: (page) => map(page).getByRole("button", { name: "확대", exact: true }).click(), worked: zoomed(2) },
     { name: "축소 버튼을 키보드로", act: (page) => map(page).getByRole("button", { name: "축소", exact: true }).press("Enter"), worked: merged, phases: ["이동 중"] },
     { name: "지도 두 번 누르기", act: async (page) => page.mouse.dblclick((await spot(page)).x, (await spot(page)).y), worked: zoomed(2, spot), phases: ["이동 중", "머무는 중"] },
@@ -537,6 +567,11 @@ test.describe("폰", () => {
     await page.mouse.up();
   };
   const isOpen = (page: Page) => expect(handle(page)).toHaveAttribute("aria-expanded", "true");
+  /** 보이던 글이 열리고, 시트에도 그대로 남는다. */
+  const opensShown = async (page: Page, _before: Layout, now: string | null) => {
+    await expectPost(page, now!);
+    await expect(shown(page)).toHaveText([now!]);
+  };
 
   testSignals([
     { name: "지도 누르기", act: async (page) => page.touchscreen.tap((await spot(page)).x, (await spot(page)).y), worked: shifted(0, 0) },
@@ -545,14 +580,42 @@ test.describe("폰", () => {
       act: (page, now) => otherPin(page, now).tap(),
       worked: async (page, _before, now) => expect(summary(page).getByRole("link")).toHaveText([now === "둘" ? "하나" : "둘"]),
     },
-    { name: "시트의 카드 누르기", act: (page) => summary(page).getByRole("link").tap(), worked: (page, _before, now) => expectPost(page, now!), phases: AT_STOP },
-    { name: "시트의 카드에 초점", act: (page) => summary(page).getByRole("link").focus(), worked: (page, _before, now) => expect(shown(page)).toHaveText([now!]), phases: AT_STOP },
+    { name: "시트의 카드 누르기", act: (page) => shown(page).tap(), worked: opensShown, phases: SINCE_STOP },
+    // 누르는 손가락 없이 click만 온다.
+    { name: "화면 읽기 프로그램으로 시트의 카드 누르기", act: (page) => shown(page).evaluate((link: HTMLElement) => link.click()), worked: opensShown, phases: ["다음 이동 중"] },
+    {
+      name: "시트의 카드에 초점",
+      act: (page) => shown(page).focus(),
+      async worked(page, _before, now) {
+        await expect(shown(page)).toHaveText([now!]);
+        await expect(shown(page)).toBeFocused();
+        await expectSky(page, ...SKY[now!]!);
+      },
+      phases: SINCE_STOP,
+    },
     { name: "시트 끌어 올리기", act: pull, worked: isOpen },
     { name: "시트 손잡이", act: (page) => handle(page).tap(), worked: isOpen, phases: ["이동 중"] },
     { name: "키보드로 시트 손잡이", act: (page) => handle(page).press("Enter"), worked: isOpen, phases: ["이동 중"] },
     { name: "제목 바", act: (page) => titleBar(page).tap(), worked: isOpen, phases: ["이동 중", "머무는 중"] },
     { name: "둘러보기 단추", act: (page) => tourButton(page).tap(), worked: shifted(0, 0) },
   ]);
+
+  test("이동 중에 시트의 글 목록에서 한 줄을 눌러도 그 글이 열리고 목록이 남는다", async ({ page }) => {
+    await threePlaces(page);
+    const { savePost } = await writer(page);
+    await savePost({ ...ONE, title: "하나 둘째 날", date: "2026-12-05" });
+    await open(page);
+    await behind(page).getByRole("button", { name: /글 2개/ }).tap();
+    await expect(shown(page)).toHaveText(["하나 둘째 날", "하나"]);
+    await tourButton(page).tap();
+    await page.clock.runFor(700);
+    await expect(tourButton(page)).toHaveText(TOURING);
+    await shown(page).last().tap();
+    await expectPost(page, "하나");
+    await closePost(page);
+    await expectStopped(page);
+    await expect(shown(page)).toHaveText(["하나 둘째 날", "하나"]);
+  });
 
   test("둘러보는 동안에는 시트를 읽어 주지 않고, 핀을 고르면 읽어 준다", async ({ page }) => {
     await threePlaces(page);
@@ -848,64 +911,4 @@ test("지운 글로는 가지 않고, 머물던 글을 지우면 다음 곳으�
   await expect(pins(page)).toHaveCount(1);
   expect(await nextStop(page, 1)).toBe(now);
   await expectStopped(page);
-});
-
-// ---------- 지도의 손잡이 ----------
-
-test.describe("MapView의 ref", () => {
-  /** 화면에는 드러나지 않는 ref를 React가 기억해 둔 것에서 찾아 부른다. */
-  async function call(page: Page, act: "flyTo" | "stopFlight" | "fitAll", ms = 0, to = { lng: 0, lat: 0 }) {
-    await map(page).evaluate(
-      (el, { act, ms, to }) => {
-        type Fiber = { return: Fiber | null; memoizedProps: { ref?: { current: MapHandle | null } } | null };
-        let fiber: Fiber | null = (el as unknown as Record<string, Fiber>)[Object.keys(el).find((key) => key.startsWith("__reactFiber"))!]!;
-        while (fiber && !(fiber.memoizedProps?.ref?.current && "flyTo" in fiber.memoizedProps.ref.current)) fiber = fiber.return;
-        const handle = fiber!.memoizedProps!.ref!.current!;
-        const log: string[] = ((window as unknown as { ended: string[] }).ended ??= []);
-        if (act === "flyTo") handle.flyTo({ key: "", posts: [], ...to }, ms, () => void log.push("end"));
-        else if (act === "fitAll") handle.fitAll(ms);
-        else handle.stopFlight();
-      },
-      { act, ms, to },
-    );
-  }
-  const ended = (page: Page) => page.evaluate(() => (window as unknown as { ended: string[] }).ended.length);
-  const goal = { lng: ONE.place!.lng, lat: ONE.place!.lat };
-
-  test.beforeEach(async ({ page }) => {
-    await threePlaces(page);
-    await open(page);
-    await tourButton(page).click();
-    await expect(tourButton(page)).toHaveText(TOUR_STOPPED);
-  });
-
-  test("flyTo는 그 시간 동안 날아가서 핀을 카드 자리의 가운데에 놓고, 그때 알린다", async ({ page }) => {
-    await call(page, "flyTo", 2000, goal);
-    await page.clock.runFor(1900);
-    expect(await ended(page)).toBe(0);
-    await page.clock.runFor(200);
-    expect(await ended(page)).toBe(1);
-    await expectCentered(page, "하나");
-    // 확대 14: 600m가 158px쯤이다.
-    const { 하나, 둘 } = await layout(page);
-    expect(둘!.x - 하나!.x).toBeCloseTo((512 * 2 ** 14 * (TWO.place!.lng - ONE.place!.lng)) / 360, 0);
-  });
-
-  test("stopFlight는 그 자리에 세우고, fitAll은 모든 핀이 보이게 한다", async ({ page }) => {
-    const start = await layout(page);
-    await call(page, "flyTo", 2000, { lng: SEONGSU.lng, lat: SEONGSU.lat });
-    await page.clock.runFor(300);
-    await call(page, "stopFlight");
-    const where = await layout(page);
-    await expectMoved(page, start);
-    await page.clock.runFor(3000);
-    await expectStill(page, where);
-
-    await call(page, "flyTo", 1000, { lng: BUSAN.lng, lat: BUSAN.lat });
-    await page.clock.runFor(1100);
-    await expect(pins(page)).toHaveCount(0);
-    await call(page, "fitAll", 1000);
-    await page.clock.runFor(1100);
-    await expectStill(page, start);
-  });
 });

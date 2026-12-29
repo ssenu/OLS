@@ -39,8 +39,6 @@ export type MapHandle = {
   center(): LngLat;
   /** 날아가던 것을 그 자리에서 멈춘다. */
   stopFlight(): void;
-  /** 모든 핀이 보이게 한다. 핀이 없으면 한국 전체. */
-  fitAll(ms: number): void;
 };
 
 type Props = {
@@ -142,10 +140,11 @@ export function MapView({ pins, active, onActive, onOpen, onPinPress, onControl,
     return { center: [lng, lat] as [number, number], offset: [(left - right) / 2, (top - bottom) / 2] as [number, number] };
   }
 
-  function fitAll(map: Map, ms: number) {
+  /** 처음에는 모든 핀이 보이게 한다. 핀이 없으면 한국 전체. */
+  const showStart = useEffectEvent((map: Map) => {
     const places = clusterPins(pins, WORLD, MAX_ZOOM);
-    map.fitBounds(places.length ? boundsOf(places) : KOREA, { padding: roomPadding(), maxZoom: PLACE_ZOOM, duration: ms });
-  }
+    map.fitBounds(places.length ? boundsOf(places) : KOREA, { padding: roomPadding(), maxZoom: PLACE_ZOOM, duration: 0 });
+  });
 
   useImperativeHandle(ref, () => ({
     flyTo(group, ms, onEnd) {
@@ -158,12 +157,10 @@ export function MapView({ pins, active, onActive, onOpen, onPinPress, onControl,
     },
     center: () => loaded!.map.getCenter(),
     stopFlight: () => void loaded?.map.stop(),
-    fitAll: (ms) => loaded && fitAll(loaded.map, ms),
   }));
 
   // ---------- 불러오기 ----------
 
-  const showStart = useEffectEvent((map: Map) => fitAll(map, 0));
   const announceReady = useEffectEvent(onReady);
 
   useEffect(() => {

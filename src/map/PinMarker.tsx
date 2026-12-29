@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { WeatherIcon } from "../components/WeatherIcon";
 import { skyOf } from "../lib/sky";
 import type { PinGroup } from "./cluster";
-import { mouseMoved } from "./mouse";
+import { useMouseEnter } from "./mouse";
 import { pinLabel } from "./PostCard";
 
 type Props = {
@@ -26,6 +26,7 @@ type Props = {
 export function PinMarker({ map, MarkerClass, group, active, onPoint, onLeave, onPress }: Props) {
   const [element] = useState(() => document.createElement("div"));
   const pressedWith = useRef("");
+  const mouseEnter = useMouseEnter(() => onPoint(group, "hover"));
   const { lng, lat, posts } = group;
 
   useLayoutEffect(() => {
@@ -40,9 +41,7 @@ export function PinMarker({ map, MarkerClass, group, active, onPoint, onLeave, o
       aria-label={pinLabel(group)}
       data-active={active || undefined}
       data-posts={group.key}
-      onPointerEnter={(event) => mouseMoved(event) && onPoint(group, "hover")}
-      // 핀이 마우스 밑으로 온 뒤에 마우스가 움직이면 그때 올린 것이다.
-      onPointerMove={(event) => mouseMoved(event) && onPoint(group, "hover")}
+      {...mouseEnter}
       onPointerLeave={(event) => event.pointerType !== "touch" && onLeave("hover")}
       // 누를 때 받는 초점은 고른 것이 아니다.
       onFocus={(event) => event.currentTarget.matches(":focus-visible") && onPoint(group, "focus")}
