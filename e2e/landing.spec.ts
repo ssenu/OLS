@@ -210,6 +210,12 @@ test("화면을 채우고 스크롤되지 않으며, 긴 제목도 옆으로 넘
     expect(size.down).toBeLessThanOrEqual(0);
     expect(size.left).toBeGreaterThanOrEqual(0);
     expect(size.right).toBeLessThanOrEqual(0);
+    // 스크립트나 초점도 화면을 밀어 올리지 못한다. 폰에서는 시트의 숨은 부분이 아래로 넘쳐 있다.
+    const pushed = await page.locator(".landing").evaluate((el) => {
+      el.scrollTop = 400;
+      return el.scrollTop;
+    });
+    expect(pushed).toBe(0);
   };
   await expectFits();
   if (info.project.name === "phone") {
@@ -303,7 +309,11 @@ test.describe("PC", () => {
     // 휠을 돌리자마자 눌러도 나뉠 때까지 확대한다.
     await page.reload();
     await group.hover();
+    // MapLibre는 휠이 한 칸 돌면 트랙패드인지 보려고 40ms 기다렸다가 확대한다. 연 지 0.4초가 안 된 화면에서만 기다리지
+    // 않아서, 그때 돌리면 이 시험은 늘 통과한다. 그래서 0.5초 뒤에 돌리고, 확대가 시작된 뒤에 누른다.
+    await page.waitForTimeout(500);
     await page.mouse.wheel(0, -40);
+    await page.waitForTimeout(100);
     await page.mouse.down();
     await page.mouse.up();
     await expect(pin(page, CAFE)).toBeVisible();
@@ -966,7 +976,8 @@ test("글을 닫고 돌아오면 지도 위치가 그대로", async ({ page }) =
   await page.goto("/");
   await settled(pin(page, SEA));
   const spot = await emptySpot(page);
-  await drag(page, spot, { x: 40, y: -50 });
+  // 멈췄다가 놓는다. 관성으로 더 가면 폰에서는 핀이 화면 밖으로 나갈 수 있다.
+  await drag(page, spot, { x: 40, y: -50 }, 200);
   const before = await settled(pin(page, SEA));
   const same = await canvas(page).elementHandle();
 
@@ -988,7 +999,7 @@ test("글을 지우거나 고치면 핀이 바뀌고, 보던 자리는 그대로
   const jejuId = await savePost({ ...picnic, title: "제주 첫 여행", place: JEJU, date: "2026-12-25" });
   await page.goto("/");
   await settled(pin(page, SEA));
-  await drag(page, await emptySpot(page), { x: 30, y: -40 });
+  await drag(page, await emptySpot(page), { x: 30, y: -40 }, 200);
   const cafeBox = await settled(pin(page, CAFE));
   const seaBox = await settled(pin(page, SEA));
 

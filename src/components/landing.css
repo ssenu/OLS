@@ -23,7 +23,8 @@ html:has(.landing) {
   grid-template-columns: 40% minmax(0, 1fr);
   height: 100vh;
   height: 100dvh;
-  overflow: hidden;
+  /* hidden은 스크립트나 초점이 여전히 스크롤할 수 있어서, 닫힌 시트의 숨은 부분만큼 화면이 밀려 올라간다. */
+  overflow: clip;
 }
 
 /* 시트에 글 목록이 올라오면 세 줄 반까지 보인다. */

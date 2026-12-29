@@ -29,7 +29,8 @@ export default defineConfig({
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   reporter: "list",
-  use: { baseURL: APP_URL, locale: "ko-KR", timezoneId: "Asia/Seoul" },
+  // 드물게 실패한 까닭도 볼 수 있게, 실패한 시험의 기록을 test-results/에 남긴다.
+  use: { baseURL: APP_URL, locale: "ko-KR", timezoneId: "Asia/Seoul", trace: "retain-on-failure" },
   projects: [
     { name: "pc", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
     { name: "phone", use: { ...devices["iPhone 13"], viewport: { width: 360, height: 664 } } },
