@@ -57,6 +57,8 @@ Docker로 돌리고, 밖에서는 Cloudflare 터널로만 들어와요. 서버�
 3. `docker compose up -d --build`로 켜요. 포트는 8011이고, `.env`에 `HOST_PORT`를 적으면 바뀌어요.
 4. 터널에 `http://localhost:8011`을 이어요.
 
+`http://`로 들어온 방문자는 `https://`로 넘어가요. Cloudflare가 보내는 `cf-visitor` 머리글을 보고 정해요.
+
 새 코드를 올릴 때도 같아요. 글과 사진은 `data/`에 그대로 남아요.
 
 ```sh
