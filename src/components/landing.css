@@ -1,0 +1,366 @@
+/* 첫 화면. PC는 왼쪽 40%의 패널과 오른쪽 지도, 폭 800px 이하는 지도 전체와 제목 바와 시트(map.css). 모양은 목업 2번 ①과 1번을 따른다. */
+
+/* 시트가 닫혀 있을 때 보이는 높이. 스크립트가 px로 읽을 수 있게 등록한다. */
+@property --peek {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+/* 이 화면은 스크롤되지 않는다. 폰에서 끌어당겨도 화면이 따라 움직이지 않게 한다. */
+html:has(.landing) {
+  overscroll-behavior: none;
+}
+
+.landing {
+  /* PC의 제목이 차지하는 높이 */
+  --title: 152px;
+  /* 폰의 제목 바 아래 끝 */
+  --bar-bottom: calc(env(safe-area-inset-top, 0px) + 64px);
+  /* 그 아래로 둘러보기 단추가 차지하는 높이 */
+  --tour: 42px;
+  --peek: calc(112px + env(safe-area-inset-bottom, 0px));
+  position: relative;
+  display: grid;
+  grid-template-columns: 40% minmax(0, 1fr);
+  height: 100vh;
+  height: 100dvh;
+  /* hidden은 스크립트나 초점이 여전히 스크롤할 수 있어서, 닫힌 시트의 숨은 부분만큼 화면이 밀려 올라간다. */
+  overflow: clip;
+}
+
+/* 시트에 글 목록이 올라오면 세 줄 반까지 보인다. */
+.landing:has(.sheet-summary .post-list) {
+  --rows: 2;
+  --peek: calc(86px + var(--rows) * 52px + env(safe-area-inset-bottom, 0px));
+}
+.landing:has(.sheet-summary li:nth-child(3)) {
+  --rows: 3;
+}
+.landing:has(.sheet-summary li:nth-child(4)) {
+  --rows: 3.5;
+}
+
+.landing-panel {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  color: var(--pfg);
+  transition:
+    --s1 1.3s ease,
+    --s2 1.3s ease,
+    --s3 1.3s ease,
+    --cl 1.3s ease,
+    color 1.3s;
+}
+
+/* 패널은 좁고 길 수 있다. 기울어진 비가 모서리를 비우지 않게 넓힌다. */
+.landing-panel .ols-sky-rain {
+  right: -60%;
+  left: -60%;
+}
+
+/* 핀의 z-index가 폰의 시트 위로 나오지 않게 가둔다. */
+.landing-map {
+  position: relative;
+  isolation: isolate;
+}
+
+/* 창이 낮으면 이 안에서 스크롤된다. 하늘은 .landing-panel에 붙어 있어서 따라 움직이지 않는다. */
+.landing-scroll {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 18px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--glass-bd) transparent;
+}
+
+/* 유리(.ols-panel)인 링크는 제 글자색을 스스로 바꾼다. 물려받으면 바뀌는 데 두 배가 걸린다. */
+.landing-panel a:not(.ols-panel) {
+  color: inherit;
+}
+
+/* ---------- 제목 ---------- */
+
+/* 날씨가 없어도 제목의 자리는 같다. */
+.landing-top {
+  order: -1;
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  height: 28px;
+  margin-bottom: 12px;
+}
+
+.landing-now {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+/* 글자는 늘 유리 위에 있어야 모든 하늘에서 읽힌다. 제목과 소개는 떨어진 상자지만 한 장의 유리로 보인다. */
+.landing-title {
+  box-sizing: border-box;
+  flex-shrink: 0;
+  height: var(--title);
+  padding: 24px 24px 0;
+}
+
+.landing-about {
+  position: relative;
+  margin-bottom: 18px;
+  padding: 0 24px 24px;
+}
+
+.landing-about::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--title)) 0 0;
+  z-index: -1;
+}
+
+.landing-about::before,
+.landing-records {
+  border: 1px solid var(--glass-bd);
+  border-radius: 22px;
+  background-color: var(--glass);
+  backdrop-filter: blur(12px);
+  transition:
+    background-color 1.3s,
+    border-color 1.3s;
+}
+
+.landing-title h1 {
+  margin: 0 0 0 -4px;
+  font-family: Outfit, "Pretendard Variable", sans-serif;
+  font-size: 92px;
+  font-weight: 200;
+  line-height: 82px;
+  letter-spacing: 0.02em;
+}
+
+.landing-title p {
+  margin: 10px 0 0;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.34em;
+  text-transform: uppercase;
+}
+
+.landing-bar {
+  display: none;
+}
+
+/* ---------- 내용 ---------- */
+
+.landing-intro {
+  margin: 0 0 20px;
+  font-size: 15px;
+  line-height: 1.75;
+  white-space: pre-line;
+}
+
+.landing-blog {
+  display: inline-block;
+  padding: 11px 20px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.landing-blog::after {
+  content: " →" / "";
+}
+
+.landing-records {
+  margin-top: auto;
+  padding: 18px 16px 12px;
+}
+
+.landing-records h2 {
+  margin: 0 8px 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.landing-records > p {
+  margin: 0 8px;
+  font-size: 14px;
+}
+
+.landing-records ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.landing-records li {
+  border: 1px solid transparent;
+  border-radius: 14px;
+}
+
+.landing-records li:hover {
+  border-color: var(--glass-bd);
+  background: var(--glass);
+}
+
+.landing-records footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  align-items: baseline;
+  margin: 8px 8px 0;
+}
+
+.landing-records .login-link {
+  margin-left: -4px;
+}
+
+.landing-records .credits {
+  margin: 0;
+  font-size: 10.5px;
+}
+
+/* 뒤의 하늘은 색이 여러 가지라서, 초점은 글자색으로 보인다. */
+.landing-panel :is(a, button):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+/* ---------- 폰 ---------- */
+
+@media (max-width: 800px) {
+  .landing {
+    display: block;
+  }
+
+  .landing-map {
+    position: absolute;
+    inset: 0;
+  }
+
+  /* 제목 바와 시트만 지도를 덮는다. */
+  .landing-panel {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  .landing-scroll {
+    display: contents;
+  }
+
+  .landing-top {
+    display: none;
+  }
+
+  .landing-title {
+    position: absolute;
+    top: calc(env(safe-area-inset-top, 0px) + 12px);
+    right: calc(env(safe-area-inset-right, 0px) + 12px);
+    left: calc(env(safe-area-inset-left, 0px) + 12px);
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    height: 52px;
+    padding: 0 20px;
+    border: 1px solid var(--glass-bd);
+    border-radius: 999px;
+    background: var(--float);
+    box-shadow: 0 8px 22px -10px var(--shadow);
+    backdrop-filter: blur(14px) saturate(1.2);
+    pointer-events: auto;
+    transition:
+      background-color 1.3s,
+      border-color 1.3s;
+  }
+
+  .landing-title h1 {
+    margin: 0;
+    font-size: 28px;
+    font-weight: 300;
+    line-height: 1;
+  }
+
+  .landing-title p {
+    margin: 0;
+    font-size: 9.5px;
+    letter-spacing: 0.24em;
+    white-space: nowrap;
+  }
+
+  .landing-bar {
+    position: absolute;
+    inset: 0;
+    display: block;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    color: inherit;
+    background: none;
+    cursor: pointer;
+  }
+
+  /* 펼칠 수 있다는 표시 */
+  .landing-bar::after {
+    content: "";
+    position: absolute;
+    top: 20px;
+    right: 24px;
+    width: 8px;
+    height: 8px;
+    border-right: 1.6px solid;
+    border-bottom: 1.6px solid;
+    rotate: 45deg;
+  }
+
+  .landing-bar[aria-expanded="true"]::after {
+    top: 24px;
+    rotate: 225deg;
+  }
+
+  /* 폰에서는 시트 전체에 유리가 깔려 있다(map.css). */
+  .landing-about,
+  .landing-records {
+    margin: 0;
+    padding: 2px 0 22px;
+    border: 0;
+    background: none;
+    backdrop-filter: none;
+  }
+
+  .landing-about::before {
+    display: none;
+  }
+
+  .landing-records {
+    padding: 0;
+  }
+
+  .landing-records :is(h2, footer),
+  .landing-records > p {
+    margin-inline: 0;
+  }
+
+  .landing-records ul {
+    gap: 8px;
+  }
+
+  .landing-records li {
+    border-color: var(--glass-bd);
+    background: var(--glass);
+    backdrop-filter: blur(12px);
+  }
+}

@@ -3,8 +3,9 @@
 .env.*
 !.env.example
 
-# 글, 사진, 데이터베이스
-/data/
+# 글, 사진, 데이터베이스와 그 백업
+/data*/
+/backup*/
 
 # 의존성, 빌드 결과
 node_modules/
@@ -27,3 +28,8 @@ playwright-report/
 # 운영체제
 .DS_Store
 Thumbs.db
+
+# 빌드 때 복사하는 지도 파일, 커밋하지 않는 시험 자료와 데이터
+public/maplibre/
+tests/private/
+.e2e-data/

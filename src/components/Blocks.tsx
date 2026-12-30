@@ -1,0 +1,48 @@
+import type { Block, Run } from "../lib/types";
+import { Photo } from "./Photo";
+
+type Sizes = Map<string, { width: number; height: number }>;
+
+/** 글의 본문. sizes에 없는 사진은 지워진 것이라 조용히 뺀다. */
+export function Blocks({ blocks, sizes }: { blocks: Block[]; sizes: Sizes }) {
+  return blocks.map((block) => <BlockView key={block.id} block={block} sizes={sizes} />);
+}
+
+function BlockView({ block, sizes }: { block: Block; sizes: Sizes }) {
+  switch (block.type) {
+    case "text":
+      return block.runs.length > 0 && <p className="post-text">{block.runs.map(runNode)}</p>;
+    case "photo":
+      return <SinglePhoto id={block.photoId} caption={block.caption} sizes={sizes} />;
+    case "pair": {
+      const [left, right] = block.photoIds.filter((id) => sizes.has(id));
+      if (left === undefined) return null;
+      // 한 장만 남았으면 사진 한 장짜리 조각처럼 보인다.
+      if (right === undefined) return <SinglePhoto id={left} caption="" sizes={sizes} />;
+      return (
+        <div className="post-pair">
+          <Photo id={left} {...sizes.get(left)!} caption="" />
+          <Photo id={right} {...sizes.get(right)!} caption="" />
+        </div>
+      );
+    }
+    case "heading":
+      return <h2>{block.text}</h2>;
+    case "divider":
+      return <hr />;
+  }
+}
+
+/** 줄바꿈은 글자 그대로 두고 CSS(white-space)가 살린다. */
+const runNode = ({ text, bold }: Run, index: number) => (bold ? <strong key={index}>{text}</strong> : text);
+
+function SinglePhoto({ id, caption, sizes }: { id: string; caption: string; sizes: Sizes }) {
+  const size = sizes.get(id);
+  if (!size) return null;
+  return (
+    <figure>
+      <Photo id={id} {...size} caption={caption} />
+      {caption && <figcaption>{caption}</figcaption>}
+    </figure>
+  );
+}
