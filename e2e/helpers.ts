@@ -169,3 +169,10 @@ export async function drag(page: Page, from: { x: number; y: number }, by: { x: 
   await page.waitForTimeout(holdMs);
   await page.mouse.up();
 }
+
+/** 굵은 검은 테두리에 모서리가 각진 상자 */
+export async function expectThick(box: Locator) {
+  await expect(box).toHaveCSS("border-top-color", "rgb(0, 0, 0)");
+  await expect(box).toHaveCSS("border-top-width", "5px");
+  await expect(box).toHaveCSS("border-top-left-radius", "0px");
+}

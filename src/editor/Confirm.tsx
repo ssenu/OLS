@@ -3,11 +3,11 @@ import { Modal } from "../components/Modal";
 
 type Props = { title: string; text: string; action: string; onConfirm: () => void; onClose: () => void };
 
-/** 되돌릴 수 없는 일을 한 번 더 묻는다. 모양은 글의 "삭제"와 같다(post.css). */
+/** 되돌릴 수 없는 일을 한 번 더 묻는다. 모양은 글의 "삭제"와 같다(confirm.css). */
 export function Confirm({ title, text, action, onConfirm, onClose }: Props) {
   const id = useId();
   return (
-    <Modal className="post-confirm write-confirm" aria-labelledby={id} onClose={onClose}>
+    <Modal className="post-confirm" aria-labelledby={id} onClose={onClose}>
       <h2 id={id}>{title}</h2>
       <p>{text}</p>
       <div>

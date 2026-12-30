@@ -268,7 +268,7 @@ export function BoardManager({ boards, intro }: ManageState) {
         {pending.length > 0 ? "저장하는 중…" : outdated ? "사이트가 새로 바뀌었어요. 저장된 모습은 화면을 새로 열면 보여요." : done ? "저장했어요" : ""}
       </p>
       {asking && (
-        <Modal className="manage-confirm" aria-labelledby="manage-confirm-title" locked={deleting} onClose={() => setAsking(null)}>
+        <Modal className="post-confirm manage-confirm" aria-labelledby="manage-confirm-title" locked={deleting} onClose={() => setAsking(null)}>
           <h2 id="manage-confirm-title">'{asking.name}' 게시판을 지울까요?</h2>
           <p>되돌릴 수 없어요.</p>
           <div>

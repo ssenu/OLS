@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Locator, type Page, type Request, type Route } from "@playwright/test";
 import { openDb } from "../src/server/db";
-import { login, mockBrowserServices, resetData, writer } from "./helpers";
+import { expectThick, login, mockBrowserServices, resetData, writer } from "./helpers";
 
 let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
@@ -1117,6 +1117,23 @@ test("소개 글을 고치면 첫 화면에 보인다", async ({ page }) => {
 });
 
 // ---------- 들어가기, 모양 ----------
+
+test("관리: 글 화면과 같은 폭의 한 줄에 있고, 묻는 창은 굵은 검은 테두리다", async ({ page }) => {
+  const { savePost } = await writer(page);
+  const id = await savePost({ blocks: [{ id: "1", type: "text", runs: [{ text: "바다를 봤다." }] }] });
+  await page.goto(`/post/${id}`);
+  const text = (await page.locator(".post .text").boundingBox())!;
+  await open(page, "여행");
+  for (const panel of await behind(page).locator(".manage-panel").all()) {
+    const box = (await panel.boundingBox())!;
+    expect(Math.abs(box.width - text.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(box.x * 2 + box.width - (await page.evaluate(() => document.documentElement.clientWidth)))).toBeLessThanOrEqual(1);
+  }
+  await expect(nameField(row(page, "여행"))).toHaveCSS("border-bottom-width", "4px");
+  await expect(addForm(page).getByRole("button", { name: "만들기" })).toHaveCSS("background-color", "rgb(0, 0, 0)");
+  await button(page, "여행 삭제").click();
+  await expectThick(dialog(page));
+});
 
 test("로그인하지 않으면 로그인으로", async ({ page }) => {
   await page.goto("/manage");

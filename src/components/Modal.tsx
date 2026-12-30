@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type ComponentProps } from "react";
+import "./confirm.css";
 
 /**
  * 열린 채로 나타나는 <dialog>. Escape로 닫히거나 스스로 close()하면 onClose를 부르고, 부모가 없앤다.

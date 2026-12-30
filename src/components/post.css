@@ -421,61 +421,6 @@ html:has(> body > .post-behind[inert]) {
   margin-bottom: 98px;
 }
 
-/* ---------- 한 번 더 묻는 창 ---------- */
-
-.post-confirm {
-  width: min(380px, calc(100% - 40px));
-  padding: 24px;
-  border: 5px solid var(--ink);
-  color: var(--ink);
-  background: var(--paper);
-}
-
-.post-confirm::backdrop {
-  background: rgb(0 0 0 / 0.4);
-}
-
-.post-confirm h2 {
-  margin: 0 0 8px;
-  font-size: 22px;
-  letter-spacing: -0.04em;
-}
-
-.post-confirm p {
-  margin: 0 0 8px;
-  font-size: 15px;
-  line-height: 1.6;
-}
-
-.post-confirm div {
-  display: flex;
-  gap: 10px;
-  justify-content: flex-end;
-  margin-top: 22px;
-}
-
-.post-confirm button {
-  min-height: 44px;
-  padding: 0 22px;
-  border: 0;
-  color: var(--ink);
-  background: var(--wash);
-  font: inherit;
-  font-size: 16px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.post-confirm .danger {
-  color: var(--paper);
-  background: var(--ink);
-}
-
-.post-confirm button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
 /* ---------- 사진 크게 보기 ---------- */
 
 .photo-view {
