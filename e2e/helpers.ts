@@ -138,6 +138,12 @@ export async function closePost(page: Page) {
   await expect(shell(page)).toBeHidden();
 }
 
+/**
+ * 화면이 옮겨 가는 움직임이 끝날 때까지 기다린다. 그동안 locator.click()은 누를 수 있을 때까지 다시 해 보면서 화면을 스크롤한다.
+ * 스크롤한 자리를 재는 시험에서 다음 것을 누르기 전에 쓴다.
+ */
+export const settle = (page: Page) => expect.poll(() => page.evaluate(() => document.activeViewTransition == null)).toBe(true);
+
 export type Box = { x: number; y: number; width: number; height: number };
 export const middle = (box: Box) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
 

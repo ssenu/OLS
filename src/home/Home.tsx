@@ -1,12 +1,13 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type SyntheticEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type SyntheticEvent } from "react";
 import { AtlasMap, type AtlasHandle, type AtlasPin } from "../atlas/AtlasMap";
 import { COUNTRIES, countryOf } from "../atlas/countries";
 import { toMap } from "../atlas/projection";
 import { Boards } from "../components/Boards";
 import { Logo } from "../components/Logo";
+import { isPlainClick } from "../components/plain-click";
 import { usePostShell } from "../components/PostShell";
 import type { Board, CountryId, ShelfPost, Spot } from "../lib/types";
 import { MODE_COOKIE, readAddress, writeAddress, type Mode, type View } from "./address";
@@ -107,6 +108,18 @@ export function Home({ posts, spots, boards, thisYear, view, intro, loggedIn }: 
     if (id !== undefined && id !== state.picked && !returning.current) act({ type: "pick", id });
   }
 
+  // 여는 글의 사진과 OLS의 O에만 옮겨 갈 이름을 붙인다. 마우스를 올릴 때마다 붙였다 떼면 사진이 깜박인다.
+  // 공유 링크의 글을 닫아서 처음 그려졌으면 그 글에서 옮겨 온다. 그 밖에 닫을 때는 PostShell이 이름을 붙인다.
+  const [opening, setOpening] = useState(lastPostId);
+  if (open && opening !== null) setOpening(null);
+  function press(event: MouseEvent) {
+    const item = (event.target as Element).closest<HTMLElement>(".item");
+    if (!item || !isPlainClick(event)) return;
+    // 폰에서는 눌러도 초점이 가지 않는다. 여기서 골라야 OLS의 O가 이 글의 날씨에서 떠난다.
+    pickAt(event);
+    setOpening(item.dataset.id!);
+  }
+
   // 지도는 한 번 보면 달력으로 바꿔도 숨어서 남아 있다. 그래야 보던 자리를 지킨다.
   const mapped = state.mode === "map";
   const [seen, setSeen] = useState(mapped);
@@ -170,10 +183,10 @@ export function Home({ posts, spots, boards, thisYear, view, intro, loggedIn }: 
   };
 
   return (
-    <main className="home" onPointerOver={hover} onPointerMove={hover} onFocus={pickAt}>
+    <main className="home" onPointerOver={hover} onPointerMove={hover} onFocus={pickAt} onClick={press}>
       <div className="side">
         <h1>
-          <Logo weather={picked?.weather ?? null} />
+          <Logo weather={picked?.weather ?? null} moving={opening !== null} />
         </h1>
         <p className="intro">{intro}</p>
         <div className="one">
@@ -205,7 +218,7 @@ export function Home({ posts, spots, boards, thisYear, view, intro, loggedIn }: 
       <div className="main">
         <Boards boards={boards} current={state.board} loggedIn={loggedIn} onPick={(board) => act({ type: "board", board })} />
         <div ref={listRef} className="rows">
-          {shown.length > 0 ? <Rows posts={shown} picked={state.picked} /> : <Empty loggedIn={loggedIn} />}
+          {shown.length > 0 ? <Rows posts={shown} picked={state.picked} opening={opening} /> : <Empty loggedIn={loggedIn} />}
         </div>
         <footer className="foot">
           날씨 <a href="https://open-meteo.com/">Open-Meteo</a>

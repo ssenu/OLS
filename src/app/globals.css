@@ -22,6 +22,40 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* ---------- 화면이 바뀔 때 ---------- */
+
+/* 날씨 표시와 사진이 제자리로 옮겨 가고(Moving, morph), 나머지는 서로 스며든다. */
+::view-transition-group(*) {
+  animation-duration: 0.5s;
+  animation-timing-function: cubic-bezier(0.3, 0, 0.1, 1);
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.3s;
+}
+
+/* 목록의 사진은 3:2로 잘려 있다. 옮겨 가는 동안 늘어나지 않고, 보이는 부분이 넓어진다. */
+::view-transition-old(.shot),
+::view-transition-new(.shot) {
+  height: 100%;
+  object-fit: cover;
+}
+
+::view-transition-old(shot-back),
+::view-transition-new(shot-back) {
+  height: 100%;
+  object-fit: cover;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
 /* ---------- 로그인과 없는 화면: 블로그 목록과 같은 하늘색 위의 유리 한 장 ---------- */
 
 /* 문서 끝을 지나 당겨도 흰 바탕이 보이지 않게 */

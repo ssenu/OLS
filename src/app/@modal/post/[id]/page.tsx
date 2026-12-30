@@ -40,6 +40,7 @@ export default async function PostPage({ params }: Props) {
     <PostView
       post={post}
       boards={listBoards()}
+      cover={coverOf(post)}
       sizes={photoSizes(blockPhotoIds(post.blocks))}
       neighbors={neighbors(post.id)}
       canEdit={(await currentUser()) !== null}

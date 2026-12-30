@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { MiniBar } from "../music/MiniBar";
 import { MusicProvider, SongPlayer } from "../music/MusicProvider";
+import { morph, pressThrough } from "./morph";
 import "./post.css";
 
 type PostShellValue = {
@@ -58,6 +59,8 @@ export function PostShell({ background, children }: { background: ReactNode; chi
   const openedInApp = useRef(false);
   const closing = useRef(false);
   const refreshOnLeave = useRef(false);
+  /** 닫힌 화면이 다 그려지면 부른다. */
+  const arrived = useRef<() => void>(undefined);
   /** 바로 전에 그린 글. 처음 그릴 때는 undefined, 닫혀 있었으면 null. */
   const lastPost = useRef<string | null>(undefined);
 
@@ -70,8 +73,14 @@ export function PostShell({ background, children }: { background: ReactNode; chi
       // 거듭 불려도 한 번만 뒤로 간다.
       if (closing.current) return;
       closing.current = true;
-      if (openedInApp.current) router.back();
-      else router.push("/", { scroll: false });
+      // 앱 안의 글로 옮겨 가는 것과 첫 화면을 새로 여는 것은 React가 스스로 옮겨 준다(Moving).
+      if (!openedInApp.current) return router.push("/", { scroll: false });
+      if (deleted !== undefined) return router.back();
+      const [post, list] = [scrollerRef.current!, behindRef.current!];
+      morph(() => router.back(), new Promise((done) => (arrived.current = done)), [
+        { from: post.querySelector(".date .mark"), to: () => list.querySelector("h1 .mark"), name: "sky-back" },
+        { from: post.querySelector("[data-cover]"), to: () => list.querySelector(".item[aria-current] .frame img"), name: "shot-back" },
+      ]);
     },
     [router],
   );
@@ -92,8 +101,9 @@ export function PostShell({ background, children }: { background: ReactNode; chi
       // 서버가 보낸 글은 화면이 준비되기 전에 읽기 시작했을 수 있어서 올리지 않는다.
       if (previous !== undefined) scroller.scrollTop = 0;
       scroller.querySelector("h1")?.focus({ preventScroll: true });
-    } else if (previous) {
-      openerRef.current?.focus({ preventScroll: true });
+    } else {
+      if (previous) openerRef.current?.focus({ preventScroll: true });
+      arrived.current?.();
     }
     if (refreshOnLeave.current) router.refresh();
     refreshOnLeave.current = false;
@@ -109,8 +119,10 @@ export function PostShell({ background, children }: { background: ReactNode; chi
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  // Next가 방문 기록을 고쳐 쓰면 지워지므로 그릴 때마다 확인한다.
-  useEffect(() => {
+  useEffect(pressThrough, []);
+
+  // Next가 방문 기록을 고쳐 쓰면 지워지므로 그릴 때마다 확인한다. useEffect는 화면이 옮겨 가는 동안 미뤄져서, 그 사이에 새로고침하면 못 적는다.
+  useLayoutEffect(() => {
     const { state } = window.history;
     if (open && state?.[OPENED_IN_APP] !== openedInApp.current) {
       window.history.replaceState({ ...state, [OPENED_IN_APP]: openedInApp.current }, "");

@@ -1,7 +1,6 @@
 /* 첫 화면. 크기와 간격은 초안(docs/superpowers/specs/2026-12-30-ols-mono-mockup)의 E를 따른다. 폭 768px보다 좁으면 폰 모양이다. */
 
 .home {
-  container-type: inline-size;
   min-height: 100dvh;
   background: var(--paper);
   color: var(--ink);
@@ -298,7 +297,7 @@
   }
 
   .home h1 {
-    --s: clamp(110px, 13cqw, 180px);
+    --s: clamp(110px, 13vw, 180px);
   }
 
   /* 목록을 내려도 달력은 그대로 있다. */

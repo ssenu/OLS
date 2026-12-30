@@ -253,7 +253,7 @@
     right: 40px;
     bottom: 24px;
     left: auto;
-    width: clamp(240px, (100cqw - var(--m)) / 2 - 56px, 340px);
+    width: clamp(240px, (100vw - var(--m)) / 2 - 56px, 340px);
     padding: 6px 16px 18px 8px;
   }
 

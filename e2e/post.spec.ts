@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import type { Block, Song } from "../src/lib/types";
 import { openDb } from "../src/server/db";
-import { collectPageErrors, login, mockBrowserServices, openHome, resetData, row, writer } from "./helpers";
+import { collectPageErrors, login, mockBrowserServices, openHome, resetData, row, settle, writer } from "./helpers";
 
 // 스크롤바가 자리를 차지하는 PC에서도 뒤쪽 화면이 밀리지 않는지 보려고, Playwright가 숨기는 스크롤바를 보이게 둔다.
 test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
@@ -162,7 +162,10 @@ test("그 사이 지워진 글을 목록에서 열어도 보던 목록으로 돌
   expect(await sameShell!.evaluate((el) => el.isConnected)).toBe(true);
 });
 
-test("목록에서 열고 뒤로 가면 보던 자리", async ({ page }, info) => {
+/** 글이 열린 동안 뒤쪽 문서에 거는 CSS. WebKit은 overflow가 바뀌면 화면이 옮겨 가다 죽어서(post.css) 스크롤바만 감춘다. */
+const lockOf = (browser: string): [string, string] => (browser === "webkit" ? ["scrollbar-width", "none"] : ["overflow-y", "hidden"]);
+
+test("목록에서 열고 뒤로 가면 보던 자리", async ({ page, browserName }, info) => {
   const { savePost } = await writer(page);
   for (let n = 1; n <= 12; n++) await savePost({ title: `${n}번째 글`, blocks: [text("t", "긴 글\n".repeat(60))] });
   await openHome(page);
@@ -183,8 +186,9 @@ test("목록에서 열고 뒤로 가면 보던 자리", async ({ page }, info) =
     await expectOpen(page, "1번째 글");
     // 열려 있는 동안에도 뒤쪽은 옆으로도 위아래로도 움직이지 않는다.
     expect(await place()).toEqual(before);
-    await expect(page.locator("html")).toHaveCSS("overflow-y", "hidden");
+    await expect(page.locator("html")).toHaveCSS(...lockOf(browserName));
     if (info.project.name === "pc") {
+      await settle(page);
       await page.mouse.move(640, 400);
       for (const delta of [-400, 20_000, 400]) await page.mouse.wheel(0, delta);
       await expect.poll(() => shell(page).locator(".post-scroller").evaluate((el) => el.scrollTop)).toBeGreaterThan(1000);
@@ -194,6 +198,7 @@ test("목록에서 열고 뒤로 가면 보던 자리", async ({ page }, info) =
     await expect(page).toHaveURL("/");
     await expectClosed(page);
     expect(await place()).toEqual(before);
+    await settle(page);
   }
 });
 
@@ -775,7 +780,7 @@ test("제목 100자와 띄어쓰기 없는 긴 낱말도 옆으로 넘치지 않
   expect(overflow).toBe(0);
 });
 
-test("자바스크립트가 오기 전에도 글이 보이고 뒤쪽은 잠겨 있다", async ({ browser, page, baseURL }) => {
+test("자바스크립트가 오기 전에도 글이 보이고 뒤쪽은 잠겨 있다", async ({ browser, browserName, page, baseURL }) => {
   const { savePost } = await writer(page);
   const id = await savePost({ title: "비 오는 밤", weather: "rain" });
   const context = await browser.newContext({ javaScriptEnabled: false, baseURL });
@@ -784,7 +789,7 @@ test("자바스크립트가 오기 전에도 글이 보이고 뒤쪽은 잠겨 �
     await still.goto(`/post/${id}`);
     await expect(title(still)).toBeVisible();
     await expect(still.locator(".post-behind")).toHaveAttribute("inert", "");
-    await expect(still.locator("html")).toHaveCSS("overflow-y", "hidden");
+    await expect(still.locator("html")).toHaveCSS(...lockOf(browserName));
   } finally {
     await context.close();
   }

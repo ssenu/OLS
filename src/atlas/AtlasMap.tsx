@@ -62,12 +62,14 @@ export function AtlasMap({ country, pins, picked, hidden, onPick, ref }: Props) 
 
   const onFrame = useEffectEvent((next: PinGroup[], fade: number[]) => {
     const key = JSON.stringify(next.map(({ ids, label, side }) => [ids, label, side]));
-    const focused = pinBox.current!.contains(document.activeElement);
+    const focused = pinBox.current?.contains(document.activeElement);
     if (key !== shape.current) {
       shape.current = key;
       flushSync(() => setGroups(next));
     }
-    const buttons = [...pinBox.current!.children] as HTMLElement[];
+    // 그리는 사이에 다른 화면으로 가서 지도가 막 없어졌을 수 있다.
+    if (!pinBox.current) return;
+    const buttons = [...pinBox.current.children] as HTMLElement[];
     buttons.forEach((button, n) => {
       const [x, y] = next[n]!.p;
       button.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
@@ -75,7 +77,7 @@ export function AtlasMap({ country, pins, picked, hidden, onPick, ref }: Props) 
       button.style.visibility = fade[n]! < 0.25 ? "hidden" : "";
     });
     // 초점이 있던 핀이 나뉘거나 묶여서 없어졌으면, 고른 글의 핀으로 옮긴다.
-    if (focused && !pinBox.current!.contains(document.activeElement)) {
+    if (focused && !pinBox.current.contains(document.activeElement)) {
       buttons[next.findIndex(({ ids }) => ids.includes(picked ?? ""))]?.focus({ preventScroll: true });
     }
   });

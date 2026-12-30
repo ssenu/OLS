@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { Block } from "../src/lib/types";
 import { openDb, transaction } from "../src/server/db";
-import { closePost, collectPageErrors, login, mockBrowserServices, openHome, resetData, row, shell, writer } from "./helpers";
+import { closePost, collectPageErrors, login, mockBrowserServices, openHome, resetData, row, settle, shell, writer } from "./helpers";
 
 let errors: Error[];
 test.beforeEach(async ({ page }) => {
@@ -123,6 +123,7 @@ test("목록의 글을 누르면 열리고, 닫으면 스크롤, 해, 게시판�
     await expect(target).toBeFocused();
     await expect(target).toHaveAttribute("aria-current", "true");
     await expect(items(page)).toHaveCount(12);
+    await settle(page);
   }
 });
 

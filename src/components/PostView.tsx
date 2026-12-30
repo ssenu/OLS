@@ -5,6 +5,7 @@ import { WEATHER_LABEL, weatherText } from "../lib/weather";
 import { SongBox } from "../music/SongBox";
 import { Blocks } from "./Blocks";
 import { Frame } from "./Frame";
+import { Moving } from "./Moving";
 import { PostActions } from "./PostActions";
 import { PostTop } from "./PostTop";
 import { WeatherMark, WeatherNote } from "./WeatherMark";
@@ -12,6 +13,8 @@ import { WeatherMark, WeatherNote } from "./WeatherMark";
 type Props = {
   post: Post;
   boards: Board[];
+  /** 대표 사진. 목록의 사진이 본문의 이 사진으로 옮겨 온다. */
+  cover: string | null;
   /** 본문 사진의 크기. 없는 사진은 들어 있지 않다. */
   sizes: Map<string, { width: number; height: number }>;
   neighbors: { prev: ShelfPost | null; next: ShelfPost | null };
@@ -22,7 +25,7 @@ type Props = {
 const LONG_TITLE = 40;
 
 /** 글 하나. 서버에서만 그려서, 쓴 사람의 계정 같은 값이 브라우저로 넘어가지 않는다. 읽는 순서대로 두고, 자리는 post.css가 정한다. */
-export function PostView({ post, boards, sizes, neighbors: { prev, next }, canEdit }: Props) {
+export function PostView({ post, boards, cover, sizes, neighbors: { prev, next }, canEdit }: Props) {
   const { year, month, day, weekday } = dateParts(post.date);
   const when = `${month}월 ${day}일`;
   return (
@@ -31,7 +34,9 @@ export function PostView({ post, boards, sizes, neighbors: { prev, next }, canEd
       <div className="col">
         <p className="date" role="img" aria-label={post.weather ? `${when}, ${WEATHER_LABEL[post.weather]}` : when}>
           <span>{month}</span>
-          <WeatherMark weather={post.weather} />
+          <Moving name="sky">
+            <WeatherMark weather={post.weather} />
+          </Moving>
           <span>{day}</span>
         </p>
         <p className="where">
@@ -46,7 +51,7 @@ export function PostView({ post, boards, sizes, neighbors: { prev, next }, canEd
           {post.title}
         </h1>
         <div className="body">
-          <Blocks blocks={post.blocks} sizes={sizes} />
+          <Blocks blocks={post.blocks} sizes={sizes} cover={cover} shot={`shot-${post.id}`} />
         </div>
         {canEdit && <PostActions id={post.id} />}
         {(prev || next) && (

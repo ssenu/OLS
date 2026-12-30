@@ -7,6 +7,20 @@ html:has(> body > .post-behind[inert]) {
   overflow: hidden;
 }
 
+/* WebKit(아이폰, Safari)은 화면이 옮겨 가는 사이에 문서의 overflow가 바뀌면 페이지가 통째로 죽는다(2026-12, WebKit 27.2).
+   그래서 스크롤바만 감춘다. 뒤쪽이 끌려가지 않게 하는 것은 아래의 overscroll-behavior와 touch-action이다. */
+@supports (-webkit-backdrop-filter: none) {
+  html:has(> body > .post-behind[inert]) {
+    overflow: visible;
+    scrollbar-width: none;
+  }
+
+  /* 글이 스크롤되는 상자의 바깥 */
+  .post-shell :is(.top, .mini) {
+    touch-action: pinch-zoom;
+  }
+}
+
 .post-behind {
   isolation: isolate;
 }
@@ -24,7 +38,6 @@ html:has(> body > .post-behind[inert]) {
   position: fixed;
   inset: 0;
   z-index: 1;
-  container-type: inline-size;
   visibility: hidden;
   background: var(--paper);
   color: var(--ink);
@@ -515,7 +528,7 @@ html:has(> body > .post-behind[inert]) {
   .post-shell {
     --top: 84px;
     /* 가운데 한 줄의 너비. 다른 크기도 이것을 따라 커지고 작아진다. */
-    --m: clamp(560px, 50cqw, 760px);
+    --m: clamp(560px, 50vw, 760px);
   }
 
   .post .top {
@@ -580,7 +593,7 @@ html:has(> body > .post-behind[inert]) {
   .post .name,
   .post .name[data-long] {
     margin: 44px 0 36px;
-    font-size: clamp(36px, 3.9cqw, 56px);
+    font-size: clamp(36px, 3.9vw, 56px);
     line-height: 1.18;
     letter-spacing: -0.055em;
   }
