@@ -6,6 +6,8 @@ export type Env = {
   siteUrl: URL;
   dataDir: string;
   trustCloudflareIp: boolean;
+  /** 노래를 넣고 듣는 기능. 꺼도 저장된 노래는 그대로 있다. */
+  music: boolean;
   urls: { nominatim: string; forecast: string; archive: string; oembed: string };
 };
 
@@ -55,8 +57,14 @@ export function loadEnv(source: Record<string, string | undefined>): Env {
   const site = required("SITE_URL");
   const siteUrl = site ? httpUrl("SITE_URL", site) : null;
 
-  const trust = source.TRUST_CLOUDFLARE_IP ?? "";
-  if (!["", "0", "1", "false", "true"].includes(trust)) problems.push("TRUST_CLOUDFLARE_IP는 true나 false로 적어 주세요.");
+  const onOff = (name: string): boolean => {
+    const value = source[name] ?? "";
+    if (!["", "0", "1", "false", "true"].includes(value)) problems.push(`${name}는 true나 false로 적어 주세요.`);
+    return value === "1" || value === "true";
+  };
+
+  const trustCloudflareIp = onOff("TRUST_CLOUDFLARE_IP");
+  const music = onOff("MUSIC");
 
   const urls = {
     nominatim: serviceUrl("NOMINATIM_URL", "https://nominatim.openstreetmap.org/search"),
@@ -74,7 +82,8 @@ export function loadEnv(source: Record<string, string | undefined>): Env {
     sessionSecret,
     siteUrl,
     dataDir: source.OLS_DATA_DIR || "./data",
-    trustCloudflareIp: trust === "1" || trust === "true",
+    trustCloudflareIp,
+    music,
     urls,
   };
 }

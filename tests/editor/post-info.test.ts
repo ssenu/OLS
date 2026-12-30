@@ -13,6 +13,7 @@ import {
   typeClock,
   typeTemp,
   wantedWeather,
+  withSongHidden,
   type InfoField,
 } from "../../src/editor/post-info";
 import { startPost, toDraft, toPostInput, type PostState } from "../../src/editor/post-state";
@@ -278,4 +279,14 @@ test("다 쓰지 못한 글자도 보관되고, 저장할 글에는 들어가지
   expect(startPost({ initial: null, draft, boards, today: TODAY }).typed).toEqual(state.typed);
   expect(draft.input).not.toHaveProperty("typed");
   expect(toPostInput(state)).not.toHaveProperty("typed");
+});
+
+describe("노래 기능을 껐을 때", () => {
+  test("노래는 두고, 적다 만 링크와 구간만 지운다", () => {
+    const hidden = withSongHidden(post({ song: { ...song, start: 5, end: 65 }, typed: { link: "링크 아님", start: "1:0x", end: "?", temp: "1x" } }));
+    expect(hidden.song).toEqual({ ...song, start: 5, end: 65 });
+    expect(hidden.typed).toEqual({ temp: "1x" });
+  });
+  test("올릴 수 없는 구간은 비운다", () => expect(withSongHidden(post({ song: { ...song, start: 60, end: 62 } })).song).toEqual(song));
+  test("노래가 없으면 없는 그대로", () => expect(withSongHidden(post()).song).toBeNull());
 });

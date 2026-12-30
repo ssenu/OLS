@@ -88,6 +88,13 @@ export function takeLink({ song, typed }: PostState, { videoId, start }: { video
 
 export const removeSong = ({ typed }: PostState): Patch => ({ song: null, typed: without(typed, "link", "start", "end") });
 
+/** 노래 기능을 껐을 때 쓰는 글. 노래는 두고, 보이지 않는 칸에 적다 만 것과 잘못된 구간이 올리기를 막지 않게 지운다. */
+export const withSongHidden = (post: PostState): PostState => ({
+  ...post,
+  song: post.song && rangeProblem(post.song) ? { ...post.song, start: null, end: null } : post.song,
+  typed: without(post.typed, "link", "start", "end"),
+});
+
 type Clock = "start" | "end";
 
 /** "1:05" → 65, 비었으면 null, 읽을 수 없으면 undefined */
