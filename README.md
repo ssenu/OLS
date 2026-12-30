@@ -48,6 +48,22 @@ npm start
 - `npm start`가 `"next start" does not work with "output: standalone"`이라고 알려도 이 컴퓨터에서 쓰는 데는 문제가 없어요.
 - `.env`는 비밀번호가 든 파일이라 절대 커밋하지 않아요.
 
+## 서버에 배포하기
+
+Docker로 돌리고, 밖에서는 Cloudflare 터널로만 들어와요. 서버에 저장소를 받고 그 폴더에서 해요.
+
+1. `.env.example`을 `.env`로 복사해서 채워요. `SITE_URL`은 `https://`로 시작하는 진짜 주소예요. 아래 설정대로면 사이트가 서버 안에서만 열리니 `TRUST_CLOUDFLARE_IP=true`로 적어요.
+2. `mkdir -p data`로 글과 사진을 둘 폴더를 만들어요. 주인의 uid가 1000이어야 해요.
+3. `docker compose up -d --build`로 켜요. 포트는 8011이고, `.env`에 `HOST_PORT`를 적으면 바뀌어요.
+4. 터널에 `http://localhost:8011`을 이어요.
+
+새 코드를 올릴 때도 같아요. 글과 사진은 `data/`에 그대로 남아요.
+
+```sh
+git pull
+docker compose up -d --build
+```
+
 ## 시험
 
 ```sh

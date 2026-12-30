@@ -1,0 +1,23 @@
+# 비밀 값과 글, 사진은 이미지에 절대 담지 않는다
+.env*
+data*/
+backup*/
+.e2e-data/
+
+.git
+.github
+.next
+node_modules
+.superpowers
+.claude
+.playwright-mcp
+docs
+spikes
+tests
+e2e
+playwright.config.ts
+vitest.config.ts
+test-results
+playwright-report
+*.log
+*.md

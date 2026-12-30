@@ -1,0 +1,13 @@
+services:
+  web:
+    build: .
+    # 이 서버 안에서만 열린다. 밖에서는 Cloudflare 터널로만 들어온다.
+    ports:
+      - "127.0.0.1:${HOST_PORT:-8011}:3000"
+    env_file: .env
+    environment:
+      OLS_DATA_DIR: /data
+    # 이 폴더의 주인은 컨테이너의 사용자(uid 1000)와 같아야 글과 사진을 저장할 수 있다.
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
