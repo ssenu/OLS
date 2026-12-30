@@ -8,9 +8,15 @@ export function isDate(s: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(s);
 }
 
-/** "2026-11-23" → "2026.11.23". 글자만 바꾸므로 서버와 브라우저의 시간대와 상관없다. */
-export function formatDate(date: string): string {
-  return date.replaceAll("-", ".");
+/** "2026-12-30" → 2026, 12, 30, "수". 서버와 브라우저의 시간대와 상관없다. */
+export function dateParts(date: string): { year: number; month: number; day: number; weekday: string } {
+  const [year, month, day] = date.split("-").map(Number) as [number, number, number];
+  return { year, month, day, weekday: "일월화수목금토"[new Date(`${date}T00:00:00Z`).getUTCDay()]! };
+}
+
+/** 한국은 지금 몇 년인지 */
+export function koreanYear(now: Date): number {
+  return new Date(now.getTime() + 9 * 60 * 60 * 1000).getUTCFullYear();
 }
 
 /** date가 now의 UTC 날짜보다 며칠 전인지. 앞날이면 음수. */

@@ -10,6 +10,13 @@ const config: NextConfig = {
   // 그림을 줄여 주는 주소(/_next/image)를 닫는다. 쓰지 않는데 누구나 부를 수 있고, 줄인 사진은 글을 지워도 남는다.
   images: { unoptimized: true },
   poweredByHeader: false,
+  // 예전 블로그 주소. 북마크와 이미 보낸 링크가 있을 수 있다.
+  async redirects() {
+    return [
+      { source: "/blog", destination: "/", permanent: true },
+      { source: "/blog/:slug", destination: "/?board=:slug", permanent: true },
+    ];
+  },
   async headers() {
     return [
       {

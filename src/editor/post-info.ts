@@ -2,7 +2,7 @@ import { formatClock, parseClock } from "../lib/clock";
 import { isDate } from "../lib/dates";
 import { needsPlace } from "../lib/place-rule";
 import { FIRST_DATE, LIMITS, MAX_SONG_SECONDS, MIN_SONG_SECONDS, TEMPS } from "../lib/post-schema";
-import type { Board, Post, Weather } from "../lib/types";
+import type { Board, Post, Song, Weather } from "../lib/types";
 import { parseYouTubeUrl } from "../lib/youtube-url";
 import { weatherPath, type FoundWeather } from "./lookups";
 import { over, type PostState } from "./post-state";
@@ -38,14 +38,17 @@ function parseTemp(text: string): number | null | undefined {
   return temp >= TEMPS.min && temp <= TEMPS.max ? temp : undefined;
 }
 
-/** 이 글의 장소와 때의 날씨를 찾는 주소. 장소가 없으면 null */
-const pathOf = ({ place, date, time }: PostState) => place && weatherPath(place, date, time);
+/** 이 글의 장소와 날짜의 날씨를 찾는 주소. 장소가 없으면 null */
+const pathOf = ({ place, date }: PostState) => place && weatherPath(place, date);
 
 /** 지금 찾아야 할 날씨의 주소. 직접 정했거나, 장소나 날짜가 없으면 null */
 export const wantedWeather = (post: PostState, today: string) => (post.weatherMode === "auto" && !dateProblem(post.date, today) ? pathOf(post) : null);
 
-/** 다른 장소나 다른 때에 찾은 날씨다. 새로 찾을 때까지 배경으로만 남아 있다. */
+/** 다른 장소나 다른 때에 찾은 날씨다. 새로 찾을 때까지만 남아 있다. */
 export const isStaleWeather = (post: PostState) => post.weatherMode === "auto" && post.weather !== null && post.weatherFrom !== pathOf(post);
+
+/** 이 글의 장소와 날짜에서 이미 찾은 날씨다. 이어 쓸 때 다시 찾지 않는다. */
+export const hasWeather = (post: PostState) => post.weatherMode === "auto" && post.weather !== null && !isStaleWeather(post);
 
 /** 하나를 직접 정한다. 나머지 하나가 다른 곳이나 때의 것이면 함께 남기지 않는다. */
 const byHand = (post: PostState): Pick<PostState, "weather" | "temp" | "weatherMode" | "weatherFrom"> => {
@@ -102,8 +105,18 @@ export const typeClock = ({ song, typed }: PostState, which: Clock, text: string
 /** 시간 칸을 떠났다. 읽은 글자는 1:05의 모양이 된다. */
 export const leaveClock = (post: PostState, which: Clock): Patch => leave(post, which, readClock);
 
-/** "여기부터", "여기까지" */
-export const setClock = ({ song, typed }: PostState, which: Clock, seconds: number): Patch => ({ song: song && { ...song, [which]: seconds }, typed: without(typed, which) });
+/** 손잡이 하나를 옮긴다. 구간은 10초 이상이고 곡 밖으로 나가지 않는다. 처음과 끝에 닿으면 null(안 정함)이다. length: 곡의 길이(초) */
+export function cutTo({ start, end }: Pick<Song, "start" | "end">, which: Clock, seconds: number, length: number): Pick<Song, "start" | "end"> {
+  if (which === "start") return { start: Math.max(0, Math.round(Math.min(seconds, Math.min(end ?? length, length) - MIN_SONG_SECONDS))) || null, end };
+  const to = Math.round(Math.max(seconds, (start ?? 0) + MIN_SONG_SECONDS));
+  return { start, end: to < length ? to : null };
+}
+
+/** 손잡이와 "여기부터", "여기까지". 그 시간 칸에 적다 만 글자는 사라진다. */
+export const setClock = ({ song, typed }: PostState, which: Clock, seconds: number, length: number): Patch => ({
+  song: song && { ...song, ...cutTo(song, which, seconds, length) },
+  typed: without(typed, which),
+});
 
 /** 정한 구간을 글에서처럼 틀 수 있다. */
 export const canPlayPart = ({ song, typed }: PostState) => song !== null && !clockProblem(typed.start) && !clockProblem(typed.end) && !rangeProblem(song);

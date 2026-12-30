@@ -1,16 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useMusic, useMusicState } from "./MusicProvider";
-import { Equalizer, NoteIcon, PlayButton } from "./SongBox";
+import { useMusic, useMusicState, useProgress } from "./MusicProvider";
+import { shareOf } from "./SongBar";
+import { PlayButton, UNTITLED } from "./SongBox";
 
-/** 노래 자리가 이만큼 아래에 있을 때부터 비켜서, 밑에서 올라오는 유튜브 화면을 덮지 않는다. */
-const CLEARANCE = 80;
+/** 이 바의 높이와 아래 틈보다 조금 크다. 유튜브 화면이 이만큼 아래에 있을 때부터 비켜서, 밑에서 올라오는 화면을 덮지 않는다. */
+const CLEARANCE = 100;
 
-/** 노래 칸이 화면 밖으로 나가면 나타나는 작은 조작 바. */
+/** 유튜브 화면이 보이지 않게 스크롤하면 나타나는 작은 조작 바. */
 export function MiniBar() {
   const { scrollerRef, slot } = useMusic();
-  const { status, song } = useMusicState();
+  const { song } = useMusicState();
   const [away, setAway] = useState(false);
 
   useEffect(() => {
@@ -29,24 +30,26 @@ export function MiniBar() {
   if (!slot || !song || !away) return null;
 
   function goBack() {
-    const box = slot!.closest("section")!;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    box.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
-    // 이 바가 사라지면 초점도 사라지므로 노래 칸으로 옮긴다.
-    box.focus({ preventScroll: true });
+    slot!.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
+    // 이 바가 사라지면 초점도 사라지므로 바로 앞의 노래 칸(SongBox)으로 옮긴다.
+    (slot!.previousElementSibling as HTMLElement).focus({ preventScroll: true });
   }
 
   return (
-    <aside className="song-mini" aria-label="작은 조작 바">
-      <span className="song-mini-note">
-        <NoteIcon />
-      </span>
-      <button type="button" className="song-mini-title" onClick={goBack}>
-        <b>{song.title || "오늘의 노래"}</b>
+    <aside className="mini" aria-label="작은 조작 바">
+      <PlayButton />
+      <button type="button" className="tosong" onClick={goBack}>
+        {song.title || UNTITLED}
         {song.artist && <span>{song.artist}</span>}
       </button>
-      {status === "playing" && <Equalizer />}
-      <PlayButton />
+      <Line />
     </aside>
   );
+}
+
+/** 구간에서 지금까지 온 만큼. 재생하는 동안 자주 바뀌어서 따로 그린다. */
+function Line() {
+  const { at, length } = useProgress();
+  return <i style={shareOf(at, length)} />;
 }

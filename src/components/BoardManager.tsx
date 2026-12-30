@@ -9,7 +9,6 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, ty
 import { type ManagedBoard, type ManageState, type Problem } from "./board-changes";
 import { Modal } from "./Modal";
 import { useSaveQueue, type Spot } from "./useSaveQueue";
-import "./blog.css";
 import "./manage.css";
 
 const INTRO_LIMIT = 200;
@@ -163,15 +162,12 @@ export function BoardManager({ boards, intro }: ManageState) {
   }
 
   return (
-    <div ref={rootRef} className="blog manage">
-      <header className="blog-head">
+    <div ref={rootRef} className="manage">
+      <header className="manage-head">
         <h1>관리</h1>
-        <div className="blog-links">
-          <Link href="/blog" onClick={(event) => leave(event, "/blog")}>
-            블로그
-          </Link>
+        <div className="manage-links">
           <Link href="/" onClick={(event) => leave(event, "/")}>
-            지도
+            첫 화면
           </Link>
         </div>
       </header>
@@ -272,7 +268,7 @@ export function BoardManager({ boards, intro }: ManageState) {
         {pending.length > 0 ? "저장하는 중…" : outdated ? "사이트가 새로 바뀌었어요. 저장된 모습은 화면을 새로 열면 보여요." : done ? "저장했어요" : ""}
       </p>
       {asking && (
-        <Modal className="manage-confirm" aria-labelledby="manage-confirm-title" locked={deleting} onClose={() => setAsking(null)}>
+        <Modal className="post-confirm manage-confirm" aria-labelledby="manage-confirm-title" locked={deleting} onClose={() => setAsking(null)}>
           <h2 id="manage-confirm-title">'{asking.name}' 게시판을 지울까요?</h2>
           <p>되돌릴 수 없어요.</p>
           <div>

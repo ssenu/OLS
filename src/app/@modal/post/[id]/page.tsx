@@ -39,7 +39,8 @@ export default async function PostPage({ params }: Props) {
   return (
     <PostView
       post={post}
-      boardName={listBoards().find((board) => board.id === post.boardId)!.name}
+      boards={listBoards()}
+      cover={coverOf(post)}
       sizes={photoSizes(blockPhotoIds(post.blocks))}
       neighbors={neighbors(post.id)}
       canEdit={(await currentUser()) !== null}

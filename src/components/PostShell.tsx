@@ -4,8 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { MiniBar } from "../music/MiniBar";
 import { MusicProvider, SongPlayer } from "../music/MusicProvider";
-import { CloseButton } from "./CloseButton";
-import { Sky } from "./Sky";
+import { morph, pressThrough } from "./morph";
 import "./post.css";
 
 type PostShellValue = {
@@ -16,8 +15,10 @@ type PostShellValue = {
   close(options?: { deleted?: string }): void;
   /** 글이 스크롤되는 상자. 글이 닫히거나 바뀌어도 같은 요소다. */
   scrollerRef: RefObject<HTMLDivElement | null>;
-  /** 바로 앞에 보던 화면이 글이었는지. 공유 링크의 글을 닫으면 첫 화면이 새로 그려져서 스스로는 알 수 없다. */
-  afterPost: boolean;
+  /** 글이 열려 있는지 */
+  open: boolean;
+  /** 바로 앞에 보던 화면이 글이면 그 글의 id. 공유 링크의 글을 닫으면 첫 화면이 새로 그려져서 스스로는 알 수 없다. */
+  lastPostId: string | null;
 };
 
 const PostShellContext = createContext<PostShellValue | null>(null);
@@ -39,7 +40,7 @@ const postIdIn = (pathname: string) => /^\/post\/([^/]+)$/.exec(pathname)?.[1];
 
 /**
  * 글을 보여주는 전체 화면. 루트 레이아웃에 있어서 어디로 옮겨 가도 사라지지 않고, /post/<id>일 때만 보인다.
- * background는 글 뒤에 남는 지도나 목록, children은 @modal의 글이다.
+ * background는 글 뒤에 남는 첫 화면, children은 @modal의 글이다.
  */
 export function PostShell({ background, children }: { background: ReactNode; children: ReactNode }) {
   const router = useRouter();
@@ -49,7 +50,7 @@ export function PostShell({ background, children }: { background: ReactNode; chi
 
   const [route, setRoute] = useState({ now: pathname, before: "" });
   if (route.now !== pathname) setRoute({ now: pathname, before: route.now });
-  const afterPost = postIdIn(route.before) !== undefined;
+  const lastPostId = postIdIn(route.before) ?? null;
 
   const behindRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -58,6 +59,8 @@ export function PostShell({ background, children }: { background: ReactNode; chi
   const openedInApp = useRef(false);
   const closing = useRef(false);
   const refreshOnLeave = useRef(false);
+  /** 닫힌 화면이 다 그려지면 부른다. */
+  const arrived = useRef<() => void>(undefined);
   /** 바로 전에 그린 글. 처음 그릴 때는 undefined, 닫혀 있었으면 null. */
   const lastPost = useRef<string | null>(undefined);
 
@@ -70,8 +73,14 @@ export function PostShell({ background, children }: { background: ReactNode; chi
       // 거듭 불려도 한 번만 뒤로 간다.
       if (closing.current) return;
       closing.current = true;
-      if (openedInApp.current) router.back();
-      else router.push("/", { scroll: false });
+      // 앱 안의 글로 옮겨 가는 것과 첫 화면을 새로 여는 것은 React가 스스로 옮겨 준다(Moving).
+      if (!openedInApp.current) return router.push("/", { scroll: false });
+      if (deleted !== undefined) return router.back();
+      const [post, list] = [scrollerRef.current!, behindRef.current!];
+      morph(() => router.back(), new Promise((done) => (arrived.current = done)), [
+        { from: post.querySelector(".date .mark"), to: () => list.querySelector("h1 .mark"), name: "sky-back" },
+        { from: post.querySelector("[data-cover]"), to: () => list.querySelector(".item[aria-current] .frame img"), name: "shot-back" },
+      ]);
     },
     [router],
   );
@@ -92,8 +101,9 @@ export function PostShell({ background, children }: { background: ReactNode; chi
       // 서버가 보낸 글은 화면이 준비되기 전에 읽기 시작했을 수 있어서 올리지 않는다.
       if (previous !== undefined) scroller.scrollTop = 0;
       scroller.querySelector("h1")?.focus({ preventScroll: true });
-    } else if (previous) {
-      openerRef.current?.focus({ preventScroll: true });
+    } else {
+      if (previous) openerRef.current?.focus({ preventScroll: true });
+      arrived.current?.();
     }
     if (refreshOnLeave.current) router.refresh();
     refreshOnLeave.current = false;
@@ -109,15 +119,18 @@ export function PostShell({ background, children }: { background: ReactNode; chi
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  // Next가 방문 기록을 고쳐 쓰면 지워지므로 그릴 때마다 확인한다.
-  useEffect(() => {
+  useEffect(pressThrough, []);
+
+  // Next가 방문 기록을 고쳐 쓰면 지워지므로 그릴 때마다 확인한다. useEffect는 화면이 옮겨 가는 동안 미뤄져서, 그 사이에 새로고침하면 못 적는다.
+  useLayoutEffect(() => {
     const { state } = window.history;
     if (open && state?.[OPENED_IN_APP] !== openedInApp.current) {
       window.history.replaceState({ ...state, [OPENED_IN_APP]: openedInApp.current }, "");
     }
   });
 
-  useEffect(() => {
+  // 제목에 초점을 줄 때 이미 듣고 있어야, 열리자마자 누른 Escape를 놓치지 않는다.
+  useLayoutEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing) return;
@@ -145,25 +158,16 @@ export function PostShell({ background, children }: { background: ReactNode; chi
     openerRef.current = (event.target as Element).closest<HTMLElement>("a, button, [tabindex]");
   };
 
-  const value = useMemo(() => ({ close, scrollerRef, afterPost }), [close, afterPost]);
+  const value = useMemo(() => ({ close, scrollerRef, open, lastPostId }), [close, open, lastPostId]);
 
   return (
     <PostShellContext value={value}>
       <MusicProvider scrollerRef={scrollerRef}>
         {/* 뒤쪽 화면보다 먼저 두어서, 공유 링크로 들어왔을 때 첫 화면이 먼저 그려지지 않게 한다. */}
         <div className="post-shell" data-open={open || undefined}>
-          {open && (
-            <>
-              {/* 색은 PostSky가 정한다. 다음 글로 넘어가도 이 요소가 남아서 하늘이 서서히 바뀐다. */}
-              <div className="post-sky ols-scope">
-                <Sky />
-              </div>
-              <CloseButton onClick={() => close()} />
-            </>
-          )}
           <div ref={scrollerRef} className="post-scroller">
-            {open && <div className="post-paper ols-card">{children}</div>}
             <SongPlayer />
+            {open && children}
           </div>
           <MiniBar />
         </div>

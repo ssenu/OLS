@@ -37,13 +37,11 @@ export type PostInput = {
 
 export type Post = PostInput & { id: string; author: string; createdAt: string; updatedAt: string };
 
-export type PostSummary = Pick<Post, "id" | "boardId" | "title" | "date" | "time" | "weather" | "temp" | "song"> & {
-  boardName: string;
-  /** 좌표는 핀에만 있다. */
-  place: Pick<Place, "name"> | null;
-  /** 사진 ID */
-  cover: string | null;
-  excerpt: string;
-};
+/** 첫 화면의 목록과 달력, 이전 글과 다음 글에 보이는 만큼의 요약. place는 이름뿐이고 cover는 사진 ID다. */
+export type ShelfPost = Pick<Post, "id" | "boardId" | "title" | "date" | "weather" | "temp"> & { place: string | null; cover: string | null };
 
-export type PostLink = { id: string; title: string };
+/** 지도의 핀 자리. 핀을 켠 게시판의 글만 있다. */
+export type Spot = { id: string } & Pick<Place, "lat" | "lng">;
+
+/** 지도를 가진 나라 */
+export type CountryId = "kr";

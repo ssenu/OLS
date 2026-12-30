@@ -1,8 +1,10 @@
 import { describe, expect, test } from "vitest";
 import type { Draft } from "../../src/editor/draft";
+import { hasWeather, isStaleWeather } from "../../src/editor/post-info";
 import {
   attachPhotos,
   blockProblem,
+  coverOf,
   insertBlocks,
   isBlank,
   isEmptyBlock,
@@ -92,6 +94,30 @@ describe("시작", () => {
     const newer = { ...post, title: "다른 사람이 고친 제목", updatedAt: "2026-12-20T00:00:00.000Z" };
     expect(startPost({ initial: newer, draft, boards, today: "2026-12-29" })).toEqual(edited);
   });
+});
+
+describe("시간대", () => {
+  test("새 글의 시간대는 낮", () => expect(toPostInput(fresh()).time).toBe("day"));
+
+  test("밤으로 저장된 글을 고쳐도 시간대는 밤 그대로 저장된다", () => {
+    const state = startPost({ initial: post, draft: null, boards, today: "2026-12-29" });
+    expect(toPostInput({ ...state, date: "2026-12-03", weather: "clear" }).time).toBe("night");
+  });
+
+  test("시간대가 밤인 옛 보관본을 열어도 날씨를 다시 묻지 않고 그대로다", () => {
+    const path = "/api/weather?lat=37.5&lng=126.9&date=2026-12-01&time=night";
+    const old: Draft = { ...toDraft({ ...fresh(), date: "2026-12-01", time: "night", place: post.place, weather: "snow", temp: -4 }, "x"), weatherFrom: path };
+    const state = startPost({ initial: null, draft: old, boards, today: "2026-12-29" });
+    expect(isStaleWeather(state)).toBe(false);
+    expect(hasWeather(state)).toBe(true);
+    expect(toPostInput(state)).toMatchObject({ time: "night", weather: "snow", temp: -4 });
+  });
+});
+
+test("날짜를 지운 채 두었던 옛 보관본은 원래 날짜나 오늘에서 다시 시작한다", () => {
+  const old = toDraft({ ...fresh(), date: "" }, "x");
+  expect(startPost({ initial: null, draft: old, boards, today: "2026-12-29" }).date).toBe("2026-12-29");
+  expect(startPost({ initial: post, draft: old, boards, today: "2026-12-29" }).date).toBe(post.date);
 });
 
 describe("글의 id", () => {
@@ -251,5 +277,23 @@ describe("올리기를 막는 까닭", () => {
     const patches = Array.from({ length: 2001 }, (_, n) => (n % 2 ? { text: "가", bold: true as const } : { text: "나" }));
     expect(blockProblem({ id: "1", type: "text", runs: patches })).toBe("글 조각 하나에 꾸밈이 너무 많아요");
     expect(problems(withBlocks(heading("1", long(101)), heading("2", long(101)), text("3", "가")))).toEqual(["소제목은 100자까지 쓸 수 있어요 (지금 101자)"]);
+  });
+});
+
+describe("대표 사진", () => {
+  const photo = (id: string, photoId: string | null) => ({ id, type: "photo" as const, caption: "", photos: [{ id: photoId, upload: null }] as [{ id: string | null; upload: null }] });
+  const blocks = [photo("1", null), photo("2", "가"), photo("3", "나")];
+  const none = new Set<string>();
+
+  test("고르기 전에는, 그리고 고른 사진이 글에서 빠지면 첫 사진", () => {
+    expect(coverOf({ blocks, coverPhotoId: null }, none)).toBe("가");
+    expect(coverOf({ blocks, coverPhotoId: "나" }, none)).toBe("나");
+    expect(coverOf({ blocks, coverPhotoId: "지운 사진" }, none)).toBe("가");
+    expect(coverOf({ blocks: [], coverPhotoId: "나" }, none)).toBeNull();
+  });
+
+  test("서버에서 찾을 수 없던 사진은 대표가 아니다", () => {
+    expect(coverOf({ blocks, coverPhotoId: null }, new Set(["가"]))).toBe("나");
+    expect(coverOf({ blocks, coverPhotoId: "나" }, new Set(["나"]))).toBe("가");
   });
 });

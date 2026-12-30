@@ -1,12 +1,9 @@
-import { Landing } from "../components/Landing";
-import { listPins, listPosts } from "../server/posts";
-import { currentUser } from "../server/session";
-import { getIntro } from "../server/settings";
+import { HomeScreen } from "../home/HomeScreen";
 
-const RECENT = 3;
+type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
-export default async function HomePage() {
-  // 쿠키를 먼저 읽어서, 빌드할 때 미리 그려지지 않게 한다.
-  const loggedIn = (await currentUser()) !== null;
-  return <Landing pins={listPins()} recent={listPosts({ limit: RECENT }).items} intro={getIntro()} loggedIn={loggedIn} />;
+export default async function HomePage({ searchParams }: Props) {
+  const query = new URLSearchParams();
+  for (const [name, value] of Object.entries(await searchParams)) if (value !== undefined) query.set(name, [value].flat()[0] ?? "");
+  return <HomeScreen query={query} />;
 }

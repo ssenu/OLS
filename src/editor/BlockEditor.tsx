@@ -3,33 +3,43 @@ import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BlockRow, DraggedBlock } from "./BlockRow";
-import { BoldButton } from "./BoldButton";
-import { Confirm } from "./Confirm";
+import { BlockBar } from "./BlockBar";
 import { GripSensor, rowAt, rowsIn, rowUnderPointer } from "./drag";
-import { InsertButtons, InsertPoint } from "./InsertPoint";
-import { slotsOf, type EditorBlock } from "./post-state";
+import { InsertButtons } from "./InsertPoint";
+import { coverOf, slotsOf, type EditorBlock } from "./post-state";
 import type { Uploader } from "./upload";
 import { BLOCK_NAMES, useBlockActions, type ChangePost } from "./use-block-actions";
 
 type Props = {
   blocks: EditorBlock[];
+  /** 고른 대표 사진 */
+  coverPhotoId: string | null;
   change: ChangePost;
   uploader: Uploader;
   /** 서버에서 찾을 수 없던 사진 */
   missing: ReadonlySet<string>;
   onMissing: (photoId: string) => void;
-  /** 글을 이 기기에 보관하지 못하고 있다 */
-  notKept: boolean;
 };
 
 const NOTHING_MISSING: ReadonlySet<string> = new Set();
 
-/** 본문: 조각을 넣는 단추들과, 옮기고 지울 수 있는 조각들 */
-export function BlockEditor({ blocks, change, uploader, missing, onMissing, notKept }: Props) {
-  const { actions, used, openPoint, removing, stopRemoving, notice, spoken, rootRef, fileRef } = useBlockActions(blocks, change, uploader);
+/** 알림이 보이는 시간 */
+const NOTICE_MS = 7000;
+
+/** 본문: 옮기고 지울 수 있는 조각들과, 조각을 넣는 단추들 */
+export function BlockEditor({ blocks, coverPhotoId, change, uploader, missing, onMissing }: Props) {
+  const { actions, used, openPoint, removing, notice, hush, spoken, rootRef, fileRef } = useBlockActions(blocks, change, uploader);
   const [dragging, setDragging] = useState<string | null>(null);
   // 손잡이의 touch-action이 none이라서, 거기서 시작한 손가락만 조각을 끌고 나머지는 화면을 스크롤한다.
   const sensors = useSensors(useSensor(GripSensor, { activationConstraint: { distance: 5 } }));
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(hush, NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  const cover = coverOf({ blocks, coverPhotoId }, missing);
 
   const listRef = useRef<HTMLUListElement>(null);
   /** 끄는 손끝의 높이 */
@@ -66,18 +76,6 @@ export function BlockEditor({ blocks, change, uploader, missing, onMissing, notK
 
   return (
     <div ref={rootRef}>
-      <div className="write-tools">
-        <div role="group" aria-label="조각 넣기">
-          <InsertButtons onPick={insertAfterUsed} />
-          <BoldButton />
-        </div>
-        {/* 위에 붙어 있는 여기라야 긴 글의 어디를 쓰고 있어도 보인다. */}
-        <p className="write-problem" role="status">
-          {notKept && "이 기기에 글을 보관하지 못하고 있어요. 다 올릴 때까지 이 화면을 닫지 마세요."}
-        </p>
-        <p role="status">{notice}</p>
-      </div>
-
       <DndContext
         sensors={sensors}
         collisionDetection={rowUnderPointer}
@@ -100,6 +98,8 @@ export function BlockEditor({ blocks, change, uploader, missing, onMissing, notK
                 count={blocks.length}
                 used={block.id === used}
                 pointOpen={openPoint === block.id}
+                asking={removing === block.id}
+                cover={slotsOf(block).some(({ id }) => id !== null && id === cover) ? cover : null}
                 uploader={uploader}
                 missing={slotsOf(block).some(({ id }) => id !== null && missing.has(id)) ? missing : NOTHING_MISSING}
                 onMissing={onMissing}
@@ -108,7 +108,7 @@ export function BlockEditor({ blocks, change, uploader, missing, onMissing, notK
             ))}
           </ul>
         </SortableContext>
-        {/* 유리(backdrop-filter) 안에서는 position: fixed가 화면이 아니라 유리를 기준으로 놓여서 밖에 그린다. */}
+        {/* 조각들과 섞이지 않게 목록 밖에 그린다. */}
         {dragged &&
           createPortal(
             <DragOverlay dropAnimation={null}>
@@ -117,7 +117,13 @@ export function BlockEditor({ blocks, change, uploader, missing, onMissing, notK
             rootRef.current!.closest(".write")!,
           )}
       </DndContext>
-      <InsertPoint name="end" before={null} open={openPoint === "end"} actions={actions} />
+      <div className="adds adds-end" role="group" aria-label="조각 넣기">
+        <InsertButtons onPick={(type) => actions.insert(type, null)} />
+      </div>
+      <BlockBar onPick={insertAfterUsed} />
+      <p className="write-say" role="status">
+        {notice}
+      </p>
 
       <p id="write-grip-help" hidden>
         위, 아래 화살표 키로도 옮길 수 있어요.
@@ -126,10 +132,6 @@ export function BlockEditor({ blocks, change, uploader, missing, onMissing, notK
         {spoken}
       </p>
       <input ref={fileRef} type="file" hidden onChange={(event) => actions.takePhotos([...(event.target.files ?? [])])} />
-
-      {removing !== null && (
-        <Confirm title="이 조각을 지울까요?" text="여기에 넣은 것이 사라지고, 되돌릴 수 없어요." action="지우기" onClose={stopRemoving} onConfirm={() => actions.remove(removing)} />
-      )}
     </div>
   );
 }

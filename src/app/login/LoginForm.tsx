@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
+import { Logo } from "../../components/Logo";
 
 export function LoginForm({ next }: { next: string }) {
   // 화면이 준비되기 전에 눌리면 브라우저가 대신 보내 버리므로 그동안은 막아 둔다.
@@ -35,25 +36,25 @@ export function LoginForm({ next }: { next: string }) {
 
   return (
     <main className="plain">
-      <div className="plain-paper">
-        <h1>로그인</h1>
-        {/* method="post": 어떤 경우에도 계정 정보가 주소에 남지 않게 */}
-        <form method="post" onSubmit={submit}>
-          <label>
-            아이디
-            <input name="username" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
-          </label>
-          <label>
-            비밀번호
-            <input name="password" type="password" autoComplete="current-password" required />
-          </label>
-          {error && <p role="alert">{error}</p>}
-          <button type="submit" disabled={!ready || sending}>
-            로그인
-          </button>
-        </form>
-        <Link href="/">첫 화면으로 가기</Link>
-      </div>
+      <Link href="/" className="plain-logo" aria-label="첫 화면으로">
+        <Logo weather="clear" />
+      </Link>
+      <h1 className="ols-sr">로그인</h1>
+      {/* method="post": 어떤 경우에도 계정 정보가 주소에 남지 않게 */}
+      <form method="post" onSubmit={submit}>
+        <label>
+          아이디
+          <input name="username" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
+        </label>
+        <label>
+          비밀번호
+          <input name="password" type="password" autoComplete="current-password" required />
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <button type="submit" disabled={!ready || sending}>
+          로그인
+        </button>
+      </form>
     </main>
   );
 }

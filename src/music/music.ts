@@ -20,8 +20,12 @@ const BARRED_MS = 1000;
 const POLL_MS = 200;
 /** 소리를 키우거나 줄일 때 음량을 바꾸는 간격 */
 const STEP_MS = 50;
-/** 시작 지점으로 옮긴 뒤 이만큼은 예전 위치가 보일 수 있다. */
+/** 자리를 옮긴 뒤 이만큼은 예전 위치가 보일 수 있다. */
 const SEEK_SETTLE_MS = 1000;
+/** 옮긴 자리에서 이만큼(초) 안이면 옮겨 간 것으로 본다. */
+const NEAR = 1.5;
+/** 끝으로 옮겨도 이만큼(초) 앞이다. 끝에 놓으면 옮기자마자 처음으로 돌아간다. */
+const BEFORE_END = 0.5;
 /** 폰은 화면을 끌 때 영상부터 멈추기도 한다. 멈추고 이 안에 화면이 가려지면 방문자가 멈춘 것이 아니다. */
 const HIDE_RACE_MS = 500;
 
@@ -39,6 +43,8 @@ export interface PlayerAdapter {
   setMuted(on: boolean): void;
   /** 재생 위치(초). 광고가 나오는 동안에는 움직이지 않는다. */
   currentTime(): number;
+  /** 곡의 길이(초). 아직 모르면 0 */
+  duration(): number;
   /** code: "error"일 때 플레이어가 알려준 번호. 플레이어를 만들지 못했으면 없다. */
   onEvent(listener: (event: PlayerEvent, code?: number) => void): () => void;
 }
@@ -47,8 +53,11 @@ export type MusicState = {
   status: "idle" | "loading" | "playing" | "paused" | "blocked" | "error";
   /** 열린 글의 노래 */
   song: Song | null;
-  muted: boolean;
 };
+
+/** 들려줄 구간의 처음부터 몇 초인지와, 그 구간의 길이. 길이를 모르면 length가 0이다. */
+export type Progress = { at: number; length: number };
+const NOWHERE: Progress = { at: 0, length: 0 };
 
 export type Music = {
   /** 앞 노래가 있으면 줄인 뒤에 새 노래를 켠다. null이면 close()와 같다. */
@@ -56,7 +65,8 @@ export type Music = {
   close(): void;
   /** 재생과 일시정지. 막혔을 때는 재생. */
   toggle(): void;
-  toggleMute(): void;
+  /** 구간의 처음부터 seconds초인 곳으로 옮긴다. 멈춰 있으면 멈춘 채로 옮긴다. */
+  seekTo(seconds: number): void;
   setPageHidden(hidden: boolean): void;
   /** 멈춰 있었어도 이 노래를 시작 지점부터 켠다. 나머지는 open과 같다. */
   restart(song: Song): void;
@@ -66,20 +76,20 @@ export type Music = {
   retime(start: number | null, end: number | null): void;
   /** 바뀌기 전까지는 같은 객체를 준다. */
   getState(): MusicState;
+  /** 이것도 바뀌기 전까지는 같은 객체이고, 바뀌면 subscribe로 알린다. */
+  getProgress(): Progress;
   subscribe(listener: () => void): () => void;
 };
 
-/** 방문자가 고른 것. 그 방문 동안 다음 글에서도 지킨다. */
-type Choice = { paused: boolean; muted: boolean };
-
-function recall(): Choice {
-  let saved: Partial<Choice> | null = null;
+/** 방문자가 일시정지해 두었는지. 그 방문 동안 다음 글에서도 지킨다. */
+function recall(): boolean {
+  let saved: { paused?: unknown } | null = null;
   try {
     saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? "null");
   } catch {
     // 저장소를 못 쓰는 브라우저에서는 이 화면에서만 기억한다.
   }
-  return { paused: saved?.paused === true, muted: saved?.muted === true };
+  return saved?.paused === true;
 }
 
 /**
@@ -87,15 +97,24 @@ function recall(): Choice {
  * 붙여넣은 노래가 저절로 켜지지 않게 멈춘 채로 시작한다.
  */
 export function createMusic(player: PlayerAdapter, { preview = false } = {}): Music {
-  const choice = preview ? { paused: true, muted: false } : recall();
-  let state: MusicState = { status: "idle", song: null, muted: choice.muted };
+  /** 방문자가 멈춰 두었다. */
+  let paused = preview || recall();
+  let state: MusicState = { status: "idle", song: null };
+  let progress = NOWHERE;
   const listeners = new Set<() => void>();
 
   let pageHidden = false;
   /** 앞 노래가 줄어드는 중. 다 줄면 그때 열려 있는 글의 노래를 부른다. */
   let leaving = false;
-  /** 음소거를 플레이어에 알렸는지. 한 번만 알려서, 유튜브 화면에서 바꾼 것을 덮지 않는다. */
-  let muteSent = false;
+  /** 유튜브가 기억하는 음소거를 풀었는지. 한 번만 풀어서, 유튜브 화면에서 끈 소리를 다시 켜지 않는다. */
+  let unmuted = false;
+  /** 부른 노래가 한 번이라도 재생됐는지. 그 전에는 플레이어가 앞 노래의 위치와 길이를 말할 수 있다. */
+  let started = false;
+  /** 곡 전체의 길이(초). 모르면 0 */
+  let total = 0;
+  /** 플레이어를 마지막으로 보낸 자리와 그때 */
+  let aim = 0;
+  let aimedAt = -Infinity;
 
   let volume = 0;
   /** 소리가 향하는(또는 이미 닿은) 음량. 멈춰 있으면 null. */
@@ -104,7 +123,6 @@ export function createMusic(player: PlayerAdapter, { preview = false } = {}): Mu
   let pollTimer: ReturnType<typeof setInterval> | undefined;
   let blockTimer: ReturnType<typeof setTimeout> | undefined;
 
-  let rewoundAt = -Infinity;
   let pausedOutsideAt = -Infinity;
   /** 저절로 켜진 노래가 처음 재생된 때. 아직이면 null, 방문자가 켜거나 끈 노래면 -Infinity. */
   let startedAt: number | null = null;
@@ -113,16 +131,36 @@ export function createMusic(player: PlayerAdapter, { preview = false } = {}): Mu
 
   function set(change: Partial<MusicState>) {
     const next = { ...state, ...change };
-    if (next.status === state.status && next.song === state.song && next.muted === state.muted) return;
-    state = next;
+    const same = next.status === state.status && next.song === state.song;
+    if (!same) state = next;
+    const now = measure();
+    const still = now.at === progress.at && now.length === progress.length;
+    if (!still) progress = now;
+    if (same && still) return;
     for (const listener of [...listeners]) listener();
   }
 
-  function remember(change: Partial<Choice>) {
-    Object.assign(choice, change);
+  /** 재생 위치(초). 자리를 옮긴 직후에 예전 위치가 보이면 옮긴 자리로 본다. */
+  function where(): number {
+    const now = player.currentTime();
+    const settling = performance.now() - aimedAt < SEEK_SETTLE_MS && Math.abs(now - aim) > NEAR;
+    return !started || settling ? aim : now;
+  }
+
+  function measure(): Progress {
+    const { song } = state;
+    if (!song) return NOWHERE;
+    if (started) total = player.duration() || total;
+    const start = song.start ?? 0;
+    const length = Math.max(0, (song.end ?? total) - start);
+    return { at: Math.max(0, Math.min(where() - start, length)), length };
+  }
+
+  function remember(choice: boolean) {
+    paused = choice;
     if (preview) return;
     try {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(choice));
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ paused }));
     } catch {
       // recall과 같다.
     }
@@ -154,9 +192,9 @@ export function createMusic(player: PlayerAdapter, { preview = false } = {}): Mu
 
   /** 재생 위치를 보고 소리를 키우거나 줄이거나 시작 지점으로 돌아간다. */
   function follow() {
+    set({});
     const { end } = state.song!;
-    const settling = performance.now() - rewoundAt < SEEK_SETTLE_MS;
-    const left = end === null || settling ? Infinity : (end - player.currentTime()) * 1000;
+    const left = end === null ? Infinity : (end - where()) * 1000;
     if (left <= 0) return rewind();
     const to = left <= FADE_OUT_MS ? 0 : TARGET_VOLUME;
     if (goal === to) return;
@@ -171,12 +209,18 @@ export function createMusic(player: PlayerAdapter, { preview = false } = {}): Mu
     player.setVolume(volume);
   }
 
-  function seekToStart() {
+  /** 다음에 볼 자리를 적어 둔다. 플레이어는 조금 뒤에 따라온다. */
+  function head(to: number) {
     atEnd = false;
-    rewoundAt = performance.now();
+    aim = to;
+    aimedAt = performance.now();
+  }
+
+  function seekToStart() {
+    head(state.song!.start ?? 0);
     // 끝난 곡은 옮기는 순간 재생되므로 소리부터 줄인다.
     quiet();
-    player.seek(state.song!.start ?? 0);
+    player.seek(aim);
   }
 
   function rewind() {
@@ -196,24 +240,29 @@ export function createMusic(player: PlayerAdapter, { preview = false } = {}): Mu
     halt();
     leaving = false;
     atEnd = false;
-    startedAt = choice.paused ? -Infinity : null;
+    startedAt = paused ? -Infinity : null;
     const { song } = state;
     if (!song) return player.pause();
 
-    const autoplay = !choice.paused && !pageHidden;
+    const autoplay = !paused && !pageHidden;
     if (autoplay) expectSound();
     else set({ status: "paused" });
-    if (!muteSent) player.setMuted(choice.muted);
-    muteSent = true;
+    if (!unmuted) player.setMuted(false);
+    unmuted = true;
     // 재생이 시작됐다는 소식은 소리보다 늦게 올 수 있어서 미리 줄여 둔다.
     quiet();
-    player.load(song.videoId, song.start ?? 0, autoplay);
+    // 앞 노래가 줄어드는 동안 구간이 바뀌었을 수 있다.
+    head(song.start ?? 0);
+    player.load(song.videoId, aim, autoplay);
   }
 
   function change(song: Song | null) {
     if (!song && !state.song) return;
     const audible = state.status === "playing";
-    set({ song, status: !song ? "idle" : choice.paused ? "paused" : "loading" });
+    started = false;
+    total = 0;
+    aim = song?.start ?? 0;
+    set({ song, status: !song ? "idle" : paused ? "paused" : "loading" });
     // 이미 줄어드는 중이면 무엇을 부를지만 바뀐다.
     if (leaving) return;
     halt();
@@ -233,11 +282,12 @@ export function createMusic(player: PlayerAdapter, { preview = false } = {}): Mu
     if (leaving || state.status === "playing") return;
     // 닫은 뒤에, 또는 가려진 동안에 뒤늦게 시작했다.
     if (!state.song || state.status === "error") return player.pause();
+    started = true;
     if (pageHidden) {
       player.pause();
       return set({ status: "paused" });
     }
-    if (choice.paused) remember({ paused: false });
+    if (paused) remember(false);
     clearTimeout(blockTimer);
     startedAt ??= performance.now();
     // 유튜브 화면의 다시 재생을 눌렀다. 끝에서 다른 곳으로 끌어 온 것이면 거기서 켠다.
@@ -253,7 +303,7 @@ export function createMusic(player: PlayerAdapter, { preview = false } = {}): Mu
     if (pageHidden || (!leaving && state.status !== "playing")) return;
     const barred = startedAt !== null && performance.now() - startedAt < BARRED_MS;
     if (state.song && !barred) {
-      remember({ paused: true });
+      remember(true);
       pausedOutsideAt = performance.now();
     }
     if (leaving) return arrive();
@@ -295,21 +345,30 @@ export function createMusic(player: PlayerAdapter, { preview = false } = {}): Mu
       const { status } = state;
       startedAt = -Infinity;
       if (status === "playing" || status === "loading") {
-        remember({ paused: true });
+        remember(true);
         if (leaving) return arrive();
         halt();
         player.pause();
         set({ status: "paused" });
       } else if (status === "paused" || status === "blocked") {
-        remember({ paused: false });
+        remember(false);
         resume();
       }
     },
 
-    toggleMute() {
-      remember({ muted: !choice.muted });
-      player.setMuted(choice.muted);
-      set({ muted: choice.muted });
+    seekTo(seconds) {
+      const { song, status } = state;
+      if (!song || leaving || progress.length === 0) return;
+      const ended = atEnd;
+      head((song.start ?? 0) + Math.max(0, Math.min(seconds, progress.length - BEFORE_END)));
+      if ((started && !ended) || status === "loading") player.seek(aim);
+      else {
+        // 유튜브는 켜진 적이 없거나 끝난 영상을 옮기면 켜 버린다. 그 자리로 다시 준비만 해 둔다.
+        started = false;
+        player.load(song.videoId, aim, false);
+      }
+      if (status === "playing") follow();
+      else set({});
     },
 
     setPageHidden(hidden) {
@@ -317,10 +376,10 @@ export function createMusic(player: PlayerAdapter, { preview = false } = {}): Mu
       pageHidden = hidden;
       const { status } = state;
       if (!hidden) {
-        if (status === "paused" && !choice.paused) resume();
+        if (status === "paused" && !paused) resume();
         return;
       }
-      if (performance.now() - pausedOutsideAt < HIDE_RACE_MS) remember({ paused: false });
+      if (performance.now() - pausedOutsideAt < HIDE_RACE_MS) remember(false);
       if (leaving) return arrive();
       if (status !== "playing" && status !== "loading" && status !== "blocked") return;
       halt();
@@ -330,7 +389,7 @@ export function createMusic(player: PlayerAdapter, { preview = false } = {}): Mu
     },
 
     restart(song) {
-      remember({ paused: false });
+      remember(false);
       change(song);
     },
 
@@ -345,6 +404,7 @@ export function createMusic(player: PlayerAdapter, { preview = false } = {}): Mu
     },
 
     getState: () => state,
+    getProgress: () => progress,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

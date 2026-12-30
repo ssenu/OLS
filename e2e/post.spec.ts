@@ -1,9 +1,8 @@
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
-import { skyVars, type SkyKey } from "../src/lib/sky";
 import type { Block, Song } from "../src/lib/types";
 import { openDb } from "../src/server/db";
-import { collectPageErrors, login, mockBrowserServices, resetData, showRecent, writer } from "./helpers";
+import { collectPageErrors, login, mockBrowserServices, openHome, resetData, row, settle, writer } from "./helpers";
 
 // 스크롤바가 자리를 차지하는 PC에서도 뒤쪽 화면이 밀리지 않는지 보려고, Playwright가 숨기는 스크롤바를 보이게 둔다.
 test.use({ launchOptions: { ignoreDefaultArgs: ["--hide-scrollbars"] } });
@@ -17,8 +16,6 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(() => expect(pageErrors).toEqual([]));
 test.afterAll(() => resetData());
 
-const RAIN: SkyKey = { weather: "rain", time: "night" };
-const CLEAR: SkyKey = { weather: "clear", time: "day" };
 const song: Song = { videoId: "abcdefghijk", title: "비도 오고 그래서", artist: "헤이즈", start: null, end: null };
 
 const text = (id: string, ...parts: string[]): Block => ({ id, type: "text", runs: parts.map((part) => ({ text: part })) });
@@ -28,8 +25,9 @@ const shell = (page: Page) => page.locator(".post-shell");
 const behind = (page: Page) => page.locator(".post-behind");
 const title = (page: Page) => shell(page).getByRole("heading", { level: 1 });
 const closeButton = (page: Page) => shell(page).getByRole("button", { name: "닫기" });
-/** 최근 기록이나 블로그 목록의 글. 자동 둘러보기가 띄운 지도의 카드에도 같은 제목의 링크가 있을 수 있다. */
-const listLink = (page: Page, name: string) => behind(page).getByRole("link", { name, exact: true }).and(page.locator(":not(.map-card a)"));
+const article = (page: Page) => shell(page).getByRole("article");
+/** 글 맨 아래의 "이전 글", "다음 글" */
+const neighbor = (page: Page, label: "이전 글" | "다음 글", name = "") => shell(page).getByRole("link", { name: new RegExp(`^${label}\\s*${name}`) });
 
 async function expectOpen(page: Page, name: string) {
   await expect(title(page)).toHaveText(name);
@@ -44,9 +42,8 @@ async function expectClosed(page: Page) {
 }
 
 async function openFromHome(page: Page, name: string) {
-  await page.goto("/");
-  await showRecent(page);
-  await listLink(page, name).click();
+  await openHome(page);
+  await row(page, name).click();
   await expectOpen(page, name);
 }
 
@@ -111,7 +108,7 @@ test.describe("공유 링크", () => {
     await expectClosed(page);
 
     // 첫 화면에서 연 글은 첫 화면으로 닫힌다.
-    await listLink(page, "다른 글").click();
+    await row(page, "다른 글").click();
     await expectOpen(page, "다른 글");
     await closeButton(page).click();
     await expectClosed(page);
@@ -128,7 +125,7 @@ test.describe("공유 링크", () => {
     const shared = await savePost({ title: "공유한 글" });
     await savePost({ title: "다음 글이에요" });
     await page.goto(`/post/${shared}`);
-    await shell(page).getByRole("link", { name: /^다음 글/ }).click();
+    await neighbor(page, "다음 글").click();
     await expectOpen(page, "다음 글이에요");
     await closeButton(page).click();
     await expect(page).toHaveURL("/");
@@ -149,28 +146,30 @@ test("그 사이 지워진 글을 목록에서 열어도 보던 목록으로 돌
   const { savePost } = await writer(page);
   const id = await savePost({ title: "곧 지워질 글" });
   await savePost({ title: "남을 글" });
-  await page.goto("/?from=here");
-  await showRecent(page);
+  await openHome(page, "?from=here");
   // PostShell이 새로 만들어지면 그 안의 노래가 끊긴다.
   const sameShell = await shell(page).elementHandle();
   const origin = new URL(page.url()).origin;
   expect((await page.request.delete(`/api/posts/${id}`, { headers: { origin } })).status()).toBe(204);
 
-  await listLink(page, "곧 지워질 글").click();
+  await row(page, "곧 지워질 글").click();
   await expectOpen(page, "찾는 글이 없어요");
   await closeButton(page).click();
   await expect(page).toHaveURL("/?from=here");
   await expectClosed(page);
-  await listLink(page, "남을 글").click();
+  await row(page, "남을 글").click();
   await expectOpen(page, "남을 글");
   expect(await sameShell!.evaluate((el) => el.isConnected)).toBe(true);
 });
 
-test("목록에서 열고 뒤로 가면 보던 자리", async ({ page }, info) => {
+/** 글이 열린 동안 뒤쪽 문서에 거는 CSS. WebKit은 overflow가 바뀌면 화면이 옮겨 가다 죽어서(post.css) 스크롤바만 감춘다. */
+const lockOf = (browser: string): [string, string] => (browser === "webkit" ? ["scrollbar-width", "none"] : ["overflow-y", "hidden"]);
+
+test("목록에서 열고 뒤로 가면 보던 자리", async ({ page, browserName }, info) => {
   const { savePost } = await writer(page);
   for (let n = 1; n <= 12; n++) await savePost({ title: `${n}번째 글`, blocks: [text("t", "긴 글\n".repeat(60))] });
-  await page.goto("/blog");
-  const link = listLink(page, "1번째 글");
+  await openHome(page);
+  const link = row(page, "1번째 글");
   // 글꼴이 늦게 오면 목록의 높이가 바뀐다.
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
@@ -187,40 +186,42 @@ test("목록에서 열고 뒤로 가면 보던 자리", async ({ page }, info) =
     await expectOpen(page, "1번째 글");
     // 열려 있는 동안에도 뒤쪽은 옆으로도 위아래로도 움직이지 않는다.
     expect(await place()).toEqual(before);
-    await expect(page.locator("html")).toHaveCSS("overflow-y", "hidden");
+    await expect(page.locator("html")).toHaveCSS(...lockOf(browserName));
     if (info.project.name === "pc") {
+      await settle(page);
       await page.mouse.move(640, 400);
       for (const delta of [-400, 20_000, 400]) await page.mouse.wheel(0, delta);
       await expect.poll(() => shell(page).locator(".post-scroller").evaluate((el) => el.scrollTop)).toBeGreaterThan(1000);
       expect(await place()).toEqual(before);
     }
     await close();
-    await expect(page).toHaveURL("/blog");
+    await expect(page).toHaveURL("/");
     await expectClosed(page);
     expect(await place()).toEqual(before);
+    await settle(page);
   }
 });
 
-test("이전/다음으로 넘기면 맨 위부터 보이고, 닫으면 처음 열었던 화면", async ({ page }) => {
+test("이전/다음으로 넘기면 맨 위부터 보이고, 닫으면 처음 열었던 화면에서 마지막에 읽은 글", async ({ page }) => {
   const { savePost } = await writer(page);
   for (const name of ["첫째 글", "둘째 글", "셋째 글"]) await savePost({ title: name, blocks: [text("t", "긴 글\n".repeat(60))] });
   await openFromHome(page, "첫째 글");
-  await expect(shell(page).getByRole("link", { name: /^이전 글/ })).toHaveCount(0);
+  await expect(neighbor(page, "이전 글")).toHaveCount(0);
 
-  await shell(page).getByRole("link", { name: "다음 글 · 둘째 글" }).click();
+  await neighbor(page, "다음 글", "둘째 글").click();
   await expectOpen(page, "둘째 글");
   await expect(title(page)).toBeFocused();
   expect(await shell(page).locator(".post-scroller").evaluate((el) => el.scrollTop)).toBe(0);
-  await expect(shell(page).getByRole("link", { name: "이전 글 · 첫째 글" })).toHaveCount(1);
+  await expect(neighbor(page, "이전 글", "첫째 글")).toHaveCount(1);
 
-  await shell(page).getByRole("link", { name: "다음 글 · 셋째 글" }).click();
+  await neighbor(page, "다음 글", "셋째 글").click();
   await expectOpen(page, "셋째 글");
-  await expect(shell(page).getByRole("link", { name: /^다음 글/ })).toHaveCount(0);
+  await expect(neighbor(page, "다음 글")).toHaveCount(0);
 
   await closeButton(page).click();
   await expect(page).toHaveURL("/");
   await expectClosed(page);
-  await expect(listLink(page, "첫째 글")).toBeFocused();
+  await expect(row(page, "셋째 글")).toBeFocused();
 });
 
 test("Escape로 닫힌다. 열리면 글로, 닫으면 눌렀던 곳으로 초점이 간다", async ({ page }) => {
@@ -232,10 +233,10 @@ test("Escape로 닫힌다. 열리면 글로, 닫으면 눌렀던 곳으로 초�
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL("/");
   await expectClosed(page);
-  await expect(listLink(page, "첫째 글")).toBeFocused();
+  await expect(row(page, "첫째 글")).toBeFocused();
 
   // 키보드로 열고, 앞으로 가기로 다시 열어도 같다.
-  await listLink(page, "둘째 글").focus();
+  await row(page, "둘째 글").focus();
   await page.keyboard.press("Enter");
   await expectOpen(page, "둘째 글");
   await page.goBack();
@@ -245,15 +246,14 @@ test("Escape로 닫힌다. 열리면 글로, 닫으면 눌렀던 곳으로 초�
   await expect(title(page)).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL("/");
-  await expect(listLink(page, "둘째 글")).toBeFocused();
+  await expect(row(page, "둘째 글")).toBeFocused();
 });
 
 test("새로고침한 뒤에 닫아도 열기 전의 화면", async ({ page }) => {
   const { savePost } = await writer(page);
   await savePost({ title: "첫째 글" });
-  await page.goto("/?from=here");
-  await showRecent(page);
-  await listLink(page, "첫째 글").click();
+  await openHome(page, "?from=here");
+  await row(page, "첫째 글").click();
   await expectOpen(page, "첫째 글");
   await page.reload();
   await expectOpen(page, "첫째 글");
@@ -265,9 +265,8 @@ test("새로고침한 뒤에 닫아도 열기 전의 화면", async ({ page }) =
 test("닫는 중에 앞으로 가기로 돌아온 글도 다시 닫을 수 있다", async ({ page }) => {
   const { savePost } = await writer(page);
   const id = await savePost({ title: "첫째 글" });
-  await page.goto("/?from=here");
-  await showRecent(page);
-  await listLink(page, "첫째 글").click();
+  await openHome(page, "?from=here");
+  await row(page, "첫째 글").click();
   await expectOpen(page, "첫째 글");
   // 새로고침하면 목록을 서버에서 다시 받아야 해서, 닫는 데 시간이 걸린다.
   await page.reload();
@@ -296,22 +295,20 @@ test("다른 화면에 다녀와도 글이 놓이는 상자는 같은 요소다"
     for (const box of boxes) expect(await box!.evaluate((el) => document.querySelector(`.${el.className}`) === el)).toBe(true);
   };
 
-  await showRecent(page);
   await behind(page).getByRole("link", { name: "로그인" }).click();
   await expect(page.getByLabel("아이디")).toBeVisible();
   await expectSame();
   await page.goBack();
   await login(page);
 
-  await listLink(page, "첫째 글").click();
+  await row(page, "첫째 글").click();
   await expectOpen(page, "첫째 글");
   await expectSame();
   await closeButton(page).click();
   await expectClosed(page);
 
-  // 목록으로 가는 링크는 아직 없어서 Next의 라우터를 직접 부른다.
-  await page.evaluate(() => (window as unknown as { next: { router: { push(url: string): void } } }).next.router.push("/blog"));
-  await expect(page).toHaveURL("/blog");
+  await page.evaluate(() => (window as unknown as { next: { router: { push(url: string): void } } }).next.router.push("/manage"));
+  await expect(page).toHaveURL("/manage");
   await expectSame();
   await page.goBack();
   await expect(page).toHaveURL("/");
@@ -321,10 +318,9 @@ test("다른 화면에 다녀와도 글이 놓이는 상자는 같은 요소다"
 test("빠르게 여러 번 여닫고 넘겨도 맞는 화면이 남고 그대로 쓸 수 있다", async ({ page }) => {
   const { savePost } = await writer(page);
   for (const name of ["첫째 글", "둘째 글", "셋째 글"]) await savePost({ title: name });
-  await page.goto("/?from=here");
-  await showRecent(page);
+  await openHome(page, "?from=here");
   for (const name of ["첫째 글", "둘째 글", "셋째 글", "첫째 글"]) {
-    await listLink(page, name).click();
+    await row(page, name).click();
     // 두 번 눌러도 두 화면 뒤로 가지 않는다.
     await closeButton(page).evaluate((button: HTMLElement) => {
       button.click();
@@ -334,30 +330,63 @@ test("빠르게 여러 번 여닫고 넘겨도 맞는 화면이 남고 그대로
   await expect(page).toHaveURL("/?from=here");
   await expectClosed(page);
 
-  await listLink(page, "첫째 글").click();
-  await shell(page).getByRole("link", { name: /^다음 글/ }).click();
-  await shell(page).getByRole("link", { name: "다음 글 · 셋째 글" }).click();
+  await row(page, "첫째 글").click();
+  await neighbor(page, "다음 글").click();
+  await neighbor(page, "다음 글", "셋째 글").click();
   await expectOpen(page, "셋째 글");
   for (let n = 0; n < 3; n++) await page.keyboard.press("Escape");
   await expect(page).toHaveURL("/?from=here");
   await expectClosed(page);
-  // 폰에서는 글이 닫힌 뒤에 온 Escape가 시트를 닫는다.
-  await showRecent(page);
 
-  await listLink(page, "둘째 글").click();
+  await row(page, "둘째 글").click();
   await expectOpen(page, "둘째 글");
 });
 
-test("굵게, 줄바꿈, 소제목, 구분선, 사진 설명, 사진 나란히", async ({ page }) => {
+test("위에서부터 날짜, 해와 요일, 장소, 날씨, 노래, 제목, 본문. 지도는 없다", async ({ page }) => {
+  const { savePost } = await writer(page);
+  const id = await savePost({ title: "비 오는 날 전시회", weather: "rain", temp: 6.4, time: "night", date: "2026-11-23", song, blocks: [text("t", "우산 하나를 같이 쓰고 걸었다.")] });
+  await page.goto(`/post/${id}`);
+  await expect(article(page).getByRole("img", { name: "11월 23일, 비" })).toBeVisible();
+  await expect(article(page).locator(".date .mark")).toHaveAttribute("data-weather", "rain");
+
+  // 읽는 순서. 시간대는 저장만 하고 보여 주지 않는다.
+  const shown = await article(page).locator(".col").innerText();
+  const order = ["11", "23", "2026년 월요일", "서울숲", "비 6°", "비도 오고 그래서", "헤이즈", "비 오는 날 전시회", "우산 하나를", "Open-Meteo"].map((part) => shown.indexOf(part));
+  expect(order).not.toContain(-1);
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+  expect(shown).not.toContain("밤");
+
+  await expect(article(page).locator("canvas")).toHaveCount(0);
+  await expect(article(page).getByRole("link", { name: "OpenFreeMap" })).toHaveCount(0);
+  await expect(article(page).getByRole("link", { name: "Open-Meteo" })).toHaveAttribute("href", "https://open-meteo.com/");
+});
+
+test("가운데 한 줄: PC는 화면의 절반이고 560~760px, 폰은 좌우에 20px만 남긴다", async ({ page }, info) => {
+  const { savePost } = await writer(page);
+  await page.goto(`/post/${await savePost({ title: "짧은 글" })}`);
+  const column = async () => {
+    const { x, width } = (await article(page).locator(".col h1").boundingBox())!;
+    return [Math.round(x), Math.round(width)];
+  };
+  if (info.project.name === "pc") {
+    for (const [width, half] of [[768, 560], [1280, 640], [1366, 683], [1920, 760]] as const) {
+      await page.setViewportSize({ width, height: 800 });
+      const [x, w] = await column();
+      expect(w).toBeCloseTo(half, -0.5);
+      expect(Math.abs(x! - (width - half) / 2)).toBeLessThan(12);
+    }
+    return;
+  }
+  expect(await column()).toEqual([20, 320]);
+  // 짧은 글도 조금은 스크롤된다. 그래야 iOS에서 뒤쪽 화면이 대신 끌려가지 않는다.
+  expect(await shell(page).locator(".post-scroller").evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
+});
+
+test("굵게, 줄바꿈, 소제목, 구분선, 사진 설명, 사진 나란히", async ({ page }, info) => {
   const { savePost, savePhoto } = await writer(page);
   const [wide, tall, square] = [await savePhoto(640, 400), await savePhoto(300, 500), await savePhoto(200, 200)];
   const id = await savePost({
     title: "조각 모음",
-    weather: "rain",
-    temp: 6.4,
-    time: "night",
-    date: "2026-11-23",
-    song,
     blocks: [
       { id: "a", type: "text", runs: [{ text: "첫 줄은 " }, { text: "굵은 글", bold: true }, { text: "\n둘째 줄" }] },
       photo("b", wide, "창가 자리에서"),
@@ -368,26 +397,20 @@ test("굵게, 줄바꿈, 소제목, 구분선, 사진 설명, 사진 나란히",
       photo("g", tall),
     ],
   });
-  await savePost({ title: "나중 글", date: "2026-11-24" });
   await page.goto(`/post/${id}`);
-  const article = shell(page).getByRole("article");
-
-  // 순서: 칩 → 제목 → 게시판 → 노래 → 조각들 → 이전/다음 → 출처
-  const shown = await article.innerText();
-  const order = [
-    "2026.11.23", "서울숲", "비 6° · 밤", "조각 모음", "데이트 게시판", "오늘의 노래", "비도 오고 그래서", "헤이즈",
-    "첫 줄은 굵은 글\n둘째 줄", "창가 자리에서", "돌아오는 길", "다음 글 · 나중 글", "OpenFreeMap",
-  ].map((part) => shown.indexOf(part));
+  const body = article(page).locator(".body");
+  const shown = await body.innerText();
+  const order = ["첫 줄은 굵은 글\n둘째 줄", "창가 자리에서", "돌아오는 길"].map((part) => shown.indexOf(part));
   expect(order).not.toContain(-1);
   expect(order).toEqual([...order].sort((a, b) => a - b));
 
-  await expect(article.locator("strong")).toHaveText("굵은 글");
-  await expect(article.getByRole("heading", { level: 2 })).toHaveText("돌아오는 길");
-  await expect(article.getByRole("separator")).toBeVisible();
+  await expect(body.locator("strong")).toHaveText("굵은 글");
+  await expect(body.getByRole("heading", { level: 2 })).toHaveText("돌아오는 길");
+  await expect(body.getByRole("separator")).toBeVisible();
   // 빈 글 조각은 자리를 차지하지 않는다.
-  await expect(article.locator("p.post-text")).toHaveCount(1);
+  await expect(body.locator(".text")).toHaveCount(1);
 
-  const images = article.getByRole("img");
+  const images = body.getByRole("img");
   await expect(images).toHaveCount(4);
   expect(await images.evaluateAll((all: HTMLImageElement[]) => all.map((img) => [img.alt, img.loading]))).toEqual([
     ["창가 자리에서", "lazy"],
@@ -396,35 +419,26 @@ test("굵게, 줄바꿈, 소제목, 구분선, 사진 설명, 사진 나란히",
     ["사진", "lazy"],
   ]);
   const box = async (n: number) => (await images.nth(n).boundingBox())!;
-  expect((await box(0)).width / (await box(0)).height).toBeCloseTo(640 / 400, 1);
+  const column = (await article(page).locator("h1").boundingBox())!;
+  const first = await box(0);
+  expect(first.width / first.height).toBeCloseTo(640 / 400, 1);
+  // 폰에서는 사진이 화면 끝까지 닿는다.
+  if (info.project.name === "phone") expect([first.x, first.width]).toEqual([0, 360]);
+  else expect([first.x, first.width]).toEqual([column.x, column.width]);
+
+  // 나란히 놓인 두 장은 너비도 높이도 같고, 긴 쪽에 맞춘다.
   const [left, right] = [await box(1), await box(2)];
   expect(left.y).toBeCloseTo(right.y, 0);
   expect(left.width).toBeCloseTo(right.width, 0);
-  expect(left.width).toBeCloseTo(left.height, 0);
+  expect(left.height).toBeCloseTo(right.height, 0);
+  expect(left.width / left.height).toBeCloseTo(300 / 500, 1);
   expect(left.x + left.width).toBeLessThan(right.x);
-  expect((await box(3)).width / (await box(3)).height).toBeCloseTo(300 / 500, 1);
 
-  for (const [name, href] of [
-    ["OpenFreeMap", "https://openfreemap.org/"],
-    ["© OpenMapTiles", "https://openmaptiles.org/"],
-    ["Data from OpenStreetMap", "https://www.openstreetmap.org/copyright"],
-    ["Open-Meteo", "https://open-meteo.com/"],
-  ]) {
-    await expect(article.getByRole("link", { name, exact: true })).toHaveAttribute("href", href!);
-  }
-});
-
-test("유리 종이의 폭: PC는 720px, 폰은 좌우 9px만 남긴다", async ({ page }, info) => {
-  const { savePost } = await writer(page);
-  await page.goto(`/post/${await savePost()}`);
-  const paper = (await shell(page).locator(".post-paper").boundingBox())!;
-  if (info.project.name === "pc") {
-    expect(paper.width).toBe(720);
-    return;
-  }
-  expect([paper.x, paper.width]).toEqual([9, 360 - 18]);
-  // 짧은 글도 조금은 스크롤된다. 그래야 iOS에서 뒤쪽 화면이 대신 끌려가지 않는다.
-  expect(await shell(page).locator(".post-scroller").evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
+  // 세로 사진은 한 화면에 다 들어오고 가운데에 놓인다.
+  const portrait = await box(3);
+  expect(portrait.width / portrait.height).toBeCloseTo(300 / 500, 1);
+  expect(portrait.height).toBeLessThanOrEqual(page.viewportSize()!.height * 0.85);
+  expect(portrait.x + portrait.width / 2).toBeCloseTo(column.x + column.width / 2, 0);
 });
 
 test("사진이 늦게 와도 글이 밀리지 않는다. 사라진 사진은 조용히 빠진다", async ({ page }) => {
@@ -440,7 +454,7 @@ test("사진이 늦게 와도 글이 밀리지 않는다. 사라진 사진은 �
 
   const release = await hold(page, "**/photos/*");
   await page.goto(`/post/${id}`, { waitUntil: "domcontentloaded" });
-  const images = shell(page).getByRole("img");
+  const images = article(page).locator(".body").getByRole("img");
   await expect(images).toHaveCount(2);
   await expect(shell(page).getByText("사라진 사진의 설명")).toHaveCount(0);
   const below = shell(page).getByText("사진 아래의 글");
@@ -453,13 +467,77 @@ test("사진이 늦게 와도 글이 밀리지 않는다. 사라진 사진은 �
   expect(await below.boundingBox()).toEqual(before);
 });
 
-test("장소, 노래, 날씨가 없으면 그 칸이 없다", async ({ page }) => {
+test("노래, 장소, 날씨가 없으면 그 자리도 없다. 기온만 없으면 날씨 이름만 나온다", async ({ page }) => {
   const { savePost, dailyBoard } = await writer(page);
   const id = await savePost({ title: "아무것도 없는 글", boardId: dailyBoard, place: null });
   await page.goto(`/post/${id}`);
-  await expect(shell(page).locator(".ols-chip")).toHaveText(["2024.05.05"]);
-  await expect(shell(page).getByText("오늘의 노래")).toHaveCount(0);
-  await expect(shell(page).getByRole("navigation")).toHaveCount(0);
+  await expect(article(page).locator(".where > *")).toHaveText(["2024년 일요일"]);
+  await expect(article(page).getByRole("img", { name: "5월 5일", exact: true })).toBeVisible();
+  await expect(article(page).locator(".date .mark")).toHaveAttribute("data-weather", "none");
+  await expect(article(page).locator(".song, .vid")).toHaveCount(0);
+  await expect(neighbor(page, "이전 글")).toHaveCount(0);
+  await expect(neighbor(page, "다음 글")).toHaveCount(0);
+
+  await page.goto(`/post/${await savePost({ title: "기온 없는 글", weather: "snow" })}`);
+  await expect(article(page).locator(".where > *")).toHaveText(["2024년 일요일", "서울숲", "눈"]);
+});
+
+test("이전 글과 다음 글은 사진, 제목, 날짜, 날씨와 함께 나오고 해를 넘어서도 이어진다", async ({ page }) => {
+  const { savePost, savePhoto } = await writer(page);
+  const cover = await savePhoto(400, 300);
+  await savePost({ title: "섣달그믐", date: "2023-12-31", weather: "snow", temp: -3, blocks: [photo("p", cover)] });
+  await savePost({ title: "가운데 글", date: "2024-05-05" });
+  await savePost({ title: "이듬해 첫날", date: "2025-01-01", weather: "clear", temp: 2 });
+  await openHome(page, "?year=2024");
+  await row(page, "가운데 글").click();
+  await expectOpen(page, "가운데 글");
+
+  const [prev, next] = [neighbor(page, "이전 글", "섣달그믐"), neighbor(page, "다음 글", "이듬해 첫날")];
+  await expect(prev.locator("img")).toHaveAttribute("src", `/photos/${cover}-thumb.webp`);
+  await expect(prev.locator(".meta")).toHaveText("12월 31일눈 -3°");
+  await expect(next.locator(".meta")).toHaveText("1월 1일맑음 2°");
+  // 사진이 없으면 그날의 날씨 표시가 대신한다.
+  await expect(next.locator(".none .mark")).toHaveAttribute("data-weather", "clear");
+  const [left, right] = [(await prev.boundingBox())!, (await next.boundingBox())!];
+  expect(left.y).toBeCloseTo(right.y, 0);
+  expect(left.x + left.width).toBeLessThan(right.x);
+
+  await prev.click();
+  await expectOpen(page, "섣달그믐");
+  // 하나만 있어도 다음 글은 오른쪽이다.
+  await expect(neighbor(page, "이전 글")).toHaveCount(0);
+  expect((await neighbor(page, "다음 글", "가운데 글").boundingBox())!.x).toBeCloseTo(right.x, 0);
+});
+
+test("X와 OLS는 보던 목록으로, 게시판은 그 게시판의 목록으로 간다", async ({ page }, info) => {
+  const { savePost, dailyBoard } = await writer(page);
+  await savePost({ title: "데이트 글", weather: "rain" });
+  await savePost({ title: "일상 글", boardId: dailyBoard, place: null });
+  for (const leave of [closeButton(page), shell(page).getByRole("link", { name: "첫 화면으로" })]) {
+    await openHome(page, "?year=2024");
+    await row(page, "데이트 글").click();
+    await expectOpen(page, "데이트 글");
+    // OLS의 O는 이 글의 날씨다.
+    await expect(shell(page).locator(".logo .mark")).toHaveAttribute("data-weather", "rain");
+    await leave.click();
+    await expect(page).toHaveURL("/?year=2024");
+    await expectClosed(page);
+  }
+
+  await row(page, "데이트 글").click();
+  await expectOpen(page, "데이트 글");
+  const boards = shell(page).getByRole("navigation", { name: "게시판" });
+  if (info.project.name === "phone") {
+    // 폰의 글 화면은 좁아서 OLS와 X만 있다.
+    await expect(boards).toBeHidden();
+    return;
+  }
+  await expect(boards.locator("[aria-current]")).toHaveText("데이트");
+  await expect(boards.getByRole("link")).toHaveText(["전체", "데이트", "일상"]);
+  await boards.getByRole("link", { name: "일상" }).click();
+  await expect(page).toHaveURL(/\/\?board=daily/);
+  await expectClosed(page);
+  await expect(page.locator(".rows .item b")).toHaveText(["일상 글"]);
 });
 
 test("사진을 누르면 크게 보이고 다시 누르면 닫힌다. 옆으로 넘기는 버튼은 없다", async ({ page }) => {
@@ -476,6 +554,9 @@ test("사진을 누르면 크게 보이고 다시 누르면 닫힌다. 옆으로
   expect(await view.boundingBox()).toEqual({ x: 0, y: 0, width, height });
   await expect(view.locator("img")).toHaveAttribute("src", `/photos/${first}-view.webp`);
   await expect(view.getByRole("button")).toHaveCount(1);
+  // X에 초점이 가면 누르지도 않은 X에 굵은 테두리가 생긴다.
+  await expect(view).toBeFocused();
+  await expect(view).toContainText("창가 자리에서");
 
   await view.locator("img").click();
   await expect(view).toHaveCount(0);
@@ -533,8 +614,8 @@ test("로그인했을 때만 수정, 삭제가 보인다. 삭제는 한 번 더 
   await dialog.getByRole("button", { name: "삭제" }).click();
   await expect(page).toHaveURL("/");
   await expectClosed(page);
-  await expect(listLink(page, "지울 글")).toHaveCount(0);
-  await expect(listLink(page, "남을 글")).toBeVisible();
+  await expect(row(page, "지울 글")).toHaveCount(0);
+  await expect(row(page, "남을 글")).toBeVisible();
   expect((await page.request.get(`/post/${id}`)).status()).toBe(404);
 
   await page.context().clearCookies();
@@ -546,6 +627,7 @@ test("로그인했을 때만 수정, 삭제가 보인다. 삭제는 한 번 더 
 test("지우는 동안에는 확인 창을 닫을 수 없고, 못 지우면 그 이유가 보인다", async ({ page }) => {
   const { savePost } = await writer(page);
   const id = await savePost({ title: "지울 글" });
+  await savePost({ title: "남는 글" });
   await openFromHome(page, "지울 글");
   await shell(page).getByRole("button", { name: "삭제" }).click();
   const dialog = page.getByRole("dialog");
@@ -573,12 +655,14 @@ test("지우는 동안에는 확인 창을 닫을 수 없고, 못 지우면 그 
   release();
   await expect(page).toHaveURL("/");
   await expectClosed(page);
-  await expect(listLink(page, "지울 글")).toHaveCount(0);
+  await expect(row(page, "지울 글")).toHaveCount(0);
 });
 
 test("지우라고 했는데 답이 오지 않으면, 기다리다 알려주고 창을 놓아준다", async ({ page }) => {
   const { savePost } = await writer(page);
   const id = await savePost({ title: "지울 글" });
+  // 그해에 글이 하나도 남지 않으면 주소가 다른 해로 바뀐다.
+  await savePost({ title: "남는 글" });
   await page.clock.install();
   await openFromHome(page, "지울 글");
   await page.route(`**/api/posts/${id}`, () => {});
@@ -612,15 +696,15 @@ test("지우는 사이 뒤로 가서 다른 글을 열면, 그 글은 그대로 
   await sent;
   await page.goBack();
   await expectClosed(page);
-  await listLink(page, "다른 글").click();
+  await row(page, "다른 글").click();
   await expectOpen(page, "다른 글");
-  await expect(listLink(page, "지울 글")).toHaveCount(1);
+  await expect(row(page, "지울 글")).toHaveCount(1);
 
   release();
   // 뒤쪽 목록에서는 빠지고, 보던 글은 그대로다.
-  await expect(listLink(page, "지울 글")).toHaveCount(0);
+  await expect(row(page, "지울 글")).toHaveCount(0);
   await expectOpen(page, "다른 글");
-  await expect(shell(page).getByRole("link", { name: /^이전 글/ })).toHaveCount(0);
+  await expect(neighbor(page, "이전 글")).toHaveCount(0);
   await closeButton(page).click();
   await expect(page).toHaveURL("/");
   await expectClosed(page);
@@ -629,9 +713,8 @@ test("지우는 사이 뒤로 가서 다른 글을 열면, 그 글은 그대로 
 test("뒤로 가는 중에 지우기가 끝나도 한 번만 뒤로 간다", async ({ page }) => {
   const { savePost } = await writer(page);
   const id = await savePost({ title: "지울 글" });
-  await page.goto("/?from=here");
-  await showRecent(page);
-  await listLink(page, "지울 글").click();
+  await openHome(page, "?from=here");
+  await row(page, "지울 글").click();
   await expectOpen(page, "지울 글");
   // 새로고침하면 목록을 서버에서 다시 받아야 해서, 뒤로 가는 데 시간이 걸린다.
   await page.reload();
@@ -647,7 +730,7 @@ test("뒤로 가는 중에 지우기가 끝나도 한 번만 뒤로 간다", asy
   sendList();
 
   await expectClosed(page);
-  await expect(listLink(page, "지울 글")).toHaveCount(0);
+  await expect(row(page, "지울 글")).toHaveCount(0);
   await expect(page).toHaveURL("/?from=here");
 });
 
@@ -658,7 +741,7 @@ test("공유 링크로 연 글을 지우면 첫 화면이고, 목록에 없다",
   await page.getByRole("dialog").getByRole("button", { name: "삭제" }).click();
   await expect(page).toHaveURL("/");
   await expectClosed(page);
-  await expect(listLink(page, "지울 글")).toHaveCount(0);
+  await expect(row(page, "지울 글")).toHaveCount(0);
 });
 
 test("제목과 본문의 HTML은 글자 그대로 보인다", async ({ page }) => {
@@ -671,10 +754,10 @@ test("제목과 본문의 HTML은 글자 그대로 보인다", async ({ page }) 
   });
   await page.goto(`/post/${id}`);
   await expect(title(page)).toHaveText(html);
-  await expect(shell(page).locator(".post-text")).toHaveText(html);
+  await expect(shell(page).locator(".text")).toHaveText(html);
   await expect(shell(page).getByRole("heading", { level: 2 })).toHaveText(html);
   await expect(page).toHaveTitle(html);
-  await expect(shell(page).getByRole("article").locator("img, b")).toHaveCount(0);
+  await expect(article(page).locator("img, .body b, h1 b")).toHaveCount(0);
   expect(await page.evaluate(() => "hacked" in window)).toBe(false);
 });
 
@@ -692,86 +775,25 @@ test("제목 100자와 띄어쓰기 없는 긴 낱말도 옆으로 넘치지 않
   await savePost({ title: long });
   await page.goto(`/post/${id}`);
   await expectOpen(page, long);
-  const paper = (await shell(page).locator(".post-paper").boundingBox())!;
-  const right = await shell(page).locator(".post-paper *").evaluateAll((all) => Math.max(...all.map((el) => el.getBoundingClientRect().right)));
-  expect(right).toBeLessThanOrEqual(paper.x + paper.width);
+  const column = (await article(page).locator(".col").boundingBox())!;
+  // 한 줄로 줄여 보이는 노래 제목은 칸 밖을 잘라 낸다.
+  const right = await article(page).locator(".col :not(.tune *)").evaluateAll((all) => Math.max(...all.map((el) => el.getBoundingClientRect().right)));
+  expect(right).toBeLessThanOrEqual(column.x + column.width);
   const overflow = await shell(page).locator(".post-scroller").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBe(0);
 });
 
-test.describe("하늘", () => {
-  /** 화면이 그려질 때마다 글 화면의 하늘색을 적어 둔다. */
-  const watchSky = (page: Page) =>
-    page.addInitScript(() => {
-      const seen: string[] = ((window as unknown as { skies: string[] }).skies = []);
-      const look = () => {
-        const sky = document.querySelector(".post-sky");
-        const color = sky && getComputedStyle(sky).getPropertyValue("--s1");
-        if (color && seen.at(-1) !== color) seen.push(color);
-        requestAnimationFrame(look);
-      };
-      requestAnimationFrame(look);
-    });
-  const skies = (page: Page) => page.evaluate(() => (window as unknown as { skies: string[] }).skies);
-  /** "#2c3c52" → "rgb(44, 60, 82)" */
-  const topColor = (sky: SkyKey) => `rgb(${skyVars(sky)["--s1"]!.match(/[0-9a-f]{2}/g)!.map((hex) => parseInt(hex, 16)).join(", ")})`;
-
-  test("공유 링크는 처음부터 그 글의 하늘이고, 다음 글로 가면 서서히 바뀐다", async ({ page }) => {
-    const { savePost } = await writer(page);
-    const id = await savePost({ title: "비 오는 밤", ...RAIN });
-    await savePost({ title: "맑은 낮", ...CLEAR });
-    await watchSky(page);
-    await page.goto(`/post/${id}`);
-    await expect(title(page)).toBeFocused();
-    expect(await skies(page)).toEqual([topColor(RAIN)]);
-
-    const sky = await page.locator(".post-sky").elementHandle();
-    await shell(page).getByRole("link", { name: /^다음 글/ }).click();
-    await expectOpen(page, "맑은 낮");
-    await expect.poll(async () => (await skies(page)).at(-1)).toBe(topColor(CLEAR));
-    // 가운데 색을 거친다. 같은 하늘이라서 구름과 비도 끊기지 않는다.
-    expect((await skies(page)).length).toBeGreaterThan(4);
-    expect(await sky!.evaluate((el) => el.isConnected)).toBe(true);
-  });
-
-  test("목록에서 열 때마다 바로 그 글의 하늘", async ({ page }) => {
-    const { savePost } = await writer(page);
-    await savePost({ title: "비 오는 밤", ...RAIN });
-    await savePost({ title: "맑은 낮", ...CLEAR });
-    await watchSky(page);
-    await openFromHome(page, "비 오는 밤");
-    await closeButton(page).click();
-    await expectClosed(page);
-    await listLink(page, "맑은 낮").click();
-    await expectOpen(page, "맑은 낮");
-    expect(await skies(page)).toEqual([topColor(RAIN), topColor(CLEAR)]);
-  });
-
-  test("글에 가려진 뒤쪽 하늘은 멈춘다", async ({ page }) => {
-    const { savePost } = await writer(page);
-    await savePost({ title: "비 오는 밤", ...RAIN });
-    const states = (box: string) =>
-      page.locator(`${box} .ols-sky-rain`).evaluate((el) => getComputedStyle(el, "::before").animationPlayState);
-    await openFromHome(page, "비 오는 밤");
-    expect([await states(".post-behind"), await states(".post-sky")]).toEqual(["paused", "running"]);
-    await closeButton(page).click();
-    await expectClosed(page);
-    expect(await states(".post-behind")).toBe("running");
-  });
-
-  test("자바스크립트가 오기 전에도 그 글의 하늘이고 뒤쪽은 잠겨 있다", async ({ browser, page, baseURL }) => {
-    const { savePost } = await writer(page);
-    const id = await savePost({ title: "비 오는 밤", ...RAIN });
-    const context = await browser.newContext({ javaScriptEnabled: false, baseURL });
-    try {
-      const still = await context.newPage();
-      await still.goto(`/post/${id}`);
-      await expect(title(still)).toBeVisible();
-      await expect(still.locator(".post-behind")).toHaveAttribute("inert", "");
-      await expect(still.locator("html")).toHaveCSS("overflow-y", "hidden");
-      expect(await still.locator(".post-sky").evaluate((el) => getComputedStyle(el).getPropertyValue("--s1"))).toBe(topColor(RAIN));
-    } finally {
-      await context.close();
-    }
-  });
+test("자바스크립트가 오기 전에도 글이 보이고 뒤쪽은 잠겨 있다", async ({ browser, browserName, page, baseURL }) => {
+  const { savePost } = await writer(page);
+  const id = await savePost({ title: "비 오는 밤", weather: "rain" });
+  const context = await browser.newContext({ javaScriptEnabled: false, baseURL });
+  try {
+    const still = await context.newPage();
+    await still.goto(`/post/${id}`);
+    await expect(title(still)).toBeVisible();
+    await expect(still.locator(".post-behind")).toHaveAttribute("inert", "");
+    await expect(still.locator("html")).toHaveCSS(...lockOf(browserName));
+  } finally {
+    await context.close();
+  }
 });

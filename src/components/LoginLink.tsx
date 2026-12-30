@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-/** 눈에 띄지 않는 작은 "로그인" / "로그아웃". */
+/** 메뉴 끝의 "로그인" / "로그아웃". */
 export function LoginLink({ loggedIn }: { loggedIn: boolean }) {
   const router = useRouter();
   const [failed, setFailed] = useState(false);
 
   if (!loggedIn) {
     return (
-      <Link className="login-link" href="/login">
+      <Link href="/login" className="gap">
         로그인
       </Link>
     );
@@ -26,10 +26,10 @@ export function LoginLink({ loggedIn }: { loggedIn: boolean }) {
 
   return (
     <>
-      <button type="button" className="login-link" onClick={logout}>
+      <button type="button" onClick={logout}>
         로그아웃
       </button>
-      {failed && <span role="alert"> 로그아웃하지 못했어요.</span>}
+      {failed && <span role="alert">로그아웃하지 못했어요.</span>}
     </>
   );
 }

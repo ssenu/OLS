@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Locator, type Page, type Route } from 
 import sharp from "sharp";
 import type { Draft } from "../src/editor/draft";
 import type { Block, Run } from "../src/lib/types";
+import { boardButton, opener, panel, pickDate, unfold } from "./desk";
 import { e2eAccount, login, mockBrowserServices, resetData, writer } from "./helpers";
 
 let pageErrors: Error[];
@@ -20,18 +21,27 @@ test.afterAll(() => resetData());
 
 /* ---------- 화면의 부분들 ---------- */
 
-type Name = "글" | "사진" | "사진 나란히" | "소제목" | "구분선";
+type Name = "글" | "사진" | "사진 두 장" | "소제목" | "구분선";
 
 const title = (page: Page) => page.getByRole("textbox", { name: "제목", exact: true });
 const tools = (page: Page) => page.getByRole("group", { name: "조각 넣기" });
 const tool = (page: Page, name: Name) => tools(page).getByRole("button", { name: `+ ${name}`, exact: true });
-const boldButton = (page: Page) => tools(page).getByRole("button", { name: "굵게" });
+/** PC에서는 쓰고 있는 조각의 왼쪽에, 폰에서는 아래의 단추 줄에 있다. */
+const boldButton = (page: Page) => page.locator("[data-used], .bar").getByRole("button", { name: "굵게" });
 const blocks = (page: Page) => page.getByRole("group", { name: /조각, \d+개 중 \d+번째$/ });
 const block = (page: Page, position: number) => blocks(page).nth(position - 1);
 const text = (scope: Page | Locator) => scope.getByRole("textbox", { name: "글", exact: true });
 const heading = (scope: Page | Locator) => scope.getByRole("textbox", { name: "소제목", exact: true });
 const caption = (scope: Page | Locator) => scope.getByRole("textbox", { name: "사진 설명" });
 const grip = (scope: Locator) => scope.getByRole("button", { name: "끌어서 옮기기" });
+/** 글 조각을 누른다. 폰에서는 쓰고 있는 조각의 단추들이 바로 위 조각의 오른쪽 아래를 덮는다. */
+const enter = (page: Page, position: number) => text(block(page, position)).click({ position: { x: 10, y: 10 } });
+/** 손잡이가 보이게 한 뒤에 그 자리를 잰다. PC는 조각에 마우스를 올리고, 폰은 조각을 누른다. */
+async function reach(page: Page, position: number) {
+  if (page.viewportSize()!.width >= 768) await block(page, position).hover();
+  else await enter(page, position);
+  return (await grip(block(page, position)).boundingBox())!;
+}
 const gaps = (page: Page) => page.getByRole("button", { name: "여기에 조각 추가" });
 const publish = (page: Page) => page.getByRole("button", { name: "올리기", exact: true });
 const picture = (scope: Locator) => scope.locator("img");
@@ -41,7 +51,7 @@ async function open(page: Page) {
   await expect(title(page)).toBeVisible();
 }
 
-/** 조각마다의 종류. "사진 나란히 조각, 5개 중 2번째" → "사진 나란히" */
+/** 조각마다의 종류. "사진 두 장 조각, 5개 중 2번째" → "사진 두 장" */
 async function expectKinds(page: Page, ...kinds: Name[]) {
   const names = () => blocks(page).evaluateAll((list) => list.map((item) => item.getAttribute("aria-label")!.replace(/ 조각, .*/, "")));
   await expect.poll(names).toEqual(kinds);
@@ -178,18 +188,17 @@ test("로그인하지 않고 /write에 가면 로그인으로", async ({ page })
   await expect(page.getByLabel("비밀번호")).toBeVisible();
 });
 
-test("블로그 목록에서 들어오고, '나가기'로 목록에 돌아간다", async ({ page }) => {
+test("첫 화면에서 들어오고, '나가기'로 돌아간다", async ({ page }) => {
   await login(page);
-  await page.goto("/blog");
-  await page.getByRole("link", { name: "글쓰기" }).click();
+  await page.goto("/");
+  await page.getByRole("link", { name: "글쓰기" }).first().click();
   await expect(page).toHaveURL("/write");
   await expect(title(page)).toHaveValue("");
   await expectKinds(page, "글");
-  await expect(page.getByRole("heading", { name: "글 정보" })).toBeVisible();
   await expect(publish(page)).toBeEnabled();
   // 아무것도 안 썼으면 보관하지 않는다.
   await page.getByRole("link", { name: "나가기" }).click();
-  await expect(page).toHaveURL("/blog");
+  await expect(page).toHaveURL("/");
   expect(await readDraft(page)).toBeNull();
 });
 
@@ -236,12 +245,12 @@ test.describe("글 조각", () => {
     await expect.poll(async () => (await keptRuns(page)).length).toBe(1);
     const id = await savePost({ blocks: await keptBlocks(page) });
     await page.goto(`/post/${id}`);
-    expect(await page.locator(".post-text").evaluate(lines)).toBe(4);
+    expect(await page.locator(".post .text").evaluate(lines)).toBe(4);
   });
 
   test("굵게는 단추와 Ctrl+B로. 기울임과 밑줄은 아무 일도 하지 않는다", async ({ page }) => {
     const box = text(page);
-    await expect(boldButton(page)).toBeDisabled();
+    await expect(page.locator(".write .bold:enabled")).toHaveCount(0);
     await box.click();
     await expect(boldButton(page)).toHaveAttribute("aria-pressed", "false");
     await page.keyboard.type("오늘은 ");
@@ -307,7 +316,7 @@ test.describe("글 조각", () => {
     await expect.poll(() => keptRuns(page)).toEqual([{ text: "<b>첫 줄</b>\n\n  셋째 줄" }]);
     await paste(box, {}, "photo.png");
     await paste(box, { "text/html": '<img src="https://example.com/a.png">' }, "photo.png");
-    await expect(page.getByText("사진은 ‘+ 사진’으로 넣어 주세요")).toBeVisible();
+    await expect(page.getByText("사진은 ‘사진’ 단추로 넣어 주세요")).toBeVisible();
     await expect(box).toHaveJSProperty("innerText", "<b>첫 줄</b>\n\n  셋째 줄");
     await expect(box.locator("img")).toHaveCount(0);
   });
@@ -365,7 +374,7 @@ test.describe("글 조각", () => {
       await page.keyboard.type("온");
     }
     await expect(title(page)).toHaveValue("눈온 날");
-    expect(await title(page).evaluate((el: HTMLInputElement) => el.selectionStart)).toBe(2);
+    expect(await title(page).evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBe(2);
   });
 
   test("한도를 넘으면 까닭을 알려주고 올리기를 막는다. 쓴 글은 자르지 않는다", async ({ page }) => {
@@ -402,7 +411,9 @@ test.describe("조각 다루기", () => {
     await open(page);
   });
 
-  test("새 조각은 마지막으로 쓰던 조각 뒤에 들어가고, 초점이 그리로 간다", async ({ page }) => {
+  test("폰: 새 조각은 누른 조각 바로 아래에 들어가고, 초점이 그리로 간다", async ({ page }, info) => {
+    test.skip(info.project.name !== "phone", "PC의 단추들은 끝에 넣는다");
+    await expect(gaps(page)).toHaveCount(0);
     await writeTexts(page, "하나", "둘", "셋");
     await text(block(page, 1)).click();
     await tool(page, "소제목").click();
@@ -412,46 +423,93 @@ test.describe("조각 다루기", () => {
     await tool(page, "구분선").click();
     await expectKinds(page, "글", "소제목", "구분선", "글", "글");
     await expect(block(page, 3).locator(":focus")).toHaveCount(1);
-    await tool(page, "사진 나란히").click();
+    await tool(page, "사진 두 장").click();
     await expect(block(page, 4).getByRole("button", { name: "첫째 사진 고르기" })).toBeFocused();
     await tool(page, "글").click();
     await expect(text(block(page, 5))).toBeFocused();
-    await expectKinds(page, "글", "소제목", "구분선", "사진 나란히", "글", "글", "글");
+    await expectKinds(page, "글", "소제목", "구분선", "사진 두 장", "글", "글", "글");
   });
 
-  test("조각 사이와 맨 끝에 끼워 넣는다. 키보드로도", async ({ page }, info) => {
+  test("다섯 가지 조각을 끝과 사이에 넣는다. 키보드로도", async ({ page }, info) => {
+    test.skip(info.project.name !== "pc", "폰은 누른 조각 아래에 넣는다");
     await writeTexts(page, "하나", "둘");
-    // 둘째 조각 앞. 첫 조각의 앞이 0번이고, 맨 끝의 단추가 마지막이다.
-    const gap = gaps(page).nth(1);
-    if (info.project.name === "phone") await gap.tap();
-    else await gap.click();
+    // 둘째 조각 앞. 첫 조각의 앞이 0번이다.
+    await gaps(page).nth(1).click();
     const choices = page.getByRole("group", { name: "넣을 조각" });
     await choices.getByRole("button", { name: "소제목" }).click();
     await expectKinds(page, "글", "소제목", "글");
     await expect(heading(page)).toBeFocused();
     await expect(choices).toHaveCount(0);
 
-    await gaps(page).last().focus();
+    // 맨 끝에는 단추들이 늘 있고, 어느 조각을 쓰고 있든 끝에 넣는다.
+    await text(block(page, 1)).click();
+    for (const name of ["사진 두 장", "구분선", "소제목", "글"] as const) await tool(page, name).click();
+    await expectKinds(page, "글", "소제목", "글", "사진 두 장", "구분선", "소제목", "글");
+    await expect(text(block(page, 7))).toBeFocused();
+
+    await gaps(page).nth(3).focus();
     await page.keyboard.press("Enter");
     await expect(choices.getByRole("button", { name: "+ 글" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(choices).toHaveCount(0);
-    await expect(gaps(page).last()).toBeFocused();
+    await expect(gaps(page).nth(3)).toBeFocused();
     await page.keyboard.press("Enter");
     await choices.getByRole("button", { name: "구분선" }).focus();
     await page.keyboard.press("Enter");
-    await expectKinds(page, "글", "소제목", "글", "구분선");
+    await expectKinds(page, "글", "소제목", "글", "구분선", "사진 두 장", "구분선", "소제목", "글");
 
     await gaps(page).first().click();
     await choices.getByRole("button", { name: "+ 글" }).click();
     await page.keyboard.type("맨 앞");
-    await expectKinds(page, "글", "글", "소제목", "글", "구분선");
+    await expectKinds(page, "글", "글", "소제목", "글", "구분선", "사진 두 장", "구분선", "소제목", "글");
     await expect(text(block(page, 1))).toHaveText("맨 앞");
+  });
+
+  test("PC는 조각 왼쪽에 끌기, 위로, 아래로, 지우기, 굵게. 폰은 누른 조각에만 보인다", async ({ page }, info) => {
+    await writeTexts(page, "하나", "둘");
+    const names = ["끌어서 옮기기", "위로 옮기기", "아래로 옮기기", "지우기"];
+    const shown = (position: number) => block(page, position).locator(".hold > button").evaluateAll((list) => list.filter((el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map((el) => el.getAttribute("aria-label")));
+    await enter(page, 1);
+    if (info.project.name === "phone") {
+      await expect.poll(() => shown(1)).toEqual(names);
+      expect(await shown(2)).toEqual([]);
+      return;
+    }
+    await expect.poll(() => shown(1)).toEqual([...names, "굵게"]);
+    await page.mouse.move(5, 300);
+    expect(await shown(2)).toEqual([]);
+    await block(page, 2).hover();
+    await expect.poll(() => shown(2)).toEqual([...names, "굵게"]);
+    const hold = (await block(page, 2).locator(".hold").boundingBox())!;
+    const content = (await text(block(page, 2)).boundingBox())!;
+    expect(hold.x + hold.width).toBeLessThanOrEqual(content.x);
+    // 글이 아닌 조각에는 굵게가 없다.
+    await tool(page, "구분선").click();
+    await expect.poll(() => shown(3)).toEqual(names);
+  });
+
+  test("폰: 단추 줄이 맨 아래에 있고, 자판이 올라오면 그만큼 올라간다", async ({ page }, info) => {
+    test.skip(info.project.name !== "phone", "phone만");
+    const { height } = page.viewportSize()!;
+    const bottom = async () => { const box = (await tools(page).boundingBox())!; return Math.round(box.y + box.height); };
+    expect(await bottom()).toBe(height);
+    // 시험기에는 자판이 없어서 보이는 높이만 줄인다.
+    const cover = (by: number) =>
+      page.evaluate((hidden) => {
+        Object.defineProperty(visualViewport!, "height", { configurable: true, value: innerHeight - hidden });
+        visualViewport!.dispatchEvent(new Event("resize"));
+      }, by);
+    await cover(300);
+    await expect.poll(bottom).toBe(height - 300);
+    // 주소창이 접히는 만큼은 자판이 아니다.
+    await cover(56);
+    await expect.poll(bottom).toBe(height);
   });
 
   test("조각을 끌어서, ↑↓ 버튼으로 옮긴다", async ({ page }) => {
     await writeTexts(page, "하나", "둘", "셋");
-    const from = (await grip(block(page, 1)).boundingBox())!;
+    await block(page, 2).evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const from = await reach(page, 1);
     const target = (await block(page, 3).boundingBox())!;
     const x = from.x + from.width / 2;
     const y = from.y + from.height / 2;
@@ -467,6 +525,8 @@ test.describe("조각 다루기", () => {
 
     const up = (position: number) => block(page, position).getByRole("button", { name: "위로 옮기기" });
     const down = (position: number) => block(page, position).getByRole("button", { name: "아래로 옮기기" });
+    // dnd-kit은 끌고 놓은 뒤 0.05초 동안의 클릭을 버린다. 놓으면서 생기는 클릭을 막으려는 것이다.
+    await page.waitForTimeout(100);
     await up(3).click();
     await expectContents(page, "둘", "하나", "셋");
     await expect(up(2)).toBeFocused();
@@ -523,6 +583,8 @@ test.describe("조각 다루기", () => {
 
   test("키 큰 조각은 집자마자 옮겨지지 않고, 손끝이 옆 조각에 닿을 때 옮겨진다", async ({ page }) => {
     await writeTexts(page, "작은 조각", "키 큰 조각\n2\n3\n4\n5\n6\n7\n8");
+    // 화면 끝에서 끌면 저절로 스크롤된다.
+    await block(page, 1).evaluate((el) => el.scrollIntoView({ block: "center" }));
     const from = (await grip(block(page, 2)).boundingBox())!;
     const x = from.x + from.width / 2;
     const y = from.y + from.height / 2;
@@ -538,8 +600,10 @@ test.describe("조각 다루기", () => {
     await expect(dragged).toHaveCount(0);
     await expectContents(page, "작은 조각", "키 큰 조각\n2\n3\n4\n5\n6\n7\n8");
 
+    // 놓은 조각이 다 보이게 화면이 조금 움직였을 수 있다.
     const above = (await block(page, 1).boundingBox())!;
-    await page.mouse.move(x, y);
+    const again = (await grip(block(page, 2)).boundingBox())!;
+    await page.mouse.move(x, again.y + again.height / 2);
     await page.mouse.down();
     await page.mouse.move(x, above.y + above.height / 2, { steps: 5 });
     await expect(place(1)).toBeAttached();
@@ -552,10 +616,12 @@ test.describe("조각 다루기", () => {
     await page.evaluate((draft) => localStorage.setItem("ols-draft:new", draft), JSON.stringify(draftOf({ title: "긴 글", blocks: many })));
     await page.reload();
     await expect(blocks(page)).toHaveCount(30);
-    const from = (await grip(block(page, 1)).boundingBox())!;
+    await block(page, 1).evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const from = await reach(page, 1);
     const { height } = page.viewportSize()!;
     const x = from.x + from.width / 2;
-    const scrolled = () => page.evaluate(() => window.scrollY);
+    const start = await page.evaluate(() => window.scrollY);
+    const scrolled = async () => (await page.evaluate(() => window.scrollY)) - start;
     await page.mouse.move(x, from.y + from.height / 2);
     await page.mouse.down();
     await page.mouse.move(x, height - 10, { steps: 5 });
@@ -589,7 +655,7 @@ test.describe("조각 다루기", () => {
 
   test("끌다가 Escape를 누르면 제자리로", async ({ page }) => {
     await writeTexts(page, "하나", "둘");
-    const from = (await grip(block(page, 1)).boundingBox())!;
+    const from = await reach(page, 1);
     await page.mouse.move(from.x + 10, from.y + 10);
     await page.mouse.down();
     await page.mouse.move(from.x + 10, from.y + 200, { steps: 8 });
@@ -609,9 +675,9 @@ test.describe("조각 다루기", () => {
     await expectKinds(page, "글", "글", "글");
     await expect(block(page, 3).locator(":focus")).toHaveCount(1);
 
-    await text(block(page, 2)).click();
+    await enter(page, 2);
     await remove(2).click();
-    const dialog = page.getByRole("dialog", { name: "이 조각을 지울까요?" });
+    const dialog = page.getByRole("alertdialog", { name: "이 조각을 지울까요?" });
     await dialog.getByRole("button", { name: "취소" }).click();
     await expect(dialog).toHaveCount(0);
     await expect(remove(2)).toBeFocused();
@@ -629,13 +695,13 @@ test.describe("조각 다루기", () => {
 
     // 모두 지워도 다시 넣을 수 있다.
     for (const _ of [1, 2]) {
-      await block(page, 1).click();
+      await enter(page, 1);
       await remove(1).click();
       await dialog.getByRole("button", { name: "지우기" }).click();
       await expect(dialog).toHaveCount(0);
     }
     await expectKinds(page);
-    await expect(gaps(page)).toBeFocused();
+    await expect(tool(page, "글")).toBeFocused();
     await tool(page, "글").click();
     await expectKinds(page, "글");
   });
@@ -665,9 +731,12 @@ test("폰에서 손가락으로는 손잡이만 끌리고, 다른 곳은 화면�
     await writeTexts(page, "하나", "둘", "셋");
     await text(block(page, 3)).click();
     await page.keyboard.type("\n줄".repeat(30));
+    await enter(page, 1);
     // 키보드가 올라온 것처럼, 쓰던 곳의 초점을 푼다.
     await page.evaluate(() => (document.activeElement as HTMLElement).blur());
-    await page.evaluate(() => window.scrollTo(0, 0));
+    // 조각들이 화면 가운데에 오는 자리. 화면 끝에서 끌면 저절로 스크롤된다.
+    const toBlocks = () => block(page, 1).evaluate((el) => { el.scrollIntoView({ block: "center" }); return Math.round(window.scrollY); });
+    const base = await toBlocks();
 
     const touch = await page.context().newCDPSession(page);
     const send = (type: "touchStart" | "touchMove" | "touchEnd", point?: { x: number; y: number }) =>
@@ -684,13 +753,13 @@ test("폰에서 손가락으로는 손잡이만 끌리고, 다른 곳은 화면�
     // 글 위에서 밀면 스크롤만 된다.
     await swipe(await center(text(block(page, 2))), -200);
     await send("touchEnd");
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(base + 100);
     await expect(page.locator(".write-dragged")).toHaveCount(0);
     // 밀던 힘으로 더 흘러가는 동안에는 되돌려지지 않는다.
     await expect(async () => {
-      await page.evaluate(() => window.scrollTo(0, 0));
+      await toBlocks();
       await page.waitForTimeout(100);
-      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(base);
     }).toPass();
 
     // 손잡이를 끌면 조각이 따라온다.
@@ -698,7 +767,7 @@ test("폰에서 손가락으로는 손잡이만 끌리고, 다른 곳은 화면�
     const to = await center(text(block(page, 2)));
     await swipe(from, to.y - from.y);
     await expect(page.locator(".write-dragged")).toHaveText(/하나/);
-    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(base);
     await send("touchEnd");
     await expect(page.locator(".write-dragged")).toHaveCount(0);
     await expect(text(block(page, 1))).toHaveText("둘");
@@ -727,11 +796,16 @@ test.describe("사진", () => {
     await open(page);
   });
 
-  test("사진 3장을 한꺼번에 고르면 고른 순서대로 사진 조각 3개", async ({ page }) => {
+  test("사진 3장을 한꺼번에 고르면 고른 순서대로 사진 조각 3개", async ({ page }, info) => {
     const photos = await holdPhotos(page);
     await writeTexts(page, "앞", "뒤");
-    await text(block(page, 1)).click();
-    const chooser = await choose(page, () => tool(page, "사진").click(), [await draw("a.jpg", 40), await draw("b.jpg", 41), await draw("c.jpg", 42)]);
+    await enter(page, 1);
+    const add = async () => {
+      if (info.project.name === "phone") return tool(page, "사진").click();
+      await gaps(page).nth(1).click();
+      await page.getByRole("group", { name: "넣을 조각" }).getByRole("button", { name: "+ 사진", exact: true }).click();
+    };
+    const chooser = await choose(page, add, [await draw("a.jpg", 40), await draw("b.jpg", 41), await draw("c.jpg", 42)]);
     expect(chooser.isMultiple()).toBe(true);
     // 올라가기 전에도 자리와 미리보기가 있다.
     await expectKinds(page, "글", "사진", "사진", "사진", "글");
@@ -884,7 +958,7 @@ test.describe("사진", () => {
     // 폰에서는 고른 조각에만 ✕가 보인다. 지금은 마지막에 넣은 셋째 조각이다.
     await picture(block(page, 2)).click();
     await block(page, 2).getByRole("button", { name: "지우기" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "지우기" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "지우기" }).click();
     await cancelled;
     await expectKinds(page, "글", "사진");
     await expect(page.getByText("사진 1장을 올리는 중이에요")).toBeVisible();
@@ -894,7 +968,7 @@ test.describe("사진", () => {
   });
 
   test("나란히: 한 장씩 채우고, 한 장을 빼고, 두 장을 한꺼번에 채운다", async ({ page }) => {
-    await tool(page, "사진 나란히").click();
+    await tool(page, "사진 두 장").click();
     const pair = block(page, 2);
     await expect(publish(page)).toBeDisabled();
     await expect(page.getByText("사진을 고르지 않은 조각이 1개 있어요")).toBeVisible();
@@ -915,8 +989,8 @@ test.describe("사진", () => {
     expect(chooser.isMultiple()).toBe(true);
     await expectSent(slots.nth(0), 42);
     await expectSent(slots.nth(1), 43);
-    await expect(page.getByText("나란히에는 두 장까지라서 앞의 두 장만 넣었어요")).toBeVisible();
-    await expectKinds(page, "글", "사진 나란히");
+    await expect(page.getByText("여기에는 두 장까지라서 앞의 두 장만 넣었어요")).toBeVisible();
+    await expectKinds(page, "글", "사진 두 장");
   });
 
   test("로그인이 풀리면 새 탭에서 로그인하고 돌아와 다시 보낸다. 고른 사진은 그대로 있다", async ({ page }) => {
@@ -936,11 +1010,11 @@ test.describe("사진", () => {
     const [tab] = await Promise.all([page.context().waitForEvent("page"), failed[0].getByRole("link", { name: "로그인" }).click()]);
     await mockBrowserServices(tab);
     // 새 탭이 /write로 가면 두 탭이 보관본 하나를 함께 쓰게 된다.
-    await expect(tab).toHaveURL("/login?next=/blog");
+    await expect(tab).toHaveURL("/login?next=/");
     await tab.getByLabel("아이디").fill(e2eAccount.id);
     await tab.getByLabel("비밀번호").fill(e2eAccount.password);
     await tab.getByRole("button", { name: "로그인" }).click();
-    await expect(tab).toHaveURL("/blog");
+    await expect(tab).toHaveURL("/");
     await tab.close();
 
     await expect(page).toHaveURL("/write");
@@ -1004,8 +1078,8 @@ test.describe("사진", () => {
 
   test("목록에서 들어와서 올리는 중에 뒤로 가도 한 번 묻는다", async ({ page, browserName }) => {
     const photos = await holdPhotos(page);
-    await page.goto("/blog");
-    await page.getByRole("link", { name: "글쓰기" }).click();
+    await page.goto("/");
+    await page.getByRole("link", { name: "글쓰기" }).first().click();
     await writeTexts(page, "글");
     await choose(page, () => tool(page, "사진").click(), [await draw("a.jpg", 40)]);
     const sending = await photos.take();
@@ -1030,7 +1104,7 @@ test.describe("사진", () => {
       void unexpected.accept();
     });
     await page.evaluate(() => void setTimeout(() => history.back()));
-    await expect(page).toHaveURL("/blog");
+    await expect(page).toHaveURL("/");
   });
 });
 
@@ -1039,7 +1113,7 @@ test.describe("사진", () => {
 test.describe("이어 쓰기", () => {
   test.beforeEach(({ page }) => login(page));
 
-  test("쓰다가 새로고침하면 그대로 이어진다. '비우기'로 새로 시작한다", async ({ page }) => {
+  test("쓰다가 새로고침하면 그대로 이어진다. '비우고 새로 쓰기'로 새로 시작한다", async ({ page }) => {
     await open(page);
     await expect(page.getByText("쓰던 글을 이어서 쓰고 있어요")).toHaveCount(0);
     await title(page).fill("성수동 산책");
@@ -1062,7 +1136,7 @@ test.describe("이어 쓰기", () => {
     await expectSent(block(page, 4), 40);
     await expect(publish(page)).toBeEnabled();
 
-    const empty = page.getByRole("button", { name: "비우기" });
+    const empty = page.getByRole("button", { name: "비우고 새로 쓰기" });
     const dialog = page.getByRole("dialog", { name: "쓰던 글을 비울까요?" });
     await empty.click();
     await dialog.getByRole("button", { name: "취소" }).click();
@@ -1103,9 +1177,9 @@ test.describe("이어 쓰기", () => {
 
   test("서버가 보낸 화면에는 입력 칸이 없어서, 준비되기 전에 친 글을 잃지 않는다", async ({ page }) => {
     const html = await (await page.request.get("/write")).text();
-    expect(html).toContain("write-body");
+    expect(html).toContain("post write");
     expect(html).not.toContain("contenteditable");
-    expect(html).not.toMatch(/<input(?![^>]*type="hidden")/);
+    expect(html).not.toMatch(/<input(?![^>]*type="hidden")|<textarea/);
   });
 
   for (const [name, draft] of Object.entries({
@@ -1212,7 +1286,8 @@ test.describe("이어 쓰기", () => {
     const moved = block(page, 5);
     await expect(text(moved)).toContainText("에 더 쓴다");
     await expect(notice).toBeInViewport({ ratio: 1 });
-    const bottom = await tools(page).evaluate((el) => el.parentElement!.getBoundingClientRect().bottom);
+    const shown = (await notice.boundingBox())!;
+    const bottom = shown.y + shown.height;
     await expect.poll(async () => (await moved.getByRole("button", { name: "위로" }).boundingBox())!.y).toBeGreaterThanOrEqual(bottom);
   });
 
@@ -1256,17 +1331,17 @@ test.describe("뒤로 가기로 되살아난 화면", () => {
     await mockBrowserServices(page);
     await page.addInitScript(() => addEventListener("pageshow", (event) => Object.assign(window, { revived: event.persisted })));
     await login(page);
-    await page.goto("/blog");
+    await page.goto("/");
   });
   test.afterEach(() => cached?.close());
 
   const enter = async () => {
-    await page.getByRole("link", { name: "글쓰기" }).click();
+    await page.getByRole("link", { name: "글쓰기" }).first().click();
     await expect(title(page)).toBeVisible();
   };
   const leave = async () => {
     await page.getByRole("link", { name: "나가기" }).click();
-    await expect(page).toHaveURL("/blog");
+    await expect(page).toHaveURL("/");
   };
   /** 되살아난 화면에는 load가 다시 오지 않아서 page.goBack()은 끝나지 않는다. */
   const back = async (path: string) => {
@@ -1287,7 +1362,7 @@ test.describe("뒤로 가기로 되살아난 화면", () => {
     await enter();
     await append(", 나중에 더 쓴 글");
     // 목록을 지나 처음의 /write로
-    await back("/blog");
+    await back("/");
     await back("/write");
     await expectRevived();
     await expect(text(page)).toHaveText("처음에 쓴 글, 나중에 더 쓴 글");
@@ -1337,10 +1412,10 @@ test.describe("뒤로 가기로 되살아난 화면", () => {
     await append("이미 올린 글");
     await leave();
     await enter();
-    await page.getByRole("button", { name: "비우기" }).click();
+    await page.getByRole("button", { name: "비우고 새로 쓰기" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "비우기" }).click();
     await expect(text(page)).toHaveText("");
-    await back("/blog");
+    await back("/");
     await back("/write");
     await expectRevived();
     await expect(text(page)).toHaveText("");
@@ -1365,7 +1440,7 @@ test.describe("뒤로 가기로 되살아난 화면", () => {
     await leave();
     await enter();
     await append(", 더 쓴 글");
-    await back("/blog");
+    await back("/");
     await back("/write");
     await expectRevived();
     await expect(text(page)).toHaveText("보관한 글, 더 쓴 글");
@@ -1391,7 +1466,7 @@ test("파일을 떨어뜨려도 화면을 떠나지 않고, 글에도 들어가�
   await login(page);
   await open(page);
   await writeTexts(page, "쓰던 글");
-  for (const target of [page.locator("body"), title(page), text(page), page.getByRole("heading", { name: "글 정보" })]) {
+  for (const target of [page.locator("body"), title(page), text(page), page.locator(".where")]) {
     const prevented = await target.evaluate((el) => {
       const transfer = new DataTransfer();
       transfer.items.add(new File(["x"], "photo.png", { type: "image/png" }));
@@ -1447,7 +1522,7 @@ test("360px에서 옆으로 넘치지 않고, 손가락으로 누를 만큼 크�
 
   const check = async () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-    const small = await page.locator("button, a, input, [contenteditable]").evaluateAll((list) =>
+    const small = await page.locator("button, a, input, textarea, [contenteditable]").evaluateAll((list) =>
       list.flatMap((el) => {
         if (!el.checkVisibility({ visibilityProperty: true })) return [];
         const { width, height } = el.getBoundingClientRect();
@@ -1459,34 +1534,142 @@ test("360px에서 옆으로 넘치지 않고, 손가락으로 누를 만큼 크�
         const problems = [];
         if (tall < 44 || wide < 44) problems.push(`${name}: ${wide}×${tall}`);
         // 아이폰은 16px보다 작은 칸에 적기 시작하면 화면을 확대한다. radio에는 적을 글자가 없다.
-        if (el.matches("input:not([type=radio]), [contenteditable]") && parseFloat(getComputedStyle(el).fontSize) < 16) problems.push(`${name}: 작은 글자`);
+        if (el.matches("input:not([type=radio]), textarea, [contenteditable]") && parseFloat(getComputedStyle(el).fontSize) < 16) problems.push(`${name}: 작은 글자`);
         return problems;
       }),
     );
     expect(small).toEqual([]);
   };
   await check();
-  // 고른 조각의 단추들과, 열린 끼워 넣기
+  // 고른 조각의 단추들과, 지울지 묻는 줄
   await caption(block(page, 2)).click();
-  await gaps(page).nth(2).tap();
   await check();
-  await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "비우기" }).tap();
+  await block(page, 2).getByRole("button", { name: "지우기" }).tap();
+  await check();
+  await page.getByRole("alertdialog").getByRole("button", { name: "취소" }).tap();
+  await page.getByRole("button", { name: "비우고 새로 쓰기" }).tap();
   await check();
   await page.getByRole("dialog").getByRole("button", { name: "취소" }).tap();
 
-  // 맨 아래 조각까지 스크롤해서 닿을 수 있고, 글 정보는 본문 아래에 있다.
-  await gaps(page).last().scrollIntoViewIfNeeded();
-  await expect(gaps(page).last()).toBeInViewport();
-  const info1 = (await page.getByRole("heading", { name: "글 정보" }).boundingBox())!;
-  expect(info1.y).toBeGreaterThan((await gaps(page).last().boundingBox())!.y);
+  // 맨 아래 조각까지 스크롤하면 아래의 단추 줄에 가리지 않는다.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const last = async () => { const box = (await block(page, 6).boundingBox())!; return box.y + box.height; };
+  const bar = (await tools(page).boundingBox())!;
+  await expect.poll(last).toBeLessThanOrEqual(bar.y);
 });
 
-test("보관된 날씨가 배경이 된다", async ({ page }) => {
-  await login(page);
-  await plantDraft(page, JSON.stringify(draftOf({ title: "비 오는 밤", weather: "rain", time: "night", temp: 7 })));
+/* ---------- 틀 ---------- */
+
+test("글 화면과 같은 자리: 날짜, 제목, 본문의 왼쪽과 폭이 같은 글을 읽을 때와 1px 안", async ({ page }, info) => {
+  const { savePost } = await writer(page);
+  const id = await savePost({ title: "겨울 바다에서 노을 보기", weather: "clear", temp: 2, song: null, blocks: [{ id: "t", type: "text", runs: [{ text: "바다를 봤다." }] }] });
+  const measure = (selectors: string[]) => page.evaluate((list) => list.map((one) => { const { x, y, width } = document.querySelector(one)!.getBoundingClientRect(); return { x, y, width }; }), selectors);
+  await page.goto(`/post/${id}`);
+  await expect(page.locator(".post-shell .name")).toBeVisible();
+  const reading = await measure([".post-shell .date > span", ".post-shell .date .mark", ".post-shell .where b", ".post-shell .name", ".post-shell .body"]);
+  await page.goto(`/post/${id}/edit`);
+  await expect(title(page)).toBeVisible();
+  const writing = await measure([".write .date button", ".write .date .mark", ".write .where b", ".write .name", ".write .body"]);
+  const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(1);
+  for (const [i, { x, y, width }] of writing.entries()) {
+    // 장소는 앞의 ▾만큼 오른쪽으로 밀린다.
+    if (i !== 2) near(x, reading[i]!.x);
+    if (i !== 2) near(width, reading[i]!.width);
+    // 본문 위에는, PC에서는 제목 위에도 노래 칸이 있다.
+    if (i < (info.project.name === "phone" ? 4 : 3)) near(y, reading[i]!.y);
+  }
+});
+
+test("날짜를 누르면 달력이 펼쳐지고, 글이 있는 날에는 그날의 날씨 표시가 있다", async ({ page }) => {
+  const { savePost } = await writer(page);
+  await savePost({ title: "눈 온 날", date: "2026-11-03", weather: "snow" });
+  const own = await savePost({ title: "고칠 글", date: "2026-11-05", weather: "rain" });
+  const day = (name: RegExp) => panel(page).getByRole("button", { name });
   await open(page);
-  await expect(page.locator(".write")).toHaveAttribute("data-w", "rain");
-  await expect(page.locator(".write")).toHaveAttribute("data-t", "night");
-  await expect(title(page)).toHaveCSS("color", "rgb(255, 255, 255)");
+  await page.getByRole("button", { name: /^날짜 고르기, \d+월$/ }).click();
+  await pickDate(page, "2026-11-04");
+  // 고르면 접히고, 누른 단추로 초점이 돌아온다.
+  await expect(panel(page)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "날짜 고르기, 11월" })).toBeFocused();
+  await unfold(page, "day");
+  await expect(day(/^11월 3일, 글이 있어요$/).locator(".mark")).toHaveAttribute("data-weather", "snow");
+  await expect(day(/^11월 5일, 글이 있어요$/).locator(".mark")).toHaveAttribute("data-weather", "rain");
+  await expect(day(/^11월 6일$/).locator(".mark")).toHaveCount(0);
+
+  // 고치는 글은 뺀다.
+  await page.goto(`/post/${own}/edit`);
+  await unfold(page, "day");
+  await expect(day(/^11월 5일$/)).toHaveAttribute("aria-pressed", "true");
+  await expect(day(/^11월 3일, 글이 있어요$/)).toBeVisible();
+});
+
+test("Escape는 펼친 칸을 닫고 누른 단추로 초점이 돌아간다. 한 번에 하나만 펼친다", async ({ page }) => {
+  await login(page);
+  await open(page);
+  for (const [which, name] of [["day", "날짜"], ["place", "장소"], ["sky", "날씨"]] as const) {
+    await opener(page, which).focus();
+    await page.keyboard.press("Enter");
+    await expect(panel(page)).toHaveCount(1);
+    await expect(page.getByRole("region", { name, exact: true })).toBeVisible();
+    expect(await panel(page).evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(panel(page)).toHaveCount(0);
+    await expect(opener(page, which)).toBeFocused();
+  }
+  await opener(page, "day").click();
+  await opener(page, "sky").click();
+  await expect(panel(page)).toHaveCount(1);
+  await opener(page, "sky").click();
+  await expect(panel(page)).toHaveCount(0);
+});
+
+test("게시판을 키보드로 고른다. Escape로 닫으면 그대로다", async ({ page }) => {
+  await login(page);
+  await open(page);
+  const menu = page.getByRole("menu", { name: "게시판" });
+  await expect(boardButton(page)).toHaveText("데이트");
+  await boardButton(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(menu.getByRole("menuitemradio", { name: "데이트" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(boardButton(page)).toBeFocused();
+  await expect(boardButton(page)).toHaveText("데이트");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(boardButton(page)).toHaveText("일상");
+  await expect(boardButton(page)).toBeFocused();
+  // 다른 곳을 누르면 닫힌다.
+  await boardButton(page).click();
+  await expect(menu).toBeVisible();
+  await title(page).click();
+  await expect(menu).toHaveCount(0);
+});
+
+test("제목은 길면 줄이 늘고, Enter나 붙여넣은 줄바꿈은 들어가지 않는다", async ({ page }) => {
+  await login(page);
+  await open(page);
+  const height = () => title(page).evaluate((el) => el.getBoundingClientRect().height);
+  const one = await height();
+  await title(page).pressSequentially("가나");
+  await page.keyboard.press("Enter");
+  await expect(title(page)).toHaveValue("가나");
+  await title(page).evaluate((el: HTMLTextAreaElement) => document.execCommand("insertText", false, " 다라\n마바") || el);
+  await expect(title(page)).toHaveValue("가나 다라 마바");
+  await title(page).fill("긴 제목 ".repeat(8));
+  expect(await height()).toBeGreaterThan(one * 1.8);
+  // 잘린 글자가 없다.
+  expect(await title(page).evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+});
+
+test("보관되면 '이 기기에 보관됨'이 보인다", async ({ page }, info) => {
+  test.skip(info.project.name === "phone", "폰에는 자리가 없어서 없다");
+  await login(page);
+  await open(page);
+  const kept = page.getByText("이 기기에 보관됨");
+  await expect(kept).toBeHidden();
+  await title(page).fill("첫 글");
+  await expect(kept).toBeVisible();
 });

@@ -1,0 +1,45 @@
+/* 게시판과 로그인이 한 줄에 있는 메뉴. 놓이는 자리는 쓰는 화면이 정한다. */
+.boards {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+
+.boards > * {
+  flex: none;
+  min-height: 44px;
+  line-height: 44px;
+}
+
+.boards :is(a, button):hover {
+  text-decoration: underline;
+  text-underline-offset: 6px;
+  text-decoration-thickness: 2px;
+}
+
+.boards a[aria-current] {
+  font-weight: 700;
+}
+
+.boards .gap {
+  margin-left: 8px;
+}
+
+/* 옆으로 미는 줄이라서 밖에 그린 테두리는 잘린다. */
+nav.boards :is(a, button):focus-visible {
+  outline-offset: -3px;
+}
+
+@media (min-width: 768px) {
+  .boards {
+    gap: 22px;
+  }
+
+  .boards .gap {
+    margin-left: 26px;
+  }
+}

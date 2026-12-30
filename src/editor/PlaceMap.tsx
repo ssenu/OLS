@@ -78,7 +78,7 @@ export function PlaceMap({ place, onPin }: Props) {
   const hasPlace = place !== null;
   useEffect(() => {
     if (!loaded || !hasPlace) return;
-    const made = new loaded.MarkerClass({ draggable: true, color: "#1a62e6", className: "write-pin" });
+    const made = new loaded.MarkerClass({ draggable: true, color: "#000", className: "write-pin" });
     made.on("dragend", () => pin(made.getLngLat().wrap()));
     marker.current = made;
     return () => {
@@ -113,7 +113,7 @@ export function PlaceMap({ place, onPin }: Props) {
           </div>
         )}
       </div>
-      <p className="info-note">지도를 누르거나 핀을 끌어서 자리를 정해요</p>
+      <p className="panel-note">지도를 누르거나 핀을 끌어서 자리를 정해요</p>
       <p className="info-credits">
         <MapCredits target="_blank" />
       </p>

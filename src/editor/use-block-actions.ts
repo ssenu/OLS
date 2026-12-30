@@ -7,7 +7,7 @@ import { photoAccept, type Uploader } from "./upload";
 /** 글의 일부를 바꾼다. 지금 글을 보고 정할 때는 함수를 준다. 받은 글을 그대로 돌려주면 바뀌지 않는다. */
 export type ChangePost = (next: Partial<PostState> | ((current: PostState) => Partial<PostState>)) => void;
 
-export const BLOCK_NAMES: Record<BlockType, string> = { text: "글", photo: "사진", pair: "사진 나란히", heading: "소제목", divider: "구분선" };
+export const BLOCK_NAMES: Record<BlockType, string> = { text: "글", photo: "사진", pair: "사진 두 장", heading: "소제목", divider: "구분선" };
 
 /** 조각을 다루는 일들. 처음 만든 것이 계속 쓰여서, 바뀌지 않은 조각은 다시 그려지지 않는다. */
 export type BlockActions = {
@@ -28,6 +28,8 @@ export type BlockActions = {
   retryPhoto(id: string, upload: string): void;
   /** 서버의 사진이 화면에 보인다. 미리보기는 이제 필요 없다. */
   photoShown(id: string, upload: string): void;
+  /** 목록에 나올 대표 사진으로 삼는다. */
+  setCover(photoId: string): void;
   /** 단추나 화살표 키로 한 자리 옮긴다. pressed: 초점을 되돌려 놓을 곳 */
   moveBy(id: string, by: 1 | -1, pressed: HTMLElement): void;
   /** 끌어서 to번째 자리에 놓았다. */
@@ -35,6 +37,8 @@ export type BlockActions = {
   /** 지운다. 쓴 것이 있으면 먼저 묻는다. pressed: 지우지 않으면 초점이 돌아올 단추 */
   askRemove(id: string, pressed: HTMLElement): void;
   remove(id: string): void;
+  /** 지우지 않기로 했다. */
+  stopRemoving(): void;
 };
 
 /** 고른 사진이 갈 곳: 새 사진 조각으로 before 앞에, 또는 있는 조각의 index번째 자리에 */
@@ -43,7 +47,7 @@ type PhotoTarget = { before: string | null } | { id: string; index: number };
 export function useBlockActions(blocks: EditorBlock[], change: ChangePost, uploader: Uploader) {
   /** 마지막으로 쓰던 조각 */
   const [used, setUsed] = useState<string | null>(null);
-  /** 열린 끼워 넣기. 그 뒤에 오는 조각의 id이고, 맨 끝은 "end" */
+  /** 열린 끼워 넣기. 그 뒤에 오는 조각의 id */
   const [openPoint, setOpenPoint] = useState<string | null>(null);
   /** 지울지 묻고 있는 조각 */
   const [removing, setRemoving] = useState<string | null>(null);
@@ -61,6 +65,8 @@ export function useBlockActions(blocks: EditorBlock[], change: ChangePost, uploa
 
   const actions = useMemo<BlockActions>(() => {
     let photoTarget: PhotoTarget = { before: null };
+    /** 지울지 묻게 한 단추 */
+    let asker: HTMLElement | null = null;
 
     const indexOf = (id: string) => latest.current.findIndex((block) => block.id === id);
     const setBlocks = (edit: (current: EditorBlock[]) => EditorBlock[]) =>
@@ -110,7 +116,7 @@ export function useBlockActions(blocks: EditorBlock[], change: ChangePost, uploa
       add(added, before);
     }
 
-    /** 있는 조각의 자리에 넣는다. 빈 나란히에 여러 장을 고르면 두 자리를 모두 채운다. */
+    /** 있는 조각의 자리에 넣는다. 빈 두 장짜리에 여러 장을 고르면 두 자리를 모두 채운다. */
     function fillSlots(files: File[], { id, index }: { id: string; index: number }) {
       const block = latest.current[indexOf(id)];
       if (!block) return;
@@ -119,7 +125,7 @@ export function useBlockActions(blocks: EditorBlock[], change: ChangePost, uploa
       for (const place of places) forgetUpload(slots[place]!);
       const uploads = uploader.add(files.slice(0, places.length));
       flushSync(() => editSlots(id, (slot, place) => (places.includes(place) ? { id: null, upload: uploads[places.indexOf(place)]! } : slot)));
-      if (files.length > places.length) setNotice("나란히에는 두 장까지라서 앞의 두 장만 넣었어요");
+      if (files.length > places.length) setNotice("여기에는 두 장까지라서 앞의 두 장만 넣었어요");
       focusBlock(id, "grip");
     }
 
@@ -139,7 +145,8 @@ export function useBlockActions(blocks: EditorBlock[], change: ChangePost, uploa
         setUsed(neighbor?.id ?? null);
       });
       if (neighbor) focusBlock(neighbor.id, "grip");
-      else rootRef.current!.querySelector<HTMLElement>(".write-point-end > button")!.focus();
+      // 끝의 단추들과 폰의 단추 줄 가운데 지금 보이는 것
+      else [...rootRef.current!.querySelectorAll<HTMLElement>(":is(.adds, .bar) button")].find((button) => button.checkVisibility())!.focus();
     }
 
     return {
@@ -177,6 +184,7 @@ export function useBlockActions(blocks: EditorBlock[], change: ChangePost, uploa
         editSlots(id, (slot) => (slot.upload === upload ? { ...slot, upload: null } : slot));
         uploader.remove(upload);
       },
+      setCover: (photoId) => change({ coverPhotoId: photoId }),
       moveBy(id, by, pressed) {
         const to = indexOf(id) + by;
         if (to >= 0 && to < latest.current.length) move(id, to);
@@ -190,13 +198,16 @@ export function useBlockActions(blocks: EditorBlock[], change: ChangePost, uploa
       },
       askRemove(id, pressed) {
         if (isEmptyBlock(latest.current[indexOf(id)]!)) return remove(id);
-        // 사파리는 누른 단추에 초점을 주지 않아서, 묻는 창이 닫힐 때 돌아올 곳을 모른다.
-        pressed.focus();
+        asker = pressed;
         setRemoving(id);
       },
       remove,
+      stopRemoving() {
+        flushSync(() => setRemoving(null));
+        asker?.focus();
+      },
     };
   }, [change, uploader]);
 
-  return { actions, used, openPoint, removing, stopRemoving: () => setRemoving(null), notice, spoken, rootRef, fileRef };
+  return { actions, used, openPoint, removing, notice, hush: () => setNotice(""), spoken, rootRef, fileRef };
 }

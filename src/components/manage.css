@@ -1,94 +1,126 @@
-/* 관리 화면. 바탕과 머리는 블로그 목록(blog.css)의 것을 함께 쓴다. */
+/* 관리 화면. 글 화면과 같은 폭의 한 줄에 게시판 목록, 새 게시판, 소개 글이 있다. */
 
-.manage h1 {
-  margin-right: auto;
+.manage {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding: 0 20px 40px;
+  color: var(--ink);
+  background: var(--paper);
+  font-size: 15px;
+  letter-spacing: -0.01em;
 }
 
-.blog.manage .blog-head {
-  flex-wrap: nowrap;
+.manage a {
+  color: inherit;
 }
 
-.blog.manage .blog-links a {
-  display: grid;
-  place-items: center;
+/* 단추와 칸의 바탕. 묻는 창(confirm.css)의 단추에는 닿지 않는다. */
+.manage :where(main, .manage-leaving) button {
   min-width: 44px;
   min-height: 44px;
-  font-size: 14px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.manage :where(main, .manage-leaving) button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.manage :is(a, button, h2, input, textarea):focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* ---------- 머리 ---------- */
+
+.manage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 24px 0 30px;
+}
+
+.manage-head h1 {
+  margin: 0;
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.05em;
+}
+
+.manage-links a {
+  display: grid;
+  min-width: 44px;
+  min-height: 44px;
+  place-items: center;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.manage-links a:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 6px;
 }
 
 .manage fieldset {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
+  gap: 56px;
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
 
-.manage-panel {
-  padding: 16px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  border-radius: 22px;
-  background: rgba(255, 255, 255, 0.45);
-  backdrop-filter: blur(12px);
-}
-
 .manage-panel h2 {
-  margin: 0 4px 6px;
-  font-size: 17px;
+  width: fit-content;
+  margin: 0 0 6px;
+  font-size: 22px;
+  letter-spacing: -0.04em;
 }
 
 .manage-hint {
-  margin: 0 4px 12px;
-  color: var(--blog-sub);
-  font-size: 13px;
+  margin: 0 0 18px;
+  color: var(--soft);
+  font-size: 14px;
   line-height: 1.6;
 }
 
-.manage input[type="text"],
-.manage textarea {
+.manage :is(input[type="text"], textarea) {
   width: 100%;
   min-width: 0;
   min-height: 44px;
-  padding: 8px 12px;
-  border: 1px solid #7d93b3;
-  border-radius: 10px;
-  background: #fff;
-  color: var(--blog-fg);
+  margin: 0;
+  padding: 6px 0;
+  border: 0;
+  border-bottom: 4px solid var(--ink);
+  border-radius: 0;
+  color: inherit;
+  background: none;
   font: inherit;
   /* 16px보다 작으면 iOS가 입력할 때 화면을 확대한다. */
   font-size: 16px;
 }
 
-/* 브라우저의 기본 흐린 색은 흰 칸에서 4.5:1이 안 된다. */
 .manage input::placeholder {
-  color: var(--blog-sub);
-}
-
-.manage button {
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 14px;
-  border: 1px solid #b7c9e2;
-  border-radius: 12px;
-  background: #fff;
-  color: var(--blog-fg);
-  font: inherit;
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.manage button:disabled {
-  opacity: 0.55;
-  cursor: default;
+  color: var(--soft);
+  opacity: 1;
 }
 
 .manage button[type="submit"] {
-  border-color: transparent;
-  background: #1a62e6;
-  color: #fff;
-  font-weight: 700;
+  padding: 0 22px;
+  color: var(--paper);
+  background: var(--ink);
 }
 
 /* ---------- 게시판 줄 ---------- */
@@ -96,7 +128,7 @@
 .manage-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -109,16 +141,13 @@
   grid-template-areas: "handle up down name switch delete";
   column-gap: 6px;
   align-items: center;
-  padding: 6px;
-  border: 1px solid #fff;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.7);
+  padding: 4px 0;
+  background: var(--paper);
 }
 
 .manage-row[data-dragging] {
   z-index: 1;
-  background: #fff;
-  box-shadow: 0 14px 30px -12px rgba(30, 70, 130, 0.55);
+  outline: 4px solid var(--ink);
 }
 
 .manage .manage-handle {
@@ -126,35 +155,31 @@
   display: grid;
   place-items: center;
   padding: 0;
-  border-color: transparent;
-  background: none;
-  color: var(--blog-sub);
   cursor: grab;
   /* 손잡이에서 시작한 손가락만 끌기가 된다. 다른 곳에서는 화면이 움직인다. */
   touch-action: none;
 }
 
 .manage-handle svg {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
 }
 
-.manage-up {
+.manage .manage-up {
   grid-area: up;
 }
 
-.manage-down {
+.manage .manage-down {
   grid-area: down;
 }
 
-.manage .manage-up,
-.manage .manage-down {
+.manage :is(.manage-up, .manage-down) {
   padding: 0;
-  font-size: 18px;
+  font-size: 20px;
 }
 
 .manage button[aria-disabled="true"] {
-  color: #9aa9c0;
+  opacity: 0.45;
   cursor: default;
 }
 
@@ -168,16 +193,17 @@
 
 .manage .manage-delete {
   grid-area: delete;
-  color: #a81f1f;
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 .manage-switch {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   align-items: center;
   min-height: 44px;
-  padding: 0 4px;
-  font-size: 13px;
+  padding: 0 6px;
+  font-size: 14px;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -186,11 +212,13 @@
   appearance: none;
   position: relative;
   flex-shrink: 0;
-  width: 40px;
+  width: 42px;
   height: 24px;
   margin: 0;
-  border-radius: 999px;
-  background: #6b7f9e;
+  border: 4px solid var(--ink);
+  border-radius: 0;
+  color: inherit;
+  background: var(--paper);
   cursor: pointer;
 }
 
@@ -199,35 +227,33 @@
   position: absolute;
   top: 3px;
   left: 3px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #fff;
+  width: 10px;
+  height: 10px;
+  background: var(--ink);
   transition: translate 0.15s;
 }
 
 .manage-switch input:checked {
-  background: #1a62e6;
+  background: var(--ink);
 }
 
 .manage-switch input:checked::before {
-  translate: 16px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .manage-switch input::before {
-    transition: none;
-  }
+  background: var(--paper);
+  translate: 18px;
 }
 
 /* dnd-kit이 줄에 직접 적는 움직임도 끈다. */
 @media (prefers-reduced-motion: reduce) {
+  .manage-switch input::before {
+    transition: none;
+  }
+
   .manage-row {
     transition: none !important;
   }
 }
 
-/* ---------- 저장을 기다렸다가 나가기 ---------- */
+/* ---------- 저장을 기다렸다가 나가기, 알림 ---------- */
 
 .manage-leaving {
   display: flex;
@@ -235,37 +261,39 @@
   gap: 8px;
   align-items: center;
   justify-content: space-between;
-  margin: 0 0 12px;
+  margin: 0 0 24px;
   padding: 10px 14px;
-  border: 1px solid #fff;
-  border-radius: 14px;
-  background: #fff;
-  font-size: 14px;
+  border: 5px solid var(--ink);
+}
+
+.manage-leaving button {
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 .manage-problem {
   /* 줄 안에서는 마지막 줄 전체를, 만들기와 소개 글에서는 한 줄 전체를 쓴다. */
   grid-column: 1 / -1;
   width: 100%;
-  margin: 6px 4px 2px;
+  margin: 10px 0 4px;
+  padding: 8px 14px;
+  border: 5px solid var(--ink);
+  font-size: 14.5px;
+  font-weight: 600;
   line-height: 1.5;
-  color: #a81f1f;
-  font-size: 13.5px;
 }
 
-.blog.manage .manage-problem a {
+.manage-problem a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  margin-left: 6px;
-  color: #1450c0;
-  text-decoration: underline;
+  margin-left: 8px;
+  text-underline-offset: 4px;
 }
 
 .manage-gone {
-  margin: 0 4px 10px;
-  color: #a81f1f;
-  font-size: 13.5px;
+  margin: 0 0 14px;
+  font-weight: 600;
 }
 
 .manage-gone:empty {
@@ -277,9 +305,9 @@
 .manage-add {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 10px;
+  gap: 8px 14px;
   align-items: center;
-  margin-top: 14px;
+  margin-top: 22px;
 }
 
 .manage .manage-add input[type="text"] {
@@ -294,29 +322,32 @@
 .manage-intro textarea {
   display: block;
   resize: vertical;
-  line-height: 1.6;
+  line-height: 1.7;
 }
 
 .manage-intro > div {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-top: 8px;
-  color: var(--blog-sub);
-  font-size: 13px;
+  margin-top: 12px;
+}
+
+.manage-intro > div > span {
+  color: var(--soft);
+  font-size: 14px;
 }
 
 /* 아래쪽에 떠서, 어디를 보고 있든 저장됐는지 알 수 있다. */
 .manage-state {
   position: sticky;
-  bottom: 12px;
+  bottom: 16px;
   align-self: center;
-  margin: 10px 0 0;
-  padding: 7px 16px;
-  border-radius: 999px;
-  background: #10233f;
-  color: #fff;
-  font-size: 13px;
+  margin: 24px 0 0;
+  padding: 9px 18px;
+  color: var(--paper);
+  background: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
   pointer-events: none;
 }
 
@@ -324,58 +355,37 @@
   padding: 0;
 }
 
-/* ---------- 지울까 묻는 창 ---------- */
+/* ---------- 폭 ---------- */
 
-.manage-confirm {
-  width: min(340px, calc(100% - 36px));
-  padding: 24px;
-  border: 1px solid #fff;
-  border-radius: 20px;
-  background: #f4f8fd;
-  color: #10233f;
+@media (min-width: 768px) {
+  .manage {
+    /* 글 화면의 가운데 한 줄(post.css의 --m)과 같다. */
+    --m: clamp(560px, 50vw, 760px);
+    padding: 0 max(20px, (100% - var(--m)) / 2) 60px;
+  }
+
+  .manage-head {
+    padding: 48px 0 40px;
+  }
+
+  .manage-head h1 {
+    font-size: 44px;
+  }
 }
 
-.manage-confirm::backdrop {
-  background: rgba(0, 0, 0, 0.4);
-}
-
-.manage-confirm h2 {
-  margin: 0 0 8px;
-  font-size: 17px;
-}
-
-.manage-confirm p {
-  margin: 0;
-  font-size: 14px;
-}
-
-.manage-confirm div {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  margin-top: 18px;
-}
-
-.manage-confirm .danger {
-  border-color: transparent;
-  background: #c62f2f;
-  color: #fff;
-  font-weight: 700;
-}
-
-@media (max-width: 599.98px) {
-  /* 폰에서는 이름이 첫 줄을 차지하고 나머지가 아래 줄에 간다. */
+@media (max-width: 1240px) {
+  /* 폭이 모자라면 이름이 첫 줄을 차지하고 나머지가 아래 줄에 간다. */
   .manage-row {
     grid-template-columns: 44px 44px minmax(0, 1fr) auto;
     grid-template-areas:
       "handle name name name"
       "up down switch delete";
-    row-gap: 6px;
+    row-gap: 4px;
   }
 
   .manage-row .manage-switch {
     justify-self: end;
-    gap: 6px;
+    gap: 8px;
     padding: 0;
   }
 }

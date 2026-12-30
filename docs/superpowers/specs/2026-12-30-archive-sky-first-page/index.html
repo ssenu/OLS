@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OLS 첫 화면 시안</title>
+<meta name="claude:search" content="커플 기록 블로그 OLS의 첫 화면 디자인 시안이에요. 단추로 배경 세 가지(진짜 하늘, 빛의 결, 창가), 날씨, 시간, 필기체 글씨 네 가지, PC와 폰 화면을 바꿔 가며 비교해요. 움직이는 날씨 배경 위에 큰 필기체 제목과 유리 카드 모양의 지도가 놓여 있어요. Landing page mockup, weather background, design comparison.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Allura&family=Corinthia:wght@400;700&family=Mrs+Saint+Delafield&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;color-scheme:dark;background:#0e1420;font-family:"Pretendard Variable",Pretendard,"Malgun Gothic",sans-serif;overflow:hidden}
+body{display:flex;flex-direction:column;height:100dvh}
+#wrap{position:relative;flex:1;min-height:0;overflow:hidden}
+#stage.fit{position:absolute;left:50%;top:50%;width:var(--w);height:var(--h);transform:translate(-50%,-50%) scale(var(--k))}
+#stage{position:relative;overflow:hidden;width:100%;height:100%;color:var(--fg);--fg:#fff;--glass:rgba(255,255,255,.16);--bd:rgba(255,255,255,.38);--sh:rgba(8,20,45,.45);isolation:isolate;container-type:size}
+canvas{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.left{position:absolute;left:0;top:0;bottom:0;width:39%;padding:44px 30px 24px 46px;display:flex;flex-direction:column;transition:color 1s}
+h1{margin:0;font-weight:400;font-family:var(--script);font-size:calc(var(--fs)/12.8*1cqw);line-height:1;white-space:nowrap;text-shadow:0 6px 40px rgba(0,20,60,.18);margin-left:var(--ml,0)}
+.intro{margin:26px 0 24px;font-size:16px;line-height:1.8;text-shadow:0 1px 14px var(--ts)}
+.pill{display:inline-block;padding:12px 22px;border-radius:99px;border:1px solid var(--bd);background:var(--glass);backdrop-filter:blur(14px);font-weight:600;font-size:14px;align-self:flex-start}
+.rec{margin-top:auto;margin-right:0;border:1px solid var(--bd);background:var(--glass);backdrop-filter:blur(16px) saturate(1.2);border-radius:24px;padding:18px 20px 14px;transition:background 1s,border-color 1s}
+.rec b{font-size:12px;font-weight:600;opacity:.9}.rec div{display:flex;justify-content:space-between;padding:9px 0;font-size:14.5px}.rec div span{opacity:.85;font-size:12.5px}.rec small{opacity:.85;font-size:11px}
+.map{position:absolute;top:24px;right:24px;bottom:24px;left:calc(39% + 8px);border-radius:28px;border:1px solid var(--bd);padding:7px;background:var(--glass);backdrop-filter:blur(14px);box-shadow:0 34px 70px -28px var(--sh);transition:border-color 1s}
+.map .in{position:relative;height:100%;border-radius:21px;overflow:hidden;background:#b6d2ea url(map.jpg) 50% 42%/auto 122%;transition:filter 1s}
+.map .in::before{content:"";position:absolute;inset:0;background:var(--tint,transparent);mix-blend-mode:multiply;transition:background 1s}
+.pin{position:absolute;width:46px;height:46px;margin:-46px 0 0 -23px;border-radius:50% 50% 50% 6px;rotate:-45deg;border:3px solid #fff;box-shadow:0 6px 16px rgba(20,40,80,.35)}
+.card{position:absolute;left:50%;top:26%;width:208px;margin-left:-20px;background:rgba(255,255,255,.86);color:#10233f;border-radius:18px;padding:8px 8px 12px;box-shadow:0 20px 40px -14px rgba(20,40,80,.45);font-size:14px;font-weight:600}
+.card i{display:block;height:104px;border-radius:12px;margin-bottom:9px;background:linear-gradient(160deg,#7da7cf,#f3d9bd 60%,#e4a889)}.card small{display:block;font-weight:400;opacity:.75;margin-top:3px;font-size:12px}.card>*{margin-inline:2px}
+.phone{border-radius:38px;outline:8px solid #232b3b}
+.phone .left{width:100%;padding:16px 16px 14px;pointer-events:none}.phone h1{height:128px;display:grid;place-items:center;font-size:calc(var(--fs)*.6px);text-align:center;margin-left:0}
+.phone .intro,.phone .pill{display:none}.phone .rec{padding:14px 18px 10px;border-radius:24px}.phone .rec div:nth-of-type(n+2){display:none}
+.phone .map{left:14px;right:14px;top:158px;bottom:148px;padding:6px}.phone .map .in{background-size:auto 118%;background-position:51% 40%}.phone .card{width:170px;margin-left:-50px;top:30%}.phone .card i{height:78px}
+#say{margin:0;padding:11px 16px 0;color:#d9e1ee;font-size:14px;line-height:1.5;text-align:center;text-wrap:balance;word-break:keep-all}#say b{color:#fff}
+#bar{background:#0e1420;color:#d9e1ee;display:flex;flex-wrap:wrap;gap:6px 20px;align-items:center;justify-content:center;font-size:13px;padding:9px 12px 12px}
+#bar span{opacity:.6;margin-right:4px}#bar button{font:inherit;color:inherit;background:#1c2536;border:1px solid #2e3a51;border-radius:9px;padding:6px 11px;margin:0 2px;cursor:pointer}#bar button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#bar p{display:inline;margin:0}
+@media(max-width:760px){#bar{display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 8px;justify-content:stretch}#bar>div{display:contents}#bar span{align-self:center;margin:0}#bar p{margin:0;display:flex;gap:4px}#bar button{flex:1;margin:0;padding:8px 2px;font-size:12px;white-space:nowrap}#say{font-size:13px;padding-top:8px}}
+#bar button.on{background:#dfe9f8;color:#0e1a2e;border-color:#fff;font-weight:700}
+</style></head><body>
+<div id="wrap"><div id="stage"><canvas id="c"></canvas>
+<div class="map"><div class="in"><i class="pin" style="left:43%;top:27%;background:linear-gradient(#f0b48a,#c96f7a)"></i><i class="pin" style="left:70%;top:55%;background:linear-gradient(#8fb7dc,#4d79ab)"></i><i class="pin" style="left:36%;top:89%;background:linear-gradient(#9fd0c5,#4f8f8a)"></i>
+<div class="card"><i></i>노을 보러 간 날<small>예시 글 · 서울</small></div></div></div>
+<div class="left"><h1>OLS</h1><p class="intro">함께 걸은 날들을<br>지도 위에 하나씩 남겨요.</p><span class="pill">블로그 보기 →</span>
+<div class="rec"><b>최근 기록</b><div>노을 보러 간 날<span>12.27</span></div><div>비 오는 날의 전시회<span>12.20</span></div><div>첫눈<span>12.05</span></div><small>로그인 · 지도 OpenFreeMap © OpenMapTiles © OpenStreetMap · 날씨 Open-Meteo</small></div></div>
+</div></div>
+<p id="say"><b>배경과 글씨를 고르는 중이에요.</b> 단추를 눌러 비교해 보고, 마음에 드는 조합을 알려 주세요. 지금 조합: <b id="now"></b></p>
+<div id="bar"></div>
+<script id="fs" type="x-shader">
+precision highp float;
+uniform vec2 R;uniform float T,S,cover,rain,snow,night,sunA,sunset,ph;uniform vec3 c1,c2,c3,lit,shd,sc;uniform vec2 sp;
+float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+vec2 h2(vec2 p){float n=h1(p);return vec2(n,h1(p+n+7.1));}
+float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
+const mat2 M=mat2(.8,.6,-.6,.8);
+float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<6;i++){s+=a*ns(p);p=M*p*2.03+3.1;a*=.5;}return s;}
+float fb3(vec2 p){float a=.55,s=0.;for(int i=0;i<3;i++){s+=a*ns(p);p=M*p*2.+1.7;a*=.45;}return s;}
+vec3 scr(vec3 a,vec3 b){return 1.-(1.-clamp(a,0.,1.))*(1.-clamp(b,0.,1.));}
+vec3 grad(float y){vec3 b=mix(c3,c2,smoothstep(-.05,.5,y));return mix(b,c1,smoothstep(.38,1.05,y));}
+float starf(vec2 u,float s){vec2 g=u*s,i=floor(g),f=fract(g)-.5;vec2 r=h2(i);float m=step(.86,r.x);float d=length(f-(r-.5)*.7);return m*smoothstep(.055*(.4+r.y),.0,d)*(.55+.45*sin(T*(.6+r.y*1.6)+r.x*40.));}
+float streak(vec2 u,float s,float v){u.x+=u.y*.13;float cx=floor(u.x*s);float k=h1(vec2(cx,s));vec2 g=vec2(u.x*s,u.y*s*.05+T*v*(.85+.3*k)+k*17.);vec2 i=floor(g),f=fract(g);float r=h1(i+s);float w=smoothstep(.07,.0,abs(f.x-.5-(r-.5)*.5));return w*smoothstep(.0,.55,f.y)*smoothstep(.75,.55,f.y)*step(.5,r)*r*(.5+.5*ns(u*3.));}
+float flakes(vec2 u){float s=0.;for(int i=0;i<7;i++){float k=float(i);float z=3.2+k*2.1;vec2 g=u*z+vec2(sin(T*.25+k*1.7)*.35+k*3.3,T*(.22+.05*k)*(1.+z*.05));vec2 id=floor(g),f=fract(g)-.5;vec2 r=h2(id+k*11.);f-=(r-.5)*.55;float rad=mix(.09,.05,k/6.),bl=mix(.10,.025,k/6.);s+=step(.45,r.x)*smoothstep(rad+bl,rad-bl*.6,length(f))*mix(.34,.75,k/6.);}return s;}
+vec3 sky(vec2 u,float a){
+ float y=u.y;vec3 col=grad(y);vec2 q=vec2((u.x-.5)*a,y);vec2 sv=vec2((sp.x-.5)*a,sp.y);float d=distance(q,sv);
+ col=scr(col,sc*sunA*(.95*exp(-d*11.)+.36*exp(-d*3.4)+.13*exp(-d*1.2)));
+ col=mix(col,sc,sunset*.38*exp(-pow(max(y-.02,0.)*3.1,2.))*smoothstep(1.5,.0,abs(q.x-sv.x)));
+ if(night>.01){float st=starf(q,16.)+.8*starf(q+3.3,27.)+.6*starf(q+8.,45.);float mw=fb3(M*q*2.2+4.);col+=night*(1.-cover)*(st*smoothstep(.05,.5,y)*vec3(.92,.95,1.)+vec3(.10,.12,.22)*pow(mw,3.)*1.6*exp(-pow((q.x*.7+q.y-.62)*2.4,2.)));
+  float md=distance(q,sv);col+=night*(1.-cover*.9)*(vec3(1.,.96,.86)*smoothstep(.030,.027,md)*(.9+.1*ns(q*60.))+vec3(.55,.62,.85)*(.42*exp(-md*9.)+.18*exp(-md*2.6)));}
+ float dn=y+.16;vec2 p=vec2(q.x,1.)/dn*.50;p.x+=T*.012;p.y+=T*.004;
+ vec2 wv=vec2(fb3(p*1.3+2.),fb3(p*1.3+7.));float n=fbm(p*1.55+wv*.75);
+ vec2 ld=normalize(sv-q+.0001);float n2=fbm(p*1.55+wv*.75+vec2(ld.x,-ld.y)*.13);
+ float th=mix(.70,.20,cover);float den=smoothstep(th,th+.15,n);float li=clamp(.50+(n-n2)*5.2-(n-th)*.55+.12,0.,1.);
+ vec3 cc=mix(shd,lit,li);cc=scr(cc,sc*sunA*.34*exp(-d*2.6)*(1.-den*.5));cc=mix(cc,mix(cc,sc,.5),sunset*exp(-d*1.9)*(.35+.65*li));
+ float hz=smoothstep(.0,.30,y);cc=mix(grad(y),cc,hz);col=mix(col,cc,den*mix(.92,.97,cover)*mix(.35,1.,hz));
+ float ci=fbm(vec2(q.x*1.1+q.y*.9+T*.006,q.y*5.2-q.x*1.3)+3.);col=mix(col,lit,smoothstep(.52,.92,ci)*.34*(1.-cover)*(1.-night*.75)*smoothstep(.15,.6,y));
+ return col;}
+vec3 silk(vec2 u,float a,float amp){vec2 p=vec2((u.x-.5)*a,u.y-.5)*1.05;float t=T*.035;vec2 q=vec2(fb3(p+t),fb3(p+vec2(5.2,1.3)-t*.8));vec2 r=vec2(fb3(p+2.4*q+vec2(1.7,9.2)+t*.6),fb3(p+2.4*q+vec2(8.3,2.8)-t*.5));float f=fb3(p*1.1+2.6*r);
+ float y=u.y+(f-.5)*.95*amp+(q.x-.5)*.35*amp;vec3 col=grad(clamp(y,-.1,1.1));
+ float sh=.5+.5*sin(f*15.+r.x*7.);col=mix(col,lit,pow(sh,4.)*.20*amp);col*=1.-pow(1.-sh,4.)*.20*amp;
+ vec2 q2=vec2((u.x-sp.x)*a,u.y-sp.y);col=scr(col,sc*(sunA*.38+sunset*.10)*exp(-length(q2)*2.4));return col;}
+vec3 outside(vec2 u,float a){vec3 col=silk(u,a,.55);vec2 q=vec2(u.x*a,u.y);float dk=max(max(rain*.8,night*1.15),sunset*.5);
+ for(int k=0;k<3;k++){float z=2.2+float(k)*1.5;vec2 g=q*z+float(k)*4.7;vec2 i=floor(g),f=fract(g)-.5;vec2 r=h2(i+float(k)*3.);f-=(r-.5)*.45;float e=smoothstep(.25+.1*r.y,.22+.1*r.y,length(f));float ring=.75+.25*smoothstep(.12,.3,length(f));vec3 bc=mix(vec3(1.,.72,.42),mix(vec3(1.,.86,.66),vec3(.62,.78,1.),step(.6,r.y)),step(.4,r.x));
+  float low=smoothstep(.72,.05,u.y);col=scr(col,bc*e*ring*step(.46,r.x)*dk*low*(.40+.12*sin(T*.3+r.y*30.)));}
+ return col;}
+vec3 drops(vec2 u,float a){vec2 q=vec2(u.x*a,u.y);vec2 n=vec2(0.);float m=0.;
+ for(int k=0;k<2;k++){float z=16.+float(k)*13.;vec2 g=q*z+float(k)*9.1;vec2 i=floor(g),f=fract(g)-.5;vec2 r=h2(i+float(k));f-=(r-.5)*.6;float life=fract(T*.03*(1.+r.y)+r.x*9.);float rad=.24*r.y*smoothstep(0.,.08,life)*smoothstep(1.,.75,life);float d=length(f*vec2(1.,.86));float w=smoothstep(rad,rad*.45,d)*step(.02,rad);n+=f*w*5.;m=max(m,w);}
+ float z=7.5;vec2 g=vec2(q.x*z,q.y*z*.30);float cx=floor(g.x);float k=h1(vec2(cx,3.));g.y+=T*(.045+.06*k)+k*9.;vec2 i=floor(g),f=fract(g);vec2 r=h2(i+2.);float wob=sin(q.y*17.+k*20.)*.05;float x=f.x-.5-(r.x-.5)*.5-wob;float hy=.25+.12*sin(T*.7+r.y*20.);vec2 dv=vec2(x,(f.y-hy)*3.1);float hd=smoothstep(.13,.05,length(dv))*step(.35,r.y);n+=dv*hd*7.;m=max(m,hd);
+ float tr=smoothstep(.07,.02,abs(x))*smoothstep(hy,hy+.05,f.y)*smoothstep(1.,.45,f.y)*step(.35,r.y);n+=vec2(x,0.)*tr*3.;return vec3(n,max(m,tr*.6));}
+void main(){vec2 u=gl_FragCoord.xy/R;float a=R.x/R.y;vec3 col;vec2 q=vec2(u.x*a,u.y);
+ if(S<.5){col=sky(u,a);col=mix(col,c3*1.02,(rain*.42+snow*.30)*smoothstep(.62,-.05,u.y));
+  if(rain>.01){float s=streak(q,42.,2.2)*.34+streak(q+3.,74.,2.6)*.30+streak(q+7.,130.,3.0)*.24;col+=rain*s*mix(vec3(.62,.70,.80),vec3(.45,.52,.64),night);}
+  if(snow>.01)col=mix(col,vec3(1.),clamp(flakes(q),0.,1.)*snow*mix(.86,.72,night));}
+ else if(S<1.5){col=silk(u,a,1.);
+  if(rain>.01){float v=ns(vec2(q.x*85.+q.y*9.,q.y*1.3+T*1.3))*ns(vec2(q.x*37.+q.y*4.,q.y*.8+T*.9));col+=rain*(pow(v,2.4))*.55*mix(vec3(.75,.84,.95),lit,.4);}
+  if(snow>.01)col=mix(col,vec3(1.),clamp(flakes(q*.8),0.,1.)*snow*.42);
+  if(night>.01)col+=night*(1.-cover)*(starf(q,20.)+.7*starf(q+4.,38.))*.55;}
+ else{vec3 dr=rain>.01?drops(u,a)*rain:vec3(0.);vec2 uu=u+vec2(-dr.x/a,-dr.y)*.42;col=outside(uu,a);float fog=(1.-dr.z);col=mix(col,mix(col,vec3(dot(col,vec3(.33)))+.04,.14),rain*fog);col=scr(col,vec3(.75,.85,1.)*rain*dr.z*(.10+.55*clamp(dr.y*.55,0.,1.)));col*=1.-rain*dr.z*.35*clamp(-dr.y*.6,0.,1.);
+  float bm=1.-night;if(rain<.99){vec2 b=vec2(q.x*.86+q.y*.5,q.x*-.5+q.y*.86);float w=mix(.35,1.,smoothstep(.0,.16,abs(fract(b.y*1.7+.18)-.5))*smoothstep(.0,.12,abs(fract(b.x*1.05+.1)-.5)));float lf=smoothstep(.40,.56,fb3(b*3.1+vec2(sin(T*.22)*.18,cos(T*.17)*.12)));float beam=w*mix(.45,1.,lf)*smoothstep(1.5,.2,distance(u,sp));col=scr(col,(1.-rain)*(1.-snow*.6)*bm*(1.-cover*.65)*beam*mix(sc,vec3(1.),.1)*.58);}
+  if(snow>.01){col=mix(col,vec3(1.),clamp(flakes(q*.75),0.,1.)*snow*.5);float e=min(min(u.x,1.-u.x)*a,min(u.y,1.-u.y));float fr=smoothstep(.20,.0,e-.13*fbm(q*7.)+.05*fbm(q*34.));col=mix(col,mix(vec3(.93,.96,1.),lit,.3),fr*snow*(.35+.45*fbm(q*46.))*mix(1.,.45,night));}
+  if(night>.01)col+=night*(1.-cover)*starf(q,18.)*.4;}
+ col*=1.-.16*pow(length((u-.5)*vec2(1.05,1.)),2.2)*2.;col+=(h1(gl_FragCoord.xy+fract(T)*91.)-.5)*.022;gl_FragColor=vec4(col,1.);}
+</script>
+<script>
+const hex=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)/255);
+// 색: 위, 가운데, 지평선, 구름 밝은 곳, 구름 그늘, 빛
+const P={day:{clear:["#2a66a6","#74a9d6","#e3eef2","#ffffff","#b9cbdd","#fff0cf"],partly:["#3a73ae","#86b2d8","#e9eff0","#ffffff","#a3b7cc","#ffeecb"],cloudy:["#66788c","#94a3b2","#cfd6da","#dfe4e8","#7f8e9e","#f2efe6"],rain:["#33445a","#566a7d","#93a2ad","#8796a5","#3c4c5e","#cfd8de"],snow:["#8497ab","#b7c4d1","#eef2f5","#f6f8fa","#a5b4c3","#fffaf0"]},
+sunset:{clear:["#2e3c74","#b9718c","#ffc48c","#ffd9b8","#8a5a86","#ffb36b"],partly:["#33417a","#b57490","#fbbd8f","#ffcfae","#775382","#ffad6e"],cloudy:["#4a4c68","#8c7488","#d8ac98","#d3a79c","#5c5470","#f0b48c"],rain:["#2d3049","#5e5468","#a58684","#8a7482","#383750","#d9a48e"],snow:["#5a5c7e","#a08ea6","#e8c8bf","#f0d6d0","#79708f","#ffd2b0"]},
+night:{clear:["#050a1c","#0f1c42","#2f4272","#5b6d9c","#141f40","#cdd8ff"],partly:["#070c1f","#142044","#35466f","#5f6f98","#131c38","#cdd8ff"],cloudy:["#0d121e","#1e2636","#3d485a","#475267","#141a27","#8fa0c0"],rain:["#080c16","#172131","#33425a","#3a475c","#0d131f","#8fa0c0"],snow:["#131a2c","#2a3650","#5a6984","#66748f","#1a2236","#b8c6e6"]}};
+const COV={clear:.12,partly:.60,cloudy:.98,rain:1,snow:.95};
+const st={bg:"0",w:"clear",t:"sunset",f:"1",v:innerWidth<760?"phone":"pc"};
+const FONTS=[["'Great Vibes'",184,"-6px"],["Allura",246,"-6px"],["Corinthia",238,"-2px"],["'Mrs Saint Delafield'",176,"0px"]];
+const groups=[["bg","배경",[["0","A 진짜 하늘"],["1","B 빛의 결"],["2","C 창가"]]],["w","날씨",[["clear","맑음"],["partly","구름 조금"],["cloudy","흐림"],["rain","비"],["snow","눈"]]],["t","시간",[["day","낮"],["sunset","노을"],["night","밤"]]],["f","글씨",[["0","1"],["1","2"],["2","3"],["3","4"]]],["v","화면",[["pc","PC"],["phone","폰"]]]];
+const q=new URLSearchParams(location.search);for(const k in st)if(q.get(k))st[k]=q.get(k);
+const bar=document.getElementById("bar"),stage=document.getElementById("stage");
+for(const[k,n,o]of groups){const d=document.createElement("div");d.innerHTML=`<span>${n}</span><p></p>`;for(const[v,l]of o){const b=document.createElement("button");b.textContent=l;b.dataset.k=k;b.dataset.v=v;b.onclick=()=>{st[k]=v;apply()};d.lastChild.append(b)}bar.append(d)}
+const cv=document.getElementById("c"),gl=cv.getContext("webgl",{antialias:false}),still=matchMedia("(prefers-reduced-motion: reduce)");
+if(!gl){stage.style.background="linear-gradient(#2e3c74,#b9718c,#ffc48c)";document.getElementById("say").textContent="이 기기에서는 움직이는 배경을 그릴 수 없어요. 다른 브라우저로 열어 주세요."}
+const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(o));return o};
+const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,"attribute vec2 p;void main(){gl_Position=vec4(p,0,1);}"));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,document.getElementById("fs").textContent));gl.linkProgram(pr);gl.useProgram(pr);
+gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.bindAttribLocation(pr,0,"p");gl.vertexAttribPointer(gl.getAttribLocation(pr,"p"),2,gl.FLOAT,false,0,0);
+const U={};const loc=n=>U[n]??=gl.getUniformLocation(pr,n);
+let cur=null,goal=null;
+function target(){const c=P[st.t][st.w].map(hex),n=st.t==="night",ph=st.v==="phone",fair=st.w==="clear"?1:st.w==="partly"?.8:0;return[...c.flat(),COV[st.w],+(st.w==="rain"),+(st.w==="snow"),+n,n?0:st.t==="day"?fair*.75:fair*.95,st.t==="sunset"?(fair?1:.35):0,...(n?(ph?[.86,.94]:[.325,.55]):st.t==="day"?(ph?[.85,.98]:[.36,.96]):(ph?[.7,.16]:[.30,.24]))]}
+function apply(){goal=target();cur??=goal.slice();stage.classList.toggle("phone",st.v==="phone");const[f,s,m]=FONTS[+st.f];stage.style.setProperty("--script",f);stage.style.setProperty("--fs",s);stage.style.setProperty("--ml",m);
+ const navy=st.t==="day"&&(st.w==="snow"||st.w==="cloudy");const set=(k,v)=>stage.style.setProperty(k,v);set("--fg",navy?"#12253f":"#fff");set("--glass",navy?"rgba(255,255,255,.34)":st.t==="day"&&st.w!=="rain"?"rgba(24,62,108,.30)":"rgba(12,20,44,.34)");set("--bd",navy?"rgba(255,255,255,.75)":"rgba(255,255,255,.34)");set("--ts",navy?"rgba(255,255,255,.5)":"rgba(8,24,60,.55)");
+ set("--tint",st.t==="night"?"#8fa3d6":st.w==="rain"||st.w==="cloudy"?"#dfe5ec":st.t==="sunset"?"#fbe9dc":"transparent");if(st.t==="sunset")set("--glass","rgba(52,26,56,.30)");
+ for(const b of bar.querySelectorAll("button")){const on=st[b.dataset.k]===b.dataset.v;b.classList.toggle("on",on);b.setAttribute("aria-pressed",on)}
+ const L=k=>groups.find(g=>g[0]===k)[2].find(o=>o[0]===st[k])[1];document.getElementById("now").textContent=`${L("bg")} · 글씨 ${L("f")}`;size()}
+// 폰 시안과 좁은 창의 PC 시안은 정해진 크기로 그려서 통째로 줄인다
+function size(){const w=stage.parentNode,W=w.clientWidth,H=w.clientHeight,box=st.v==="phone"?[390,780,18]:W<1000?[1180,738,0]:null;stage.classList.toggle("fit",!!box);
+ if(box){stage.style.setProperty("--w",box[0]+"px");stage.style.setProperty("--h",box[1]+"px");stage.style.setProperty("--k",Math.min(st.v==="phone"?1:9,(W-box[2])/box[0],(H-box[2])/box[1]))}
+ const r={width:stage.offsetWidth,height:stage.offsetHeight},k=Math.min(1,1400/Math.max(r.width,r.height))*(st.v==="phone"?1.5:.85);cv.width=r.width*k;cv.height=r.height*k;gl.viewport(0,0,cv.width,cv.height)}
+addEventListener("resize",size);const t0=performance.now()-4e4;
+function frame(now){for(let i=0;i<cur.length;i++)cur[i]+=(goal[i]-cur[i])*.045;const v=cur;["c1","c2","c3","lit","shd","sc"].forEach((n,i)=>gl.uniform3fv(loc(n),v.slice(i*3,i*3+3)));["cover","rain","snow","night","sunA","sunset"].forEach((n,i)=>gl.uniform1f(loc(n),v[18+i]));gl.uniform2f(loc("sp"),v[24],v[25]);gl.uniform2f(loc("R"),cv.width,cv.height);gl.uniform1f(loc("T"),still.matches?40:(now-t0)/1000);gl.uniform1f(loc("S"),+st.bg);gl.drawArrays(gl.TRIANGLES,0,3);requestAnimationFrame(frame)}
+apply();requestAnimationFrame(frame);
+</script></body></html>

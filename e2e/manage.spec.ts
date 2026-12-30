@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Locator, type Page, type Request, type Route } from "@playwright/test";
 import { openDb } from "../src/server/db";
-import { login, mockBrowserServices, resetData, writer } from "./helpers";
+import { expectThick, login, mockBrowserServices, resetData, writer } from "./helpers";
 
 let pageErrors: Error[];
 test.beforeEach(async ({ page }) => {
@@ -30,8 +30,7 @@ const saveState = (page: Page) => behind(page).locator(".manage-state");
 const alerts = (page: Page) => behind(page).getByRole("alert");
 const dialog = (page: Page) => page.getByRole("dialog");
 const link = (page: Page, name: string) => behind(page).getByRole("link", { name, exact: true });
-const tabs = (page: Page) => behind(page).getByRole("navigation", { name: "게시판" }).getByRole("link");
-const pins = (page: Page) => page.locator(".map-pin");
+const tabs = (page: Page) => behind(page).getByRole("navigation", { name: "게시판" }).locator('a[href="/"], a[href^="/?board="]');
 
 /** 화면에 보이는 게시판 이름을 위에서부터 */
 const names = (page: Page) => rows(page).locator("input[type=text]").evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
@@ -112,9 +111,9 @@ async function holdWrites(page: Page) {
 
 // ---------- 게시판 ----------
 
-test("게시판을 만들고(핀 끔), 이름을 바꾸고, 순서를 옮기면 블로그 탭에 그대로", async ({ page }) => {
+test("게시판을 만들고(핀 끔), 이름을 바꾸고, 순서를 옮기면 첫 화면의 게시판에 그대로", async ({ page }) => {
   await login(page);
-  await page.goto("/blog");
+  await page.goto("/");
   await link(page, "관리").click();
   await expect(behind(page).getByRole("heading", { level: 1, name: "관리" })).toBeVisible();
   await expect(page).toHaveTitle("OLS · 관리");
@@ -148,61 +147,15 @@ test("게시판을 만들고(핀 끔), 이름을 바꾸고, 순서를 옮기면 
   await expectNames(page, ["데이트", "나들이", "하루"]);
   expect(serverNames()).toEqual(["데이트", "나들이", "하루"]);
 
-  await link(page, "블로그").click();
+  await link(page, "첫 화면").click();
   await expect(tabs(page)).toHaveText(["전체", "데이트", "나들이", "하루"]);
 
   // 다시 바꾸고 링크로 돌아가도 옛 탭이 남지 않는다.
   await link(page, "관리").click();
   await button(page, "데이트 아래로").click();
   await expectSaved(page);
-  await link(page, "블로그").click();
+  await link(page, "첫 화면").click();
   await expect(tabs(page)).toHaveText(["전체", "나들이", "데이트", "하루"]);
-});
-
-test("핀을 끄면 지도에서 빠지고, 다시 켜면 장소 있는 글만 돌아온다", async ({ page }) => {
-  const { savePost, dailyBoard } = await writer(page);
-  await savePost({ title: "성수 글", date: "2026-12-20", place: { name: "성수", lat: 37.5447, lng: 127.0586 } });
-  await savePost({ boardId: dailyBoard, title: "부산 글", date: "2026-01-17", place: { name: "해운대", lat: 35.1587, lng: 129.1604 } });
-  await savePost({ boardId: dailyBoard, title: "장소 없는 글", place: null });
-  const busan = behind(page).getByRole("button", { name: "부산 글, 2026.01.17", exact: true });
-
-  await page.goto("/blog");
-  await link(page, "지도로").click();
-  await expect(pins(page)).toHaveCount(1);
-  await page.goto("/blog");
-  await link(page, "관리").click();
-  await expect(behind(page).getByText("켜면 이 게시판의 글이 지도에 핀으로 보여요. 장소가 없는 글은 보이지 않아요.")).toBeVisible();
-
-  await pinSwitch(row(page, "일상")).click();
-  await expectSaved(page);
-  await expect(pinSwitch(row(page, "일상"))).toBeChecked();
-  await link(page, "지도").click();
-  await expect(pins(page)).toHaveCount(2);
-  await expect(busan).toBeAttached();
-
-  await page.goto("/blog");
-  await link(page, "관리").click();
-  await pinSwitch(row(page, "일상")).click();
-  await expectSaved(page);
-  await link(page, "지도").click();
-  await expect(page.locator(".maplibregl-canvas")).toBeVisible();
-  await expect(pins(page)).toHaveCount(1);
-  await expect(busan).toHaveCount(0);
-});
-
-test("지도로 돌아가는 링크만 눌러도 핀이 새로 그려진다", async ({ page }) => {
-  const { savePost } = await writer(page);
-  await savePost({ title: "성수 글" });
-  await page.goto("/blog");
-  await link(page, "지도로").click();
-  await expect(pins(page)).toHaveCount(1);
-  await page.goBack();
-  await link(page, "관리").click();
-  await pinSwitch(row(page, "데이트")).click();
-  await expectSaved(page);
-  await link(page, "지도").click();
-  await expect(page.locator(".maplibregl-canvas")).toBeVisible();
-  await expect(pins(page)).toHaveCount(0);
 });
 
 test("글이 있는 게시판은 '글 3개가 있어서 지울 수 없어요'", async ({ page }) => {
@@ -309,7 +262,7 @@ test("이름의 HTML 글자는 글자 그대로 보인다", async ({ page }) => 
   await button(page, `${name} 삭제`).click();
   await expect(dialog(page)).toContainText(name);
   await dialog(page).getByRole("button", { name: "취소" }).click();
-  await link(page, "블로그").click();
+  await link(page, "첫 화면").click();
   await expect(tabs(page).last()).toHaveText(name);
   expect(await behind(page).locator("nav b").count()).toBe(0);
 });
@@ -618,9 +571,9 @@ test("저장하는 동안 나갔다가 돌아와도, 저장이 끝나면 그대�
   const held = await holdWrites(page);
   await pinSwitch(row(page, "일상")).click();
   await button(page, "일상 위로").click();
-  await link(page, "블로그").click();
+  await link(page, "첫 화면").click();
   await button(page, "기다리지 않고 나가기").click();
-  await expect(page).toHaveURL(/\/blog$/);
+  await expect(page).toHaveURL("/");
   await link(page, "관리").click();
   await expect(button(page, "만들기")).toBeEnabled();
   for (let n = 0; n < 2; n++) {
@@ -747,26 +700,26 @@ test("링크를 누르면 저장이 끝난 뒤에 옮겨 간다", async ({ page 
   await open(page);
   const held = await holdWrites(page);
   await nameField(row(page, "일상")).fill("하루");
-  await link(page, "블로그").click();
+  await link(page, "첫 화면").click();
   await expect(behind(page).locator(".manage-leaving")).toContainText("저장이 끝나면 옮겨 갈게요");
   await expect(page).toHaveURL(/\/manage$/);
   await expect.poll(() => held.length).toBe(1);
   await held[0]!.continue();
-  await expect(page).toHaveURL(/\/blog$/);
+  await expect(page).toHaveURL("/");
   await expect(tabs(page)).toHaveText(["전체", "데이트", "하루"]);
 });
 
 test("저장이 거절되면 링크를 눌러도 남아서 알리고, 그 칸에 초점을 준다", async ({ page }) => {
   await open(page);
   await nameField(row(page, "일상")).fill("데이트");
-  await link(page, "지도").click();
+  await link(page, "첫 화면").click();
   await expect(row(page, "일상").getByRole("alert")).toHaveText("같은 이름의 게시판이 있어요");
   await expect(nameField(row(page, "일상"))).toBeFocused();
   await expect(page).toHaveURL(/\/manage$/);
   await expect(behind(page).locator(".manage-leaving")).toBeHidden();
   // 알림을 보고 다시 누르면 나간다.
-  await link(page, "블로그").click();
-  await expect(page).toHaveURL(/\/blog$/);
+  await link(page, "첫 화면").click();
+  await expect(page).toHaveURL("/");
 });
 
 // ---------- 알림 ----------
@@ -855,7 +808,7 @@ test("만드는 동안 켠 다음 게시판의 스위치는 그대로 둔다", a
 test("링크를 누르고 있는 사이에 거절당하면, 나가지 않고 알린다", async ({ page }) => {
   await open(page);
   await nameField(row(page, "일상")).fill("데이트");
-  const box = (await link(page, "블로그").boundingBox())!;
+  const box = (await link(page, "첫 화면").boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   const answered = page.waitForResponse((res) => isWrite(new URL(res.url())));
   await page.mouse.down();
@@ -866,14 +819,14 @@ test("링크를 누르고 있는 사이에 거절당하면, 나가지 않고 알
   await expect(nameField(row(page, "일상"))).toBeFocused();
   await expect(page).toHaveURL(/\/manage$/);
   // 알림을 본 뒤에 다시 누르면 나간다.
-  await link(page, "블로그").click({ delay: 100 });
-  await expect(page).toHaveURL(/\/blog$/);
+  await link(page, "첫 화면").click({ delay: 100 });
+  await expect(page).toHaveURL("/");
 });
 
 test("링크를 천천히 눌러도 거절을 놓치지 않는다", async ({ page }) => {
   await open(page);
   await nameField(row(page, "일상")).fill("데이트");
-  await link(page, "지도").click({ delay: 100 });
+  await link(page, "첫 화면").click({ delay: 100 });
   await expect(row(page, "일상").getByRole("alert")).toHaveText("같은 이름의 게시판이 있어요");
   await expect(page).toHaveURL(/\/manage$/);
 });
@@ -886,12 +839,12 @@ test("거절된 것을 다시 저장해서 됐으면, 그사이에 누른 링크
   await field.press("Enter");
   await field.fill("하루");
   await field.press("Enter");
-  await link(page, "블로그").click();
+  await link(page, "첫 화면").click();
   for (let n = 0; n < 2; n++) {
     await expect.poll(() => held.length).toBe(n + 1);
     await held[n]!.continue();
   }
-  await expect(page).toHaveURL(/\/blog$/);
+  await expect(page).toHaveURL("/");
 });
 
 test("누름이 끝나지 않아도, 키를 누르거나 창을 떠나면 알림이 보인다", async ({ page }) => {
@@ -1145,8 +1098,7 @@ test("동작 줄이기를 켜면 줄이 미끄러지지 않고, 손잡이의 설
 test("소개 글을 고치면 첫 화면에 보인다", async ({ page }) => {
   await login(page);
   await page.goto("/");
-  await expect(behind(page).locator(".landing-intro")).toContainText("함께 걸은 날들을");
-  await page.goto("/blog");
+  await expect(behind(page).locator(".intro")).toContainText("함께 걸은 날들을");
   await link(page, "관리").click();
   await expect(intro(page)).toHaveValue("함께 걸은 날들을\n지도 위에 하나씩 남겨요.");
   const text = "<i>우리</i>의 기록\n둘째 줄";
@@ -1154,9 +1106,9 @@ test("소개 글을 고치면 첫 화면에 보인다", async ({ page }) => {
   await expect(behind(page).getByText(`${text.length}/200`)).toBeVisible();
   await button(page, "저장").click();
   await expectSaved(page);
-  await link(page, "지도").click();
-  // 폰에서는 닫힌 시트 안에 있어서 보이는 글이 아니라 담긴 글을 본다.
-  await expect.poll(() => behind(page).locator(".landing-intro").textContent()).toBe(text);
+  await link(page, "첫 화면").click();
+  // 줄바꿈도 그대로 보인다.
+  await expect.poll(() => behind(page).locator(".intro").innerText()).toBe(text);
 
   await page.goto("/manage");
   await intro(page).fill("가".repeat(210));
@@ -1165,6 +1117,23 @@ test("소개 글을 고치면 첫 화면에 보인다", async ({ page }) => {
 });
 
 // ---------- 들어가기, 모양 ----------
+
+test("관리: 글 화면과 같은 폭의 한 줄에 있고, 묻는 창은 굵은 검은 테두리다", async ({ page }) => {
+  const { savePost } = await writer(page);
+  const id = await savePost({ blocks: [{ id: "1", type: "text", runs: [{ text: "바다를 봤다." }] }] });
+  await page.goto(`/post/${id}`);
+  const text = (await page.locator(".post .text").boundingBox())!;
+  await open(page, "여행");
+  for (const panel of await behind(page).locator(".manage-panel").all()) {
+    const box = (await panel.boundingBox())!;
+    expect(Math.abs(box.width - text.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(box.x * 2 + box.width - (await page.evaluate(() => document.documentElement.clientWidth)))).toBeLessThanOrEqual(1);
+  }
+  await expect(nameField(row(page, "여행"))).toHaveCSS("border-bottom-width", "4px");
+  await expect(addForm(page).getByRole("button", { name: "만들기" })).toHaveCSS("background-color", "rgb(0, 0, 0)");
+  await button(page, "여행 삭제").click();
+  await expectThick(dialog(page));
+});
 
 test("로그인하지 않으면 로그인으로", async ({ page }) => {
   await page.goto("/manage");
@@ -1189,7 +1158,7 @@ test("360px에서 넘치지 않고, 누를 곳은 44px, 입력 글자는 16px �
 
   const targets = root.locator("button, a, input[type=text], textarea, .manage-switch");
   for (const target of await targets.all()) {
-    if (!(await target.isVisible()) || (await target.evaluate((element) => !!element.closest(".blog-foot")))) continue;
+    if (!(await target.isVisible())) continue;
     const box = (await target.boundingBox())!;
     expect.soft(box.height, await target.evaluate((element) => element.outerHTML.slice(0, 80))).toBeGreaterThanOrEqual(44);
     expect.soft(box.width, await target.evaluate((element) => element.outerHTML.slice(0, 80))).toBeGreaterThanOrEqual(44);

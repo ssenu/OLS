@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   chooseWeather,
+  cutTo,
   fillWeather,
   infoProblems,
   isStaleWeather,
@@ -30,6 +31,30 @@ const post = (change: Partial<PostState> = {}): PostState => ({ ...startPost({ i
 const after = (before: PostState, patch: Partial<PostState>): PostState => ({ ...before, ...patch });
 const problems = (state: PostState) => infoProblems(state, boards, TODAY).map(({ field, reason }) => [field, reason]);
 const fields = (state: PostState) => infoProblems(state, boards, TODAY).map(({ field }) => field);
+
+describe("노래의 두 끝", () => {
+  test("10초보다 좁히지 못한다", () => {
+    expect(cutTo({ start: 42, end: 137 }, "start", 135, 253)).toEqual({ start: 127, end: 137 });
+    expect(cutTo({ start: 42, end: 137 }, "end", 43, 253)).toEqual({ start: 42, end: 52 });
+    expect(cutTo({ start: null, end: null }, "start", 250, 253)).toEqual({ start: 243, end: null });
+    expect(cutTo({ start: null, end: 137 }, "end", 0, 253)).toEqual({ start: null, end: 10 });
+  });
+
+  test("처음과 끝에 닿으면 안 정한 것", () => {
+    expect(cutTo({ start: 42, end: null }, "start", 0, 253)).toEqual({ start: null, end: null });
+    expect(cutTo({ start: 42, end: 137 }, "start", -5, 253)).toEqual({ start: null, end: 137 });
+    expect(cutTo({ start: 42, end: 137 }, "end", 400, 253)).toEqual({ start: 42, end: null });
+    expect(cutTo({ start: 42, end: 137 }, "end", 253, 253)).toEqual({ start: 42, end: null });
+  });
+
+  test("초는 정수", () => expect(cutTo({ start: null, end: null }, "start", 12.6, 253).start).toBe(13));
+
+  test("곡보다 길게 적어 둔 끝이나 10초도 안 되는 곡에서도 곡 밖으로 나가지 않는다", () => {
+    expect(cutTo({ start: null, end: 900 }, "start", 800, 253)).toEqual({ start: 243, end: 900 });
+    expect(cutTo({ start: null, end: null }, "start", 5, 8)).toEqual({ start: null, end: null });
+    expect(cutTo({ start: 250, end: 260 }, "end", 100, 253)).toEqual({ start: 250, end: null });
+  });
+});
 
 describe("필수 항목", () => {
   test("다 있으면 막지 않는다", () => {
@@ -127,10 +152,10 @@ describe("날씨", () => {
     for (const none of [{ place: null }, { weatherMode: "manual" as const }, { date: "" }, { date: "2026-12-30" }]) expect(wantedWeather(post(none), TODAY)).toBeNull();
   });
 
-  test("찾은 날씨는 그 날짜, 시간대, 장소에서만 믿는다", () => {
+  test("찾은 날씨는 그 날짜와 장소에서만 믿는다", () => {
     const rainy = filled(post());
     expect(isStaleWeather(rainy)).toBe(false);
-    for (const change of [{ date: "2026-12-01" }, { time: "night" as const }, { place: { ...place, lat: 35 } }, { date: "" }]) expect(isStaleWeather({ ...rainy, ...change })).toBe(true);
+    for (const change of [{ date: "2026-12-01" }, { place: { ...place, lat: 35 } }, { date: "" }]) expect(isStaleWeather({ ...rainy, ...change })).toBe(true);
     expect(isStaleWeather({ ...rainy, place: { ...place, name: "이름만" } })).toBe(false);
     // 어느 때의 것인지 모르는 날씨도 믿지 않는다. 직접 정한 것은 언제나 그 글의 것이다.
     expect(isStaleWeather(post({ weather: "rain", temp: 12 }))).toBe(true);

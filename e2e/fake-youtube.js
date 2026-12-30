@@ -17,6 +17,8 @@
     errors: [],
     players: [],
     blockAutoplay: window.__yt?.blockAutoplay ?? false,
+    /** 모든 영상의 길이(초). 0이면 아직 모르는 것 */
+    duration: window.__yt?.duration ?? 240,
   });
   let tapped = false;
   for (const name of ["mousedown", "pointerup", "keydown"]) {
@@ -167,7 +169,7 @@
 
     getDuration() {
       this.assertReady("getDuration");
-      return 240;
+      return log.duration;
     }
 
     getPlayerState() {

@@ -1,0 +1,419 @@
+/* 첫 화면. 크기와 간격은 초안(docs/superpowers/specs/2026-12-30-ols-mono-mockup)의 E를 따른다. 폭 768px보다 좁으면 폰 모양이다. */
+
+.home {
+  min-height: 100dvh;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
+}
+
+.home a,
+.home button {
+  color: inherit;
+  text-decoration: none;
+}
+
+.home button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.home :is(a, button):focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* ---------- 왼쪽: OLS, 소개, 달력 ---------- */
+
+.home h1 {
+  --s: 96px;
+  margin: 0;
+}
+
+.home .side {
+  padding: 22px 20px 0;
+}
+
+.home .intro {
+  margin: 16px 0 0;
+  font-size: 15.5px;
+  line-height: 1.6;
+  white-space: pre-line;
+}
+
+/* 아이콘과 그 오른쪽의 버튼들 */
+.home .one {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  margin: 20px 0 10px;
+}
+
+.home .flip {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  margin-left: -4px;
+  touch-action: manipulation;
+}
+
+.flip svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4;
+  pointer-events: none;
+}
+
+/* 다 안 들어가면 이 줄만 옆으로 민다. */
+.home .pick {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  margin-left: -8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.home .word {
+  flex: none;
+  height: 44px;
+  padding: 0 8px;
+  font: 600 21px / 44px Outfit, "Pretendard Variable", sans-serif;
+  letter-spacing: -0.01em;
+}
+
+.home .word[aria-pressed="false"] {
+  color: var(--soft);
+  font-weight: 500;
+}
+
+.home .word[aria-pressed="false"]:hover {
+  color: var(--ink);
+}
+
+/* 옆으로 미는 줄은 넘치는 것을 자르므로 초점 테두리를 안쪽에 그린다. */
+.home .word:focus-visible {
+  outline-offset: -3px;
+}
+
+.home .panel {
+  position: relative;
+  height: 180px;
+}
+
+.home .panel[data-mode="map"] {
+  height: 330px;
+}
+
+.home .panel > * {
+  position: absolute;
+  inset: 0;
+}
+
+.home .panel > [hidden] {
+  display: none;
+}
+
+/* 지도는 제 칸보다 넓게, 화면의 끝까지 그린다. 가장자리에서는 선이 가늘어져서 칸이 보이지 않는다. */
+.home .panel > .map {
+  inset: 0 -20px;
+  animation: home-show 0.35s ease-out;
+}
+
+/* 지도 위의 글자라서 흰 바탕을 깐다. 링크가 아닌 곳은 지도를 누르게 둔다. */
+.home .panel > .credit {
+  inset: auto auto 0 0;
+  margin: 0;
+  color: var(--soft);
+  font-size: 9.5px;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  background: var(--paper);
+  box-shadow: 0 0 0 3px var(--paper);
+  pointer-events: none;
+}
+
+.credit a {
+  pointer-events: auto;
+}
+
+.home .year {
+  display: grid;
+  grid-template-rows: repeat(12, minmax(0, 1fr));
+  touch-action: manipulation;
+  animation: home-show 0.35s ease-out;
+}
+
+@keyframes home-show {
+  from {
+    opacity: 0;
+  }
+}
+
+.home .row {
+  display: grid;
+  grid-template-columns: 30px repeat(31, minmax(0, 1fr));
+  align-items: center;
+}
+
+.home .row > span {
+  color: var(--soft);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.home .day {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+.home i.day::before {
+  content: "";
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+
+.home .day .mark {
+  width: min(17px, 96%);
+  height: auto;
+  aspect-ratio: 1;
+  transition: scale 0.2s;
+}
+
+.home .day[aria-pressed="true"] .mark {
+  scale: 1.75;
+}
+
+/* ---------- 오른쪽: 게시판과 글 목록 ---------- */
+
+.home .main {
+  padding: 22px 20px 34px;
+}
+
+/* 누르는 곳은 높이 44px이지만 줄의 간격은 글자만큼이다. */
+.home .boards {
+  margin: -7px -20px;
+  padding: 0 20px;
+}
+
+.home h2 {
+  margin: 34px 0 8px;
+  font: 600 48px / 1 Outfit, sans-serif;
+  letter-spacing: -0.03em;
+}
+
+.home h2 small {
+  margin-left: 4px;
+  font: 500 17px "Pretendard Variable", sans-serif;
+  letter-spacing: 0;
+}
+
+/* 해가 바뀌는 자리 */
+.home h2.yr {
+  margin: 44px 0 0;
+  padding-top: 14px;
+  border-top: 5px solid var(--ink);
+  font-size: 25px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.home h2.yr:first-child,
+.home .yr + section h2 {
+  margin-top: 26px;
+}
+
+.home .item {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+  padding: 10px 0;
+}
+
+.home .item b {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 19px;
+  line-height: 1.3;
+  letter-spacing: -0.035em;
+}
+
+.home .item .frame {
+  aspect-ratio: 3 / 2;
+  transition: box-shadow 0.15s;
+}
+
+.home .item[aria-current] .frame {
+  box-shadow: 0 0 0 4px var(--ink);
+}
+
+.home .empty {
+  padding: 40px 0;
+  font-size: 17px;
+}
+
+.home .empty p {
+  margin: 0 0 20px;
+}
+
+.home .empty a {
+  display: inline-block;
+  padding: 11px 22px;
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 600;
+}
+
+.home .foot {
+  margin-top: 60px;
+  color: var(--soft);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+/* ---------- PC ---------- */
+
+@media (min-width: 768px) {
+  .home {
+    display: grid;
+    grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+  }
+
+  .home h1 {
+    --s: clamp(110px, 13vw, 180px);
+  }
+
+  /* 목록을 내려도 달력은 그대로 있다. */
+  .home .side {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    display: grid;
+    grid-template-rows: auto auto auto minmax(204px, 1fr);
+    height: 100dvh;
+    min-height: min-content;
+    padding: 34px 0 28px 40px;
+  }
+
+  .home .intro {
+    margin-top: 20px;
+    font-size: 16px;
+  }
+
+  .home .one {
+    gap: 14px;
+    min-height: 54px;
+    margin: 30px 0 14px;
+  }
+
+  .home .flip {
+    width: 54px;
+    height: 54px;
+  }
+
+  .home .pick {
+    gap: 6px;
+  }
+
+  .home .word {
+    font-size: 23px;
+  }
+
+  .home .panel,
+  .home .panel[data-mode="map"] {
+    height: auto;
+  }
+
+  .home .panel > .map {
+    inset: -14px -52px -28px -40px;
+  }
+
+  .home .panel > .credit {
+    font-size: 11px;
+    letter-spacing: normal;
+  }
+
+  .home .year {
+    grid-template-rows: repeat(12, minmax(0, clamp(17px, (100dvh - 330px) / 12, 31px)));
+  }
+
+  .home .row {
+    grid-template-columns: 38px repeat(31, minmax(0, 1fr));
+  }
+
+  .home .row > span {
+    font-size: 13px;
+  }
+
+  .home i.day::before {
+    width: 3px;
+    height: 3px;
+  }
+
+  .home .main {
+    padding: 34px 40px 60px 72px;
+  }
+
+  .home .boards {
+    margin: -7px 0;
+    padding: 0;
+  }
+
+  .home .boards > :first-child {
+    margin-left: auto;
+  }
+
+  .home h2 {
+    margin: 54px 0 16px;
+    font-size: 64px;
+  }
+
+  .home h2.yr {
+    margin-top: 56px;
+    border-top-width: 6px;
+    font-size: 30px;
+  }
+
+  .home .item {
+    grid-template-columns: 168px minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .home .item b {
+    margin-bottom: 6px;
+    font-size: 24px;
+  }
+
+  .home .item[aria-current] .frame {
+    box-shadow: 0 0 0 5px var(--ink);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home .year,
+  .home .panel > .map {
+    animation: none;
+  }
+
+  .home .day .mark,
+  .home .item .frame {
+    transition: none;
+  }
+}

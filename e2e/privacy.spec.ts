@@ -1,12 +1,11 @@
 import { expect, test, type Page, type Response } from "@playwright/test";
-import { collectPageErrors, mockBrowserServices, openStill, resetData, showRecent, writer } from "./helpers";
-import { card, link, summary } from "./landing-page";
+import { closePost, collectPageErrors, expectPost, mockBrowserServices, openHome, resetData, row, writer } from "./helpers";
 
 // 로그인 아이디는 로그인의 절반이다. 로그인하지 않은 사람에게 가는 어떤 답에도 없어야 한다.
 const IDS = ["e2e-one", "e2e-two"];
 // 핀을 끈 게시판의 글은 정확한 곳을 알리지 않는다. 장소의 이름은 보인다.
 const HIDDEN = { name: "둘만 아는 언덕", lat: 37.123456, lng: 126.654321 };
-// 글을 열어야만 받는 말. 목록의 짧은 소개에는 없다. Chromium은 Next의 자료에 든 한글을 깨뜨려 돌려줘서 영어로 적는다.
+// 글을 열어야만 받는 말. 목록에는 없다. Chromium은 Next의 자료에 든 한글을 깨뜨려 돌려줘서 영어로 적는다.
 const CAPTION = "one umbrella for two";
 const SECRETS = [...IDS, "37.1234", "126.6543"];
 
@@ -47,10 +46,9 @@ function record(page: Page, origin: string) {
   };
 }
 
-test("로그인하지 않은 사람에게는 계정 아이디와, 핀을 끈 게시판의 좌표가 가지 않는다", async ({ page, playwright, baseURL, isMobile }) => {
+test("로그인하지 않은 사람에게는 계정 아이디와, 핀을 끈 게시판의 좌표가 가지 않는다", async ({ page, playwright, baseURL }) => {
   const { savePost, savePhoto, dailyBoard } = await writer(page);
   const photoId = await savePhoto(400, 300);
-  // 블로그의 두 번째 쪽이 생기게 12개보다 많이 쓴다.
   for (let n = 1; n <= 13; n++) await savePost({ title: `옛 글 ${n}`, date: "2024-01-01", place: null, boardId: dailyBoard });
   const id = await savePost({
     title: "비 오는 날 전시회",
@@ -82,25 +80,21 @@ test("로그인하지 않은 사람에게는 계정 아이디와, 핀을 끈 게
     return text;
   };
 
-  const first = JSON.parse(await fetchText("/api/posts", 200)) as { next: string; items: { id: string }[] };
-  expect(first.items[0]!.id).toBe(id);
-  const second = JSON.parse(await fetchText(`/api/posts?cursor=${first.next}`, 200)) as { items: unknown[] };
-  expect(second.items).toHaveLength(3);
-  const slugs = [...(await fetchText("/blog", 200)).matchAll(/href="\/blog\/([^"?]+)"/g)].map((match) => match[1]!);
-  expect(slugs.length).toBeGreaterThan(0);
-  for (const slug of new Set(slugs)) {
-    await fetchText(`/blog/${slug}`, 200);
-    await fetchText(`/api/posts?board=${slug}`, 200);
-    await fetchText(`/blog/${slug}`, 200, { rsc: "1" });
-  }
   const home = await fetchText("/", 200);
   expect(home).toContain("비 오는 날 전시회");
+  expect(home).toContain(HIDDEN.name);
+  const boards = [...home.matchAll(/href="(\/\?board=[^"]+)"/g)].map((match) => match[1]!);
+  expect(boards).toHaveLength(2);
+  for (const path of ["/", "/?year=2024", ...boards]) {
+    await fetchText(path, 200);
+    await fetchText(path, 200, { rsc: "1" });
+  }
   await fetchText(/\/_next\/static\/[^"]+\.js/.exec(home)![0], 200);
   expect(await fetchText(`/post/${id}`, 200)).toContain("우산 하나를 같이 썼다.");
   expect(await fetchText(`/post/${hidden}`, 200)).toContain(HIDDEN.name);
-  expect(JSON.stringify(first.items)).toContain(HIDDEN.name);
-  for (const path of ["/", "/blog", `/post/${id}`, `/post/${hidden}`, "/login"]) await fetchText(path, 200, { rsc: "1" });
-  await fetchText("/api/posts?board=nope", 404);
+  for (const path of [`/post/${id}`, `/post/${hidden}`, "/login"]) await fetchText(path, 200, { rsc: "1" });
+  // 글 목록만 따로 주는 주소는 없다.
+  await fetchText("/api/posts", 405);
   await fetchText("/api/health", 200);
   await fetchText("/post/nope", 404);
   await fetchText(`/photos/${photoId}-view.webp`, 200);
@@ -115,32 +109,21 @@ test("로그인하지 않은 사람에게는 계정 아이디와, 핀을 끈 게
 
   // 화면에서 눌러 다니며 받는 것
   const check = record(page, origin);
-  await openStill(page);
-  // 지도의 핀 → 카드 → 글. PC는 올리면 지도 위에, 폰은 누르면 시트에 카드가 뜬다.
-  const pinned = page.locator(".map-pin").first();
-  if (isMobile) await pinned.click();
-  else await pinned.hover();
-  await link(isMobile ? summary(page) : card(page), "비 오는 날 전시회").click();
-  const heading = page.locator(".post-shell").getByRole("heading", { level: 1 });
-  await expect(heading).toHaveText("비 오는 날 전시회");
-  expectNoSecrets("지도에서 연 글", await page.content());
-
-  await page.locator(".post-shell").getByRole("button", { name: "닫기" }).click();
-  await expect(heading).toHaveCount(0);
-  await showRecent(page);
-  await page.locator(".post-behind").getByRole("link", { name: "블로그 보기" }).click();
-  const list = page.locator(".post-behind").getByRole("article");
-  await expect(list.first()).toBeVisible();
-  // 끝까지 내리면 두 번째 쪽을 부른다.
-  await expect(async () => {
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    await expect(list).toHaveCount(15, { timeout: 1000 });
-  }).toPass();
-  expectNoSecrets("블로그", await page.content());
+  await openHome(page);
+  await expect(page.locator(".rows .item")).toHaveCount(15);
+  expectNoSecrets("첫 화면", await page.content());
+  await row(page, "비 오는 날 전시회").click();
+  await expectPost(page, "비 오는 날 전시회");
+  expectNoSecrets("목록에서 연 글", await page.content());
+  await closePost(page);
+  await page.getByRole("navigation", { name: "게시판" }).getByRole("link", { name: "일상" }).click();
+  await expect(page.locator(".rows .item")).toHaveCount(14);
+  await row(page, "둘째가 쓴 글").click();
+  await expectPost(page, "둘째가 쓴 글");
+  expectNoSecrets("핀을 끈 게시판의 글", await page.content());
 
   const got = await check();
-  // 검사한 것에 정말 글이 다 든 Next의 자료와 다음 쪽이 들어 있었는지. 미리 받는 작은 자료만으로는 모자란다.
+  // 검사한 것에 정말 글이 다 든 Next의 자료가 들어 있었는지. 미리 받는 작은 자료만으로는 모자란다.
   const opened = got.filter((body) => body.rsc && body.url.pathname === `/post/${id}`);
   expect(opened.some(({ text }) => text.includes(CAPTION))).toBe(true);
-  expect(got.some((body) => body.url.pathname === "/api/posts" && body.url.searchParams.has("cursor"))).toBe(true);
 });

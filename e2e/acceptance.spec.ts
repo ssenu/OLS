@@ -6,10 +6,11 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import exifr from "exifr";
 import sharp from "sharp";
-import type { Board } from "../src/lib/types";
+import { TIMES, WEATHERS, type Block, type Board, type Song } from "../src/lib/types";
+import { weatherText } from "../src/lib/weather";
 import { openDb } from "../src/server/db";
-import { collectPageErrors, e2eAccount, login, mockBrowserServices, openStill, resetData, showRecent, writer } from "./helpers";
-import { closePost, expectPost, handle, link, pin, sheet, shell, summary } from "./landing-page";
+import { boardButton, desk, opener, unfold } from "./desk";
+import { closePost, collectPageErrors, e2eAccount, expectPost, login, mockBrowserServices, openHome, resetData, row, shell, writer } from "./helpers";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -115,7 +116,8 @@ test("로그인하지 않으면 모든 글을 읽을 수 있고, 어떤 주소�
   expect(everything()).toEqual(before);
 
   // 읽기는 모두 된다.
-  const { items } = (await (await visitor.get("/api/posts")).json()) as { items: { id: string; title: string }[] };
+  const home = await (await visitor.get("/")).text();
+  const items = [...home.matchAll(/ href="\/post\/([^"]+)".*?<b>(.*?)<\/b>/gs)].map((match) => ({ id: match[1]!, title: match[2]! }));
   expect(items.map(({ title }) => title)).toEqual(["핀이 있는 글", "처음 제목"]);
   for (const { id, title } of items) expect(await (await visitor.get(`/post/${id}`)).text()).toContain(`${title}</h1>`);
   expect((await visitor.get(`/photos/${blocks[0]!.photoId}-view.webp`)).status()).toBe(200);
@@ -175,6 +177,50 @@ async function choosePhotos(page: Page, pictures: Picture[]) {
   await chooser.setFiles(pictures);
 }
 
+/* ---------- 옛 글 ---------- */
+
+test("옛 글 그대로: 시간대 셋 × 날씨 다섯과 없음, 모든 조각, 장소와 노래가 있고 없는 글이 모두 열리고 내용이 같다", async ({ page }) => {
+  const { savePost, savePhoto, dailyBoard } = await writer(page);
+  const photos = [await savePhoto(300, 200), await savePhoto(200, 300), await savePhoto(200, 200)] as const;
+  const blocks: Block[] = [
+    { id: "1", type: "text", runs: [{ text: "첫 줄\n둘째 줄 " }, { text: "굵게", bold: true }] },
+    { id: "2", type: "heading", text: "소제목" },
+    { id: "3", type: "photo", photoId: photos[0], caption: "사진 설명" },
+    { id: "4", type: "divider" },
+    { id: "5", type: "pair", photoIds: [photos[1], photos[2]] },
+  ];
+  const song: Song = { videoId: "dQw4w9WgXcQ", title: "Snowman", artist: "Sia", start: 5, end: 60 };
+  const place = { name: "을왕리해수욕장", lat: 37.447, lng: 126.372 };
+  const kinds = TIMES.flatMap((time) => [...WEATHERS, null].map((weather) => ({ time, weather })));
+  const saved = [];
+  for (const [n, { time, weather }] of kinds.entries()) {
+    const post = { title: `글 ${n + 1}`, date: `2025-${String((n % 12) + 1).padStart(2, "0")}-10`, time, weather, temp: weather && n - 5, song: n % 2 ? song : null, place: n % 3 ? place : null, blocks: n % 4 === 3 ? [] : blocks, ...(n % 3 ? {} : { boardId: dailyBoard }) };
+    saved.push({ ...post, id: await savePost(post) });
+  }
+  // 읽는 사람이 받은 링크로 연다.
+  await page.context().clearCookies();
+  for (const post of saved) {
+    await page.goto(`/post/${post.id}`);
+    await expectPost(page, post.title);
+    const paper = shell(page).locator(".post");
+    await expect(paper.locator(".date .mark")).toHaveAttribute("data-weather", post.weather ?? "none");
+    const where = await paper.locator(".where").innerText();
+    expect(where).toContain("2025년");
+    expect(where.includes(place.name)).toBe(post.place !== null);
+    if (post.weather) expect(where).toContain(weatherText(post));
+    await expect(paper.locator(".song")).toHaveCount(post.song ? 1 : 0);
+    if (post.song) await expect(paper.locator(".song")).toContainText("Snowman");
+    const full = post.blocks.length > 0;
+    await expect(paper.locator(".body > *")).toHaveCount(full ? 5 : 0);
+    if (!full) continue;
+    expect(await paper.locator(".text").evaluate((el) => el.textContent)).toBe("첫 줄\n둘째 줄 굵게");
+    await expect(paper.locator(".text strong")).toHaveText("굵게");
+    await expect(paper.locator(".part")).toHaveText("소제목");
+    await expect(paper.locator("figcaption")).toHaveText("사진 설명");
+    expect(await paper.locator(".body img").evaluateAll((list) => list.map((img) => img.getAttribute("src")))).toEqual(photos.map((id) => `/photos/${id}-view.webp`));
+  }
+});
+
 /* ---------- 폭 360px ---------- */
 
 const PHONE = 360;
@@ -185,9 +231,9 @@ const WORD = "a".repeat(200);
 async function expectFits(page: Page) {
   const found = await page.evaluate((width) => {
     const name = (el: Element) => `${el.tagName} ${el.className} ${el.textContent.slice(0, 30)}`;
-    // 핀은 지도 밖에도 있고, 게시판 탭은 제 안에서만 옆으로 민다.
+    // 핀은 지도 밖에도 있고, 게시판과 해의 줄은 제 안에서만 옆으로 민다. DndLiveRegion은 읽어 주기만 하는 것이다.
     const seen = [...document.querySelectorAll("body *")].filter(
-      (el) => !el.closest("[inert], [aria-hidden=true], .map-canvas, .blog-tabs") && el.checkVisibility({ visibilityProperty: true }),
+      (el) => !el.closest("[inert], [aria-hidden=true], .map-canvas, .boards, .pick, [id^=DndLiveRegion]") && el.checkVisibility({ visibilityProperty: true }),
     );
     // 한 줄로 줄여 "…"를 붙인 글자의 나머지는 보이지 않는다.
     const shortened = (el: Element | null): boolean => el !== null && (getComputedStyle(el).textOverflow === "ellipsis" || shortened(el.parentElement));
@@ -236,24 +282,18 @@ test("폭 360px: 긴 제목, 띄어쓰기 없는 200자, 이모지가 있어도 
     ],
   });
 
-  await test.step("첫 화면과, 지도에서 연 글", async () => {
-    await openStill(page);
+  await test.step("첫 화면과, 거기서 연 글", async () => {
+    await openHome(page);
     await expectFits(page);
-    await pin(page, `${party}, 2024.01.03`).click();
-    await link(summary(page), party).click();
+    await page.getByRole("button", { name: "지도로 바꾸기" }).click();
+    await expect(page.locator(".panel canvas, .panel svg").first()).toBeVisible();
+    await expectFits(page);
+    await page.getByRole("button", { name: "달력으로 바꾸기" }).click();
+    await row(page, party).click();
     await expectPost(page, party);
     await expect(shell(page).locator("iframe")).toBeVisible();
     await expectFits(page);
     await closePost(page);
-  });
-
-  await test.step("시트에 글 목록이 올라왔을 때와 시트를 열었을 때", async () => {
-    await page.locator(".map-pin", { hasText: "2" }).click();
-    await expect(summary(page).getByRole("link")).toHaveCount(2);
-    await expectFits(page);
-    await handle(page).click();
-    await expect(link(sheet(page), "블로그 보기")).toBeVisible();
-    await expectFits(page);
   });
 
   /** 화면을 열고, 그 화면의 무언가가 보이면 잰다. */
@@ -263,9 +303,7 @@ test("폭 360px: 긴 제목, 띄어쓰기 없는 200자, 이모지가 있어도 
       await expect(sign).toBeVisible();
       await expectFits(page);
     });
-  const row = page.getByRole("article").first();
-  await check("블로그", "/blog", row);
-  await check("게시판", `/blog/${board.slug}`, row);
+  await check("게시판", `/?board=${board.slug}`, row(page, party));
   await check("주소로 연 글", `/post/${id}`, shell(page).locator("iframe"));
   await check("없는 글", "/post/nope", page.getByText("찾는 글이 없어요"));
   await check("없는 화면", "/nope", page.getByRole("heading", { name: "찾는 화면이 없어요" }));
@@ -279,7 +317,8 @@ test("폭 360px: 긴 제목, 띄어쓰기 없는 200자, 이모지가 있어도 
     await choosePhotos(page, [{ name: `${WORD}.jpg`, mimeType: "image/jpeg", buffer: await sharp({ create: { width: 1600, height: 200, channels: 3, background: "#468" } }).jpeg().toBuffer() }]);
     await expect(page.locator('.write-block img[src^="/photos/"]')).toBeVisible();
     await page.getByRole("textbox", { name: "사진 설명" }).fill(WORD);
-    const info = page.locator(".write-info");
+    const info = desk(page);
+    await unfold(page, "place");
     await info.getByLabel("장소 검색", { exact: true }).fill("서울숲");
     await info.getByRole("button", { name: "검색", exact: true }).click();
     await expect(info.getByRole("list", { name: "찾은 곳" })).toBeVisible();
@@ -290,13 +329,16 @@ test("폭 360px: 긴 제목, 띄어쓰기 없는 200자, 이모지가 있어도 
   });
 
   // 게시판, 장소 이름, 곡 제목, 가수까지 모두 긴 글. 작은 지도와 노래 플레이어도 나온다.
-  const info = page.locator(".write-info");
+  const info = desk(page);
   await check("고치기", `/post/${id}/edit`, info.locator("iframe"));
-  await expect(info.getByLabel("게시판", { exact: true }).locator("option:checked")).toHaveText(cakes);
-  await expect(info.getByLabel("장소 이름", { exact: true })).toHaveValue(beach.name);
+  await expect(boardButton(page)).toHaveText(cakes);
+  await expectFits(page);
+  await unfold(page, "place");
+  await expect(info.getByLabel("글에 보일 이름", { exact: true })).toHaveValue(beach.name);
   await expect(info.getByLabel("가수", { exact: true })).toHaveValue(WORD);
   await expect(info.locator(".maplibregl-canvas")).toBeVisible();
-  await expect(info.getByRole("radiogroup", { name: "대표 사진" }).getByRole("radio")).toHaveCount(2);
+  // 같은 사진을 두 번 넣은 글이다. 사진 칸마다 단추가 있다.
+  await expect(info.locator(".write-slot .tag")).toHaveCount(3);
   await expectFits(page);
 
   await page.context().clearCookies();
@@ -305,7 +347,7 @@ test("폭 360px: 긴 제목, 띄어쓰기 없는 200자, 이모지가 있어도 
 
 /* ---------- 키보드만으로 ---------- */
 
-/** key(Tab이나 Shift+Tab)만 눌러서 target까지 간다. 지나는 곳마다 초점이 눈에 보여야 한다. */
+/** key(Tab이나 Shift+Tab)만 눌러서 target까지 간다. 닿은 곳의 초점이 눈에 보여야 한다. 글쓰기의 칸은 깜빡이는 커서로 보인다. */
 async function walkTo(page: Page, target: Locator, key = "Tab") {
   await expect(target).toBeVisible();
   const passed: string[] = [];
@@ -318,7 +360,7 @@ async function walkTo(page: Page, target: Locator, key = "Tab") {
       return {
         name: el.getAttribute("aria-label") ?? el.textContent,
         inView: right > 0 && bottom > 0 && left < innerWidth && top < innerHeight,
-        ring: outlineStyle !== "none" && parseFloat(outlineWidth) >= 1,
+        ring: (outlineStyle !== "none" && parseFloat(outlineWidth) >= 1) || el.matches(".write :is(input, textarea, [contenteditable])"),
       };
     });
     passed.push(now.name);
@@ -330,14 +372,14 @@ async function walkTo(page: Page, target: Locator, key = "Tab") {
   throw new Error(`${key}으로 갈 수 없어요. 지나온 곳: ${passed.join(" → ")}`);
 }
 
-test("PC: 키보드만으로 첫 화면에서 글을 열어 읽고 닫고, 블로그를 거쳐 로그인한다", async ({ page }, info) => {
+test("PC: 키보드만으로 첫 화면에서 글을 열어 읽고 닫고, 지도로 바꾸고, 로그인해 글을 써서 올린다", async ({ page }, info) => {
   test.skip(info.project.name !== "pc", "pc만");
   const { savePost } = await writer(page);
   await savePost({ title: "키보드로 읽을 글", blocks: [{ id: "t", type: "text", runs: [{ text: "긴 글을 읽는다.\n".repeat(80) }] }] });
   await page.context().clearCookies();
   await page.goto("/");
 
-  const recent = page.locator(".landing-panel").getByRole("link", { name: "키보드로 읽을 글", exact: true });
+  const recent = row(page, "키보드로 읽을 글");
   await walkTo(page, recent);
   await page.keyboard.press("Enter");
   await expectPost(page, "키보드로 읽을 글");
@@ -351,9 +393,11 @@ test("PC: 키보드만으로 첫 화면에서 글을 열어 읽고 닫고, 블�
   await expect(shell(page)).toBeHidden();
   await expect(recent).toBeFocused();
 
-  await walkTo(page, page.getByRole("link", { name: "블로그 보기" }), "Shift+Tab");
+  await walkTo(page, page.getByRole("button", { name: "지도로 바꾸기" }), "Shift+Tab");
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL("/blog");
+  await expect(page.getByRole("button", { name: "달력으로 바꾸기" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "한국" })).toBeVisible();
+
   await walkTo(page, page.getByRole("link", { name: "로그인", exact: true }));
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/login");
@@ -364,8 +408,24 @@ test("PC: 키보드만으로 첫 화면에서 글을 열어 읽고 닫고, 블�
   await page.keyboard.type(e2eAccount.password);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/");
-  await showRecent(page);
   await expect(page.getByRole("button", { name: "로그아웃" })).toBeVisible();
+
+  await walkTo(page, page.getByRole("link", { name: "글쓰기", exact: true }));
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL("/write");
+  await walkTo(page, boardButton(page));
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menuitemradio", { name: "일상", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await walkTo(page, page.getByRole("textbox", { name: "제목", exact: true }));
+  await page.keyboard.type("키보드로 쓴 글");
+  await walkTo(page, page.getByRole("textbox", { name: "글", exact: true }));
+  await page.keyboard.type("키보드만으로 썼다.");
+  await walkTo(page, page.getByRole("button", { name: "올리기", exact: true }), "Shift+Tab");
+  await page.keyboard.press("Enter");
+  await expectPost(page, "키보드로 쓴 글");
+  await expect(shell(page).locator(".text")).toHaveText("키보드만으로 썼다.");
 });
 
 /* ---------- 폰에서 사진 10장짜리 글 ---------- */
@@ -389,25 +449,22 @@ test("폰: 로그인해서 사진 10장짜리 글을 쓰고 올려 끝까지 읽
 
   await test.step("로그인하고 글쓰기로 간다", async () => {
     await page.goto("/");
-    await showRecent(page);
     await page.getByRole("link", { name: "로그인", exact: true }).tap();
     await page.getByLabel("아이디").fill(e2eAccount.id);
     await page.getByLabel("비밀번호").fill(e2eAccount.password);
     await page.getByRole("button", { name: "로그인" }).tap();
     await expect(page).toHaveURL("/");
-    await showRecent(page);
-    await link(sheet(page), "블로그 보기").tap();
-    await page.getByRole("link", { name: "글쓰기" }).tap();
+    await page.getByRole("link", { name: "글쓰기" }).first().tap();
     await expect(page).toHaveURL("/write");
   });
 
   const write = page.locator(".write");
   const field = (name: string) => write.getByLabel(name, { exact: true });
   const press = (name: string) => write.getByRole("button", { name, exact: true }).tap();
-  /** n번째 조각 앞에 글을 끼워 넣는다. */
+  /** n번째 조각을 누르고, 그 아래에 글을 끼워 넣는다. */
   const insertText = async (n: number, text: string) => {
-    await page.getByRole("button", { name: "여기에 조각 추가" }).nth(n).tap();
-    await page.getByRole("group", { name: "넣을 조각" }).getByRole("button", { name: "+ 글" }).tap();
+    await write.locator(".write-block").nth(n - 1).locator("img").tap();
+    await write.getByRole("button", { name: "+ 글", exact: true }).tap();
     await page.keyboard.type(text);
   };
 
@@ -423,19 +480,19 @@ test("폰: 로그인해서 사진 10장짜리 글을 쓰고 올려 끝까지 읽
   });
 
   await test.step("장소를 찾고, 날씨를 확인하고, 노래와 구간을 정한다", async () => {
+    await unfold(page, "place");
     await field("장소 검색").fill("서울숲");
     await press("검색");
     await write.getByRole("list", { name: "찾은 곳" }).getByRole("button", { name: /^서울숲 / }).tap();
-    await expect(field("장소 이름")).toHaveValue("서울숲");
+    await expect(field("글에 보일 이름")).toHaveValue("서울숲");
     // 장소와 날짜로 저절로 채워진다.
-    await expect(write.getByRole("radio", { name: "비", exact: true })).toBeChecked();
-    await expect(field("기온")).toHaveValue("12");
+    await expect(opener(page, "sky")).toHaveText("비 12°");
     await field("유튜브 링크").fill("https://youtu.be/dQw4w9WgXcQ");
     await field("유튜브 링크").blur();
     await expect(field("곡 제목")).toHaveValue("시험 노래");
-    await field("시작").fill("1:05");
-    await field("끝").fill("2:10");
-    await field("끝").blur();
+    await field("시작 시간").fill("1:05");
+    await field("끝 시간").fill("2:10");
+    await field("끝 시간").blur();
   });
 
   await press("올리기");
@@ -446,7 +503,7 @@ test("폰: 로그인해서 사진 10장짜리 글을 쓰고 올려 끝까지 읽
   /** 글을 맨 위에서 맨 아래까지 내려 읽으며, 보이는 순서대로 글과 사진(높이)을 적는다. */
   const read = async () => {
     const seen: (string | number)[] = [];
-    for (const part of await shell(page).locator(".post-text, .post-photo img").all()) {
+    for (const part of await shell(page).locator(".body .text, .body img").all()) {
       await part.scrollIntoViewIfNeeded();
       if (await part.evaluate((el) => el.tagName !== "IMG")) {
         seen.push((await part.innerText()).trim());
@@ -461,7 +518,7 @@ test("폰: 로그인해서 사진 10장짜리 글을 쓰고 올려 끝까지 읽
   const rest = [...heights.slice(0, 3), "점심은 국수였다.", ...heights.slice(3, 7), "해가 질 때까지 걸었다.", ...heights.slice(7)];
 
   await test.step("끝까지 읽는다", async () => {
-    await expect(shell(page).locator(".post-chips")).toContainText(/서울숲.*비 12°/s);
+    await expect(shell(page).locator(".where")).toContainText(/서울숲.*비 12°/s);
     // 노래는 정한 곳(1:05)부터 저절로 켜진다. 서서히 커지고 되풀이되는 것은 music.spec.ts가 본다.
     await expect(shell(page).locator("iframe")).toBeVisible();
     const loads = () => page.evaluate(() => (window as unknown as { __yt: { calls: { method: string; args: unknown[] }[] } }).__yt.calls.filter(({ method }) => method === "loadVideoById"));
@@ -473,19 +530,16 @@ test("폰: 로그인해서 사진 10장짜리 글을 쓰고 올려 끝까지 읽
     await expect(credit).toBeInViewport();
   });
 
-  await test.step("지도에 핀이 있고 블로그에 줄이 있다", async () => {
-    const date = await shell(page).locator(".post-chips time").innerText();
+  await test.step("닫으면 첫 화면의 달력과 목록에 있다", async () => {
     await closePost(page);
     await expect(page).toHaveURL("/");
-    await expect(pin(page, `사진이 많은 날, ${date}`)).toBeVisible();
-    await showRecent(page);
-    await link(sheet(page), "블로그 보기").tap();
-    await expect(page.getByRole("article")).toHaveCount(1);
-    await expect(page.getByRole("article")).toContainText("서울숲");
+    await expect(page.locator(".rows .item")).toHaveCount(1);
+    await expect(row(page, "사진이 많은 날")).toContainText(/서울숲.*비 12°/s);
+    await expect(page.locator(".year .day.has .mark")).toHaveAttribute("data-weather", "rain");
   });
 
   await test.step("글 하나를 고친다", async () => {
-    await page.getByRole("article").getByRole("link", { name: "사진이 많은 날" }).tap();
+    await row(page, "사진이 많은 날").tap();
     await shell(page).getByRole("link", { name: "수정" }).tap();
     await expect(page).toHaveURL(`${address}/edit`);
     await expect(write.locator('.write-block img[src^="/photos/"]').first()).toBeVisible();
@@ -497,11 +551,11 @@ test("폰: 로그인해서 사진 10장짜리 글을 쓰고 올려 끝까지 읽
   });
 
   await test.step("지우면 글도 사진도 없다", async () => {
-    const photo = (await shell(page).locator(".post-photo img").first().getAttribute("src"))!;
+    const photo = (await shell(page).locator(".body img").first().getAttribute("src"))!;
     await shell(page).getByRole("button", { name: "삭제" }).tap();
     await page.getByRole("dialog").getByRole("button", { name: "삭제" }).tap();
     await expect(shell(page)).toBeHidden();
-    await page.goto("/blog");
+    await page.goto("/");
     await expect(page.getByText("아직 글이 없어요")).toBeVisible();
     expect((await page.request.get(address)).status()).toBe(404);
     expect((await page.request.get(photo)).status()).toBe(404);

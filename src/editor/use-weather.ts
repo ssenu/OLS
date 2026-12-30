@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createAsker, type FoundWeather } from "./lookups";
-import { fillWeather, wantedWeather } from "./post-info";
+import { fillWeather, hasWeather, wantedWeather } from "./post-info";
 import type { PostState } from "./post-state";
 import { today } from "./today";
 import type { ChangePost } from "./use-block-actions";
@@ -14,9 +14,10 @@ export type WeatherLookup = {
   retry(): void;
 };
 
-/** 자동(auto)인 동안 장소, 날짜, 시간대가 바뀌면 그때의 날씨를 찾아 채운다. */
+/** 자동(auto)인 동안 장소나 날짜가 바뀌면 그날의 날씨를 찾아 채운다. */
 export function useWeather(post: PostState, change: ChangePost): WeatherLookup {
   const wanted = wantedWeather(post, today());
+  const found = hasWeather(post);
   /** 마지막으로 답을 들은 것 */
   const [answered, setAnswered] = useState<{ path: string; login: boolean } | null>(null);
   /** 다시 찾아 달라고 한 횟수 */
@@ -28,29 +29,28 @@ export function useWeather(post: PostState, change: ChangePost): WeatherLookup {
   useEffect(() => {
     const pause = before.current === null ? 0 : PAUSE_MS;
     before.current = wanted;
-    if (wanted === null) return setAnswered(null);
+    if (wanted === null || found) return setAnswered(null);
     const timer = setTimeout(async () => {
       const answer = await asker.ask<FoundWeather>(wanted);
       if (!answer) return;
       setAnswered({ path: wanted, login: answer.login === true });
-      const found = answer.found?.weather ? answer.found : null;
+      const fresh = answer.found?.weather ? answer.found : null;
       // 답이 온 순간에 직접 고쳤으면 그것이 이긴다.
-      change((current) => (wantedWeather(current, today()) === wanted ? fillWeather(current, found, wanted) : current));
+      change((current) => (wantedWeather(current, today()) === wanted ? fillWeather(current, fresh, wanted) : current));
     }, pause);
     return () => {
       clearTimeout(timer);
       asker.stop();
     };
-  }, [wanted, retries, asker, change]);
+  }, [wanted, found, retries, asker, change]);
 
   const retry = () => {
     setAnswered(null);
     setRetries((count) => count + 1);
   };
   const state =
-    wanted === null ? null
+    wanted === null || found ? null
     : answered?.path !== wanted ? "looking"
-    : post.weather !== null ? null
     : answered.login ? "login"
     : "missing";
   return { state, retry };

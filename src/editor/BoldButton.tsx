@@ -19,7 +19,8 @@ export function BoldButton() {
   return (
     <button
       type="button"
-      className="write-tool"
+      className="bold"
+      aria-label="굵게"
       aria-pressed={bold ?? false}
       disabled={bold === null}
       // 누르는 순간 초점이 단추로 옮겨 가면 폰의 키보드가 내려간다.
@@ -29,7 +30,7 @@ export function BoldButton() {
         setBold(isBoldSelected());
       }}
     >
-      <b aria-hidden="true">B</b> 굵게
+      B
     </button>
   );
 }
