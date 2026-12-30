@@ -1,19 +1,9 @@
 import { postCreateSchema } from "../../../lib/post-schema";
-import { listBoards } from "../../../server/boards";
-import { fail, handle, noStore, readInput } from "../../../server/http";
+import { handle, readInput } from "../../../server/http";
 import { checkPost } from "../../../server/post-check";
-import { createPost, getPost, isSamePost, listPosts } from "../../../server/posts";
+import { createPost, getPost, isSamePost } from "../../../server/posts";
 
 const BODY_LIMIT = 4 * 1024 * 1024;
-
-/** 누구나 읽는 목록. */
-export const GET = noStore(async (req: Request) => {
-  const query = new URL(req.url).searchParams;
-  const slug = query.get("board");
-  const board = listBoards().find((b) => b.slug === slug);
-  if (slug !== null && !board) return fail(404, "없는 게시판이에요");
-  return Response.json(listPosts({ boardId: board?.id, cursor: query.get("cursor") ?? undefined }));
-});
 
 export const POST = handle(async (req, { user }) => {
   const body = await readInput(req, BODY_LIMIT, postCreateSchema);

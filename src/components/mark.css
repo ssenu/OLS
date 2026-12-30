@@ -5,3 +5,36 @@
   height: 1em;
   fill: currentColor;
 }
+
+/* 표시 옆에 "맑음 3°" */
+.wx {
+  display: inline-flex;
+  gap: 0.45em;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.wx .mark {
+  width: 0.95em;
+  height: 0.95em;
+}
+
+/* 제목의 OLS. O의 높이가 글자의 높이와 같다. */
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 0.055em;
+  min-height: 0.8em;
+  font: 600 var(--s) / 0.8 Outfit, sans-serif;
+  letter-spacing: 0.012em;
+}
+
+.logo .mark {
+  flex: none;
+  width: 0.735em;
+  height: 0.735em;
+}
+
+.logo > span {
+  margin-top: -0.01em;
+}

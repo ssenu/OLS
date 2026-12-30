@@ -73,7 +73,7 @@ function UploadStatus({ upload: { file, status, progress, error }, onRetry, onCh
         <div>
           {/* 이 화면을 떠나면 고른 사진을 잃는다. 새 탭이 /write로 가면 보관본 하나를 두 탭이 함께 쓰게 된다. */}
           {error!.kind === "login" && (
-            <a href="/login?next=/blog" target="_blank">
+            <a href="/login?next=/" target="_blank">
               로그인
             </a>
           )}

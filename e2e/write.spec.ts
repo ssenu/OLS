@@ -178,10 +178,10 @@ test("로그인하지 않고 /write에 가면 로그인으로", async ({ page })
   await expect(page.getByLabel("비밀번호")).toBeVisible();
 });
 
-test("블로그 목록에서 들어오고, '나가기'로 목록에 돌아간다", async ({ page }) => {
+test("첫 화면에서 들어오고, '나가기'로 돌아간다", async ({ page }) => {
   await login(page);
-  await page.goto("/blog");
-  await page.getByRole("link", { name: "글쓰기" }).click();
+  await page.goto("/");
+  await page.getByRole("link", { name: "글쓰기" }).first().click();
   await expect(page).toHaveURL("/write");
   await expect(title(page)).toHaveValue("");
   await expectKinds(page, "글");
@@ -189,7 +189,7 @@ test("블로그 목록에서 들어오고, '나가기'로 목록에 돌아간다
   await expect(publish(page)).toBeEnabled();
   // 아무것도 안 썼으면 보관하지 않는다.
   await page.getByRole("link", { name: "나가기" }).click();
-  await expect(page).toHaveURL("/blog");
+  await expect(page).toHaveURL("/");
   expect(await readDraft(page)).toBeNull();
 });
 
@@ -936,11 +936,11 @@ test.describe("사진", () => {
     const [tab] = await Promise.all([page.context().waitForEvent("page"), failed[0].getByRole("link", { name: "로그인" }).click()]);
     await mockBrowserServices(tab);
     // 새 탭이 /write로 가면 두 탭이 보관본 하나를 함께 쓰게 된다.
-    await expect(tab).toHaveURL("/login?next=/blog");
+    await expect(tab).toHaveURL("/login?next=/");
     await tab.getByLabel("아이디").fill(e2eAccount.id);
     await tab.getByLabel("비밀번호").fill(e2eAccount.password);
     await tab.getByRole("button", { name: "로그인" }).click();
-    await expect(tab).toHaveURL("/blog");
+    await expect(tab).toHaveURL("/");
     await tab.close();
 
     await expect(page).toHaveURL("/write");
@@ -1004,8 +1004,8 @@ test.describe("사진", () => {
 
   test("목록에서 들어와서 올리는 중에 뒤로 가도 한 번 묻는다", async ({ page, browserName }) => {
     const photos = await holdPhotos(page);
-    await page.goto("/blog");
-    await page.getByRole("link", { name: "글쓰기" }).click();
+    await page.goto("/");
+    await page.getByRole("link", { name: "글쓰기" }).first().click();
     await writeTexts(page, "글");
     await choose(page, () => tool(page, "사진").click(), [await draw("a.jpg", 40)]);
     const sending = await photos.take();
@@ -1030,7 +1030,7 @@ test.describe("사진", () => {
       void unexpected.accept();
     });
     await page.evaluate(() => void setTimeout(() => history.back()));
-    await expect(page).toHaveURL("/blog");
+    await expect(page).toHaveURL("/");
   });
 });
 
@@ -1256,17 +1256,17 @@ test.describe("뒤로 가기로 되살아난 화면", () => {
     await mockBrowserServices(page);
     await page.addInitScript(() => addEventListener("pageshow", (event) => Object.assign(window, { revived: event.persisted })));
     await login(page);
-    await page.goto("/blog");
+    await page.goto("/");
   });
   test.afterEach(() => cached?.close());
 
   const enter = async () => {
-    await page.getByRole("link", { name: "글쓰기" }).click();
+    await page.getByRole("link", { name: "글쓰기" }).first().click();
     await expect(title(page)).toBeVisible();
   };
   const leave = async () => {
     await page.getByRole("link", { name: "나가기" }).click();
-    await expect(page).toHaveURL("/blog");
+    await expect(page).toHaveURL("/");
   };
   /** 되살아난 화면에는 load가 다시 오지 않아서 page.goBack()은 끝나지 않는다. */
   const back = async (path: string) => {
@@ -1287,7 +1287,7 @@ test.describe("뒤로 가기로 되살아난 화면", () => {
     await enter();
     await append(", 나중에 더 쓴 글");
     // 목록을 지나 처음의 /write로
-    await back("/blog");
+    await back("/");
     await back("/write");
     await expectRevived();
     await expect(text(page)).toHaveText("처음에 쓴 글, 나중에 더 쓴 글");
@@ -1340,7 +1340,7 @@ test.describe("뒤로 가기로 되살아난 화면", () => {
     await page.getByRole("button", { name: "비우기" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "비우기" }).click();
     await expect(text(page)).toHaveText("");
-    await back("/blog");
+    await back("/");
     await back("/write");
     await expectRevived();
     await expect(text(page)).toHaveText("");
@@ -1365,7 +1365,7 @@ test.describe("뒤로 가기로 되살아난 화면", () => {
     await leave();
     await enter();
     await append(", 더 쓴 글");
-    await back("/blog");
+    await back("/");
     await back("/write");
     await expectRevived();
     await expect(text(page)).toHaveText("보관한 글, 더 쓴 글");

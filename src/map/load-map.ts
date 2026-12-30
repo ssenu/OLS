@@ -1,9 +1,8 @@
 import type { ErrorEvent, Map, MapOptions, MapSourceDataEvent, Marker, StyleSpecification } from "maplibre-gl";
 import type { Bounds } from "../lib/geo";
-import { MAX_ZOOM } from "./cluster";
 import { koreanSky } from "./map-theme";
 
-// 지도를 불러오는 일. 첫 화면의 지도와 글쓰기의 작은 지도가 함께 쓴다.
+// 지도를 불러오는 일. 글쓰기에서 장소를 고르는 작은 지도가 쓴다.
 
 const STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
 /** scripts/copy-maplibre.mjs가 복사해 둔다. */
@@ -12,6 +11,7 @@ const LOAD_TIMEOUT_MS = 15_000;
 
 /** 세계를 모두 담을 수 있을 만큼 축소한다. */
 const MIN_ZOOM = -1;
+const MAX_ZOOM = 18;
 /** 한 곳을 보여줄 때의 확대 */
 export const PLACE_ZOOM = 14;
 export const KOREA: Bounds = [124.5, 33, 131, 38.7];

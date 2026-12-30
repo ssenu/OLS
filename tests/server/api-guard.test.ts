@@ -8,7 +8,7 @@ import { SITE, testEnv } from "./api-helpers";
 const API = fileURLToPath(new URL("../../src/app/api", import.meta.url));
 const WRITES = ["POST", "PUT", "PATCH", "DELETE"];
 /** 로그인 없이 부를 수 있어야 하는 것. 여기에 없으면 새 라우트도 로그인을 요구해야 한다. */
-const NO_LOGIN = ["login POST", "logout POST", "health GET", "posts GET"];
+const NO_LOGIN = ["login POST", "logout POST", "health GET"];
 
 type Route = (req: Request, route: { params: Promise<{ id: string }> }) => Promise<Response>;
 type Handler = { name: string; method: string; call: (origin: string) => Promise<Response> };

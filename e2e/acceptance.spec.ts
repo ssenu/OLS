@@ -8,8 +8,7 @@ import exifr from "exifr";
 import sharp from "sharp";
 import type { Board } from "../src/lib/types";
 import { openDb } from "../src/server/db";
-import { collectPageErrors, e2eAccount, login, mockBrowserServices, openStill, resetData, showRecent, writer } from "./helpers";
-import { closePost, expectPost, handle, link, pin, sheet, shell, summary } from "./landing-page";
+import { closePost, collectPageErrors, e2eAccount, expectPost, login, mockBrowserServices, openHome, resetData, row, shell, writer } from "./helpers";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -115,7 +114,8 @@ test("로그인하지 않으면 모든 글을 읽을 수 있고, 어떤 주소�
   expect(everything()).toEqual(before);
 
   // 읽기는 모두 된다.
-  const { items } = (await (await visitor.get("/api/posts")).json()) as { items: { id: string; title: string }[] };
+  const home = await (await visitor.get("/")).text();
+  const items = [...home.matchAll(/ href="\/post\/([^"]+)".*?<b>(.*?)<\/b>/gs)].map((match) => ({ id: match[1]!, title: match[2]! }));
   expect(items.map(({ title }) => title)).toEqual(["핀이 있는 글", "처음 제목"]);
   for (const { id, title } of items) expect(await (await visitor.get(`/post/${id}`)).text()).toContain(`${title}</h1>`);
   expect((await visitor.get(`/photos/${blocks[0]!.photoId}-view.webp`)).status()).toBe(200);
@@ -185,9 +185,9 @@ const WORD = "a".repeat(200);
 async function expectFits(page: Page) {
   const found = await page.evaluate((width) => {
     const name = (el: Element) => `${el.tagName} ${el.className} ${el.textContent.slice(0, 30)}`;
-    // 핀은 지도 밖에도 있고, 게시판 탭은 제 안에서만 옆으로 민다.
+    // 핀은 지도 밖에도 있고, 게시판과 해의 줄은 제 안에서만 옆으로 민다.
     const seen = [...document.querySelectorAll("body *")].filter(
-      (el) => !el.closest("[inert], [aria-hidden=true], .map-canvas, .blog-tabs") && el.checkVisibility({ visibilityProperty: true }),
+      (el) => !el.closest("[inert], [aria-hidden=true], .map-canvas, .boards, .pick") && el.checkVisibility({ visibilityProperty: true }),
     );
     // 한 줄로 줄여 "…"를 붙인 글자의 나머지는 보이지 않는다.
     const shortened = (el: Element | null): boolean => el !== null && (getComputedStyle(el).textOverflow === "ellipsis" || shortened(el.parentElement));
@@ -236,24 +236,14 @@ test("폭 360px: 긴 제목, 띄어쓰기 없는 200자, 이모지가 있어도 
     ],
   });
 
-  await test.step("첫 화면과, 지도에서 연 글", async () => {
-    await openStill(page);
+  await test.step("첫 화면과, 거기서 연 글", async () => {
+    await openHome(page);
     await expectFits(page);
-    await pin(page, `${party}, 2024.01.03`).click();
-    await link(summary(page), party).click();
+    await row(page, party).click();
     await expectPost(page, party);
     await expect(shell(page).locator("iframe")).toBeVisible();
     await expectFits(page);
     await closePost(page);
-  });
-
-  await test.step("시트에 글 목록이 올라왔을 때와 시트를 열었을 때", async () => {
-    await page.locator(".map-pin", { hasText: "2" }).click();
-    await expect(summary(page).getByRole("link")).toHaveCount(2);
-    await expectFits(page);
-    await handle(page).click();
-    await expect(link(sheet(page), "블로그 보기")).toBeVisible();
-    await expectFits(page);
   });
 
   /** 화면을 열고, 그 화면의 무언가가 보이면 잰다. */
@@ -263,9 +253,7 @@ test("폭 360px: 긴 제목, 띄어쓰기 없는 200자, 이모지가 있어도 
       await expect(sign).toBeVisible();
       await expectFits(page);
     });
-  const row = page.getByRole("article").first();
-  await check("블로그", "/blog", row);
-  await check("게시판", `/blog/${board.slug}`, row);
+  await check("게시판", `/?board=${board.slug}`, row(page, party));
   await check("주소로 연 글", `/post/${id}`, shell(page).locator("iframe"));
   await check("없는 글", "/post/nope", page.getByText("찾는 글이 없어요"));
   await check("없는 화면", "/nope", page.getByRole("heading", { name: "찾는 화면이 없어요" }));
@@ -330,14 +318,14 @@ async function walkTo(page: Page, target: Locator, key = "Tab") {
   throw new Error(`${key}으로 갈 수 없어요. 지나온 곳: ${passed.join(" → ")}`);
 }
 
-test("PC: 키보드만으로 첫 화면에서 글을 열어 읽고 닫고, 블로그를 거쳐 로그인한다", async ({ page }, info) => {
+test("PC: 키보드만으로 첫 화면에서 글을 열어 읽고 닫고, 로그인한다", async ({ page }, info) => {
   test.skip(info.project.name !== "pc", "pc만");
   const { savePost } = await writer(page);
   await savePost({ title: "키보드로 읽을 글", blocks: [{ id: "t", type: "text", runs: [{ text: "긴 글을 읽는다.\n".repeat(80) }] }] });
   await page.context().clearCookies();
   await page.goto("/");
 
-  const recent = page.locator(".landing-panel").getByRole("link", { name: "키보드로 읽을 글", exact: true });
+  const recent = row(page, "키보드로 읽을 글");
   await walkTo(page, recent);
   await page.keyboard.press("Enter");
   await expectPost(page, "키보드로 읽을 글");
@@ -351,10 +339,7 @@ test("PC: 키보드만으로 첫 화면에서 글을 열어 읽고 닫고, 블�
   await expect(shell(page)).toBeHidden();
   await expect(recent).toBeFocused();
 
-  await walkTo(page, page.getByRole("link", { name: "블로그 보기" }), "Shift+Tab");
-  await page.keyboard.press("Enter");
-  await expect(page).toHaveURL("/blog");
-  await walkTo(page, page.getByRole("link", { name: "로그인", exact: true }));
+  await walkTo(page, page.getByRole("link", { name: "로그인", exact: true }), "Shift+Tab");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/login");
 
@@ -364,7 +349,6 @@ test("PC: 키보드만으로 첫 화면에서 글을 열어 읽고 닫고, 블�
   await page.keyboard.type(e2eAccount.password);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/");
-  await showRecent(page);
   await expect(page.getByRole("button", { name: "로그아웃" })).toBeVisible();
 });
 
@@ -389,15 +373,12 @@ test("폰: 로그인해서 사진 10장짜리 글을 쓰고 올려 끝까지 읽
 
   await test.step("로그인하고 글쓰기로 간다", async () => {
     await page.goto("/");
-    await showRecent(page);
     await page.getByRole("link", { name: "로그인", exact: true }).tap();
     await page.getByLabel("아이디").fill(e2eAccount.id);
     await page.getByLabel("비밀번호").fill(e2eAccount.password);
     await page.getByRole("button", { name: "로그인" }).tap();
     await expect(page).toHaveURL("/");
-    await showRecent(page);
-    await link(sheet(page), "블로그 보기").tap();
-    await page.getByRole("link", { name: "글쓰기" }).tap();
+    await page.getByRole("link", { name: "글쓰기" }).first().tap();
     await expect(page).toHaveURL("/write");
   });
 
@@ -473,19 +454,16 @@ test("폰: 로그인해서 사진 10장짜리 글을 쓰고 올려 끝까지 읽
     await expect(credit).toBeInViewport();
   });
 
-  await test.step("지도에 핀이 있고 블로그에 줄이 있다", async () => {
-    const date = await shell(page).locator(".post-chips time").innerText();
+  await test.step("닫으면 첫 화면의 달력과 목록에 있다", async () => {
     await closePost(page);
     await expect(page).toHaveURL("/");
-    await expect(pin(page, `사진이 많은 날, ${date}`)).toBeVisible();
-    await showRecent(page);
-    await link(sheet(page), "블로그 보기").tap();
-    await expect(page.getByRole("article")).toHaveCount(1);
-    await expect(page.getByRole("article")).toContainText("서울숲");
+    await expect(page.locator(".rows .item")).toHaveCount(1);
+    await expect(row(page, "사진이 많은 날")).toContainText(/서울숲.*비 12°/s);
+    await expect(page.locator(".year .day.has .mark")).toHaveAttribute("data-weather", "rain");
   });
 
   await test.step("글 하나를 고친다", async () => {
-    await page.getByRole("article").getByRole("link", { name: "사진이 많은 날" }).tap();
+    await row(page, "사진이 많은 날").tap();
     await shell(page).getByRole("link", { name: "수정" }).tap();
     await expect(page).toHaveURL(`${address}/edit`);
     await expect(write.locator('.write-block img[src^="/photos/"]').first()).toBeVisible();
@@ -501,7 +479,7 @@ test("폰: 로그인해서 사진 10장짜리 글을 쓰고 올려 끝까지 읽
     await shell(page).getByRole("button", { name: "삭제" }).tap();
     await page.getByRole("dialog").getByRole("button", { name: "삭제" }).tap();
     await expect(shell(page)).toBeHidden();
-    await page.goto("/blog");
+    await page.goto("/");
     await expect(page.getByText("아직 글이 없어요")).toBeVisible();
     expect((await page.request.get(address)).status()).toBe(404);
     expect((await page.request.get(photo)).status()).toBe(404);

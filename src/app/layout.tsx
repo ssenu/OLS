@@ -4,7 +4,9 @@ import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "@fontsource/outfit/200.css";
 import "@fontsource/outfit/300.css";
 import "@fontsource/outfit/400.css";
+import "@fontsource/outfit/500.css";
 import "@fontsource/outfit/600.css";
+import "@fontsource/outfit/700.css";
 import { PostShell } from "../components/PostShell";
 import "./globals.css";
 

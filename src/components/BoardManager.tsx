@@ -9,7 +9,6 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, ty
 import { type ManagedBoard, type ManageState, type Problem } from "./board-changes";
 import { Modal } from "./Modal";
 import { useSaveQueue, type Spot } from "./useSaveQueue";
-import "./blog.css";
 import "./manage.css";
 
 const INTRO_LIMIT = 200;
@@ -163,15 +162,12 @@ export function BoardManager({ boards, intro }: ManageState) {
   }
 
   return (
-    <div ref={rootRef} className="blog manage">
-      <header className="blog-head">
+    <div ref={rootRef} className="manage">
+      <header className="manage-head">
         <h1>관리</h1>
-        <div className="blog-links">
-          <Link href="/blog" onClick={(event) => leave(event, "/blog")}>
-            블로그
-          </Link>
+        <div className="manage-links">
           <Link href="/" onClick={(event) => leave(event, "/")}>
-            지도
+            첫 화면
           </Link>
         </div>
       </header>

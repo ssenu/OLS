@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from "react";
 import type { Weather } from "../lib/types";
+import { weatherText } from "../lib/weather";
 import "./mark.css";
 
 /** small: 글자 옆. big: 제목의 O와 사진 자리. pin: 지도의 핀 */
@@ -22,6 +23,17 @@ export function WeatherMark({ weather, size = "small" }: { weather: Weather | nu
     <svg className="mark" data-weather={weather ?? "none"} viewBox="0 0 100 100" aria-hidden="true">
       {shapeOf(weather, size)}
     </svg>
+  );
+}
+
+/** 날씨 표시와 "맑음 3°". 날씨를 안 적은 글이면 아무것도 없다. */
+export function WeatherNote({ weather, temp }: { weather: Weather | null; temp: number | null }) {
+  if (weather === null) return null;
+  return (
+    <span className="wx">
+      <WeatherMark weather={weather} />
+      {weatherText({ weather, temp })}
+    </span>
   );
 }
 

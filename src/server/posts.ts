@@ -1,8 +1,7 @@
 import { newId } from "../lib/id";
-import type { Block, Place, Post, PostInput, PostSummary, ShelfPost, Spot } from "../lib/types";
+import type { Block, Place, Post, PostInput, ShelfPost, Spot } from "../lib/types";
 import { db, transaction } from "./db";
 
-const PAGE_SIZE = 12;
 const EXCERPT_LENGTH = 120;
 
 type PostRow = {
@@ -23,7 +22,6 @@ type PostRow = {
   created_at: string;
   updated_at: string;
 };
-type SummaryRow = PostRow & { board_name: string };
 
 const placeOf = (row: PostRow): Place | null => (row.lat === null ? null : { name: row.place_name!, lat: row.lat, lng: row.lng! });
 
@@ -71,14 +69,6 @@ export function excerptOf(blocks: Block[]): string {
     excerpt += segment;
   }
   return excerpt;
-}
-
-/** 누구나 읽는다. 핀을 끈 게시판의 정확한 곳이 알려지지 않게 좌표는 넣지 않는다. */
-function toSummary(row: SummaryRow): PostSummary {
-  const post = toPost(row);
-  const { id, boardId, title, date, time, weather, temp, song } = post;
-  const place = post.place && { name: post.place.name };
-  return { id, boardId, boardName: row.board_name, title, date, time, weather, temp, place, song, cover: coverOf(post), excerpt: excerptOf(post.blocks) };
 }
 
 /** PostInput을 저장하는 열의 값. 아래 INSERT, UPDATE의 열 순서와 같다. */
@@ -163,46 +153,8 @@ export function usedPhotoIds(): Set<string> {
   return new Set(rows.flatMap((row) => photoIdsOf(toPost(row))));
 }
 
-// 목록의 순서는 (date, created_at, id) 내림차순. 이어 읽기와 이전/다음 글도 같은 순서를 쓴다.
-const SUMMARY = "SELECT posts.*, boards.name AS board_name FROM posts JOIN boards ON boards.id = posts.board_id";
+// 목록의 순서는 (date, created_at, id) 내림차순. 이전/다음 글도 같은 순서를 쓴다.
 const NEWEST_FIRST = "ORDER BY date DESC, created_at DESC, posts.id DESC";
-
-type Position = [date: string, createdAt: string, id: string];
-
-const encodeCursor = (row: PostRow) => Buffer.from(JSON.stringify([row.date, row.created_at, row.id])).toString("base64url");
-
-/** 읽을 수 없으면 null */
-function decodeCursor(cursor: string): Position | null {
-  try {
-    const value: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString());
-    const valid = Array.isArray(value) && value.length === 3 && value.every((part) => typeof part === "string");
-    return valid ? (value as Position) : null;
-  } catch {
-    return null;
-  }
-}
-
-export function listPosts(options: { boardId?: string; cursor?: string; limit?: number }): { items: PostSummary[]; next: string | null } {
-  const { boardId, cursor, limit = PAGE_SIZE } = options;
-  const conditions: string[] = [];
-  const params: string[] = [];
-  if (boardId !== undefined) {
-    conditions.push("board_id = ?");
-    params.push(boardId);
-  }
-  const after = cursor === undefined ? null : decodeCursor(cursor);
-  if (after) {
-    conditions.push("(date, created_at, posts.id) < (?, ?, ?)");
-    params.push(...after);
-  }
-  const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
-  // 다음 쪽이 있는지 보려고 하나를 더 읽는다.
-  const rows = db()
-    .prepare(`${SUMMARY} ${where} ${NEWEST_FIRST} LIMIT ?`)
-    .all(...params, limit + 1) as SummaryRow[];
-  const page = rows.slice(0, limit);
-  return { items: page.map(toSummary), next: rows.length > limit ? encodeCursor(page.at(-1)!) : null };
-}
 
 /** 첫 화면에 보일 만큼만. 좌표와 쓴 사람은 브라우저로 가면 안 된다. */
 function toShelf(row: PostRow): ShelfPost {
@@ -235,9 +187,4 @@ export function neighbors(id: string): { prev: ShelfPost | null; next: ShelfPost
     prev: find("<", "date DESC, created_at DESC, id DESC"),
     next: find(">", "date, created_at, id"),
   };
-}
-
-export function listPins(): (PostSummary & { place: Place })[] {
-  const rows = db().prepare(`${SUMMARY} WHERE boards.show_pins = 1 AND lat IS NOT NULL ${NEWEST_FIRST}`).all() as SummaryRow[];
-  return rows.map((row) => ({ ...toSummary(row), place: placeOf(row)! }));
 }

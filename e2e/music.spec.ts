@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import type { Block, Song } from "../src/lib/types";
 import { openDb } from "../src/server/db";
-import { collectPageErrors, login, mockBrowserServices, resetData, showRecent, writer } from "./helpers";
+import { collectPageErrors, login, mockBrowserServices, resetData, row, writer } from "./helpers";
 
 /** e2e/fake-youtube.js가 window에 두는 것 가운데 여기서 쓰는 것 */
 type FakePlayer = { time: number; volume: number; state: number; iframe: HTMLIFrameElement; emit(name: string, data?: unknown): void };
@@ -37,8 +37,7 @@ const frame = (page: Page) => page.locator(".song-player iframe");
 const button = (page: Page, name: string) => songBox(page).getByRole("button", { name, exact: true });
 const closeButton = (page: Page) => shell(page).getByRole("button", { name: "닫기" });
 async function openFromHome(page: Page, name: string) {
-  await showRecent(page);
-  await page.locator(".landing-records").getByRole("link", { name, exact: true }).click();
+  await row(page, name).click();
 }
 const scrollTo = (page: Page, top: number) => page.locator(".post-scroller").evaluate((el, y) => el.scrollTo({ top: y, behavior: "instant" }), top);
 
@@ -123,7 +122,7 @@ test("로그인, 글쓰기, 관리 화면에서는 플레이어를 준비하지 
     await expect.poll(() => page.locator(".post-behind").evaluate((el: HTMLElement) => el.style.getPropertyValue("--scrollbar"))).not.toBe("");
     await page.evaluate(() => new Promise((done) => requestIdleCallback(done)));
   };
-  await openAndRest("/blog");
+  await openAndRest("/");
   await expect(script).toHaveCount(1);
 
   await page.context().clearCookies();

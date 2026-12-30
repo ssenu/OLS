@@ -122,7 +122,7 @@ const LoginAgain = ({ kept, next }: { kept: boolean; next: string }) => {
           <a href={`/login?next=${encodeURIComponent(next)}`}>로그인</a>
         ) : (
           // 새 탭이 이 화면으로 오면 같은 글을 쓰는 화면이 둘이 된다.
-          <a href="/login?next=/blog" target="_blank">
+          <a href="/login?next=/" target="_blank">
             새 탭에서 로그인
           </a>
         )}

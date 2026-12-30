@@ -16,8 +16,10 @@ type PostShellValue = {
   close(options?: { deleted?: string }): void;
   /** 글이 스크롤되는 상자. 글이 닫히거나 바뀌어도 같은 요소다. */
   scrollerRef: RefObject<HTMLDivElement | null>;
-  /** 바로 앞에 보던 화면이 글이었는지. 공유 링크의 글을 닫으면 첫 화면이 새로 그려져서 스스로는 알 수 없다. */
-  afterPost: boolean;
+  /** 글이 열려 있는지 */
+  open: boolean;
+  /** 바로 앞에 보던 화면이 글이면 그 글의 id. 공유 링크의 글을 닫으면 첫 화면이 새로 그려져서 스스로는 알 수 없다. */
+  lastPostId: string | null;
 };
 
 const PostShellContext = createContext<PostShellValue | null>(null);
@@ -39,7 +41,7 @@ const postIdIn = (pathname: string) => /^\/post\/([^/]+)$/.exec(pathname)?.[1];
 
 /**
  * 글을 보여주는 전체 화면. 루트 레이아웃에 있어서 어디로 옮겨 가도 사라지지 않고, /post/<id>일 때만 보인다.
- * background는 글 뒤에 남는 지도나 목록, children은 @modal의 글이다.
+ * background는 글 뒤에 남는 첫 화면, children은 @modal의 글이다.
  */
 export function PostShell({ background, children }: { background: ReactNode; children: ReactNode }) {
   const router = useRouter();
@@ -49,7 +51,7 @@ export function PostShell({ background, children }: { background: ReactNode; chi
 
   const [route, setRoute] = useState({ now: pathname, before: "" });
   if (route.now !== pathname) setRoute({ now: pathname, before: route.now });
-  const afterPost = postIdIn(route.before) !== undefined;
+  const lastPostId = postIdIn(route.before) ?? null;
 
   const behindRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -145,7 +147,7 @@ export function PostShell({ background, children }: { background: ReactNode; chi
     openerRef.current = (event.target as Element).closest<HTMLElement>("a, button, [tabindex]");
   };
 
-  const value = useMemo(() => ({ close, scrollerRef, afterPost }), [close, afterPost]);
+  const value = useMemo(() => ({ close, scrollerRef, open, lastPostId }), [close, open, lastPostId]);
 
   return (
     <PostShellContext value={value}>

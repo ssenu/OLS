@@ -22,17 +22,6 @@ body {
   overflow-wrap: anywhere;
 }
 
-.login-link {
-  padding: 8px 4px;
-  border: 0;
-  background: none;
-  color: inherit;
-  font-family: inherit;
-  font-size: 11px;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
 /* ---------- 로그인과 없는 화면: 블로그 목록과 같은 하늘색 위의 유리 한 장 ---------- */
 
 /* 문서 끝을 지나 당겨도 흰 바탕이 보이지 않게 */

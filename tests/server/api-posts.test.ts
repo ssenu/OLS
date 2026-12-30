@@ -4,14 +4,14 @@ import { join } from "node:path";
 import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { DELETE, PUT } from "../../src/app/api/posts/[id]/route";
-import { GET, POST } from "../../src/app/api/posts/route";
+import { POST } from "../../src/app/api/posts/route";
 import { latestAllowedDate } from "../../src/lib/dates";
 import type { Board } from "../../src/lib/types";
 import { listBoards, updateBoard } from "../../src/server/boards";
 import { db, openDb, setDb } from "../../src/server/db";
 import { photosExist, savePhoto } from "../../src/server/photos";
 import * as photoFiles from "../../src/server/photo-files";
-import { getPost, listPosts } from "../../src/server/posts";
+import { getPost, listShelf } from "../../src/server/posts";
 import { answer, cookie, padded, send, SITE, testEnv } from "./api-helpers";
 
 // Windows에서는 libvips가 읽은 파일을 붙들고 있으면 시험 폴더를 지울 수 없다.
@@ -77,7 +77,7 @@ const refused = async (over: Over, error: string | RegExp = /[가-힣]/) => {
   expect(res.status, label).toBe(400);
   if (typeof error === "string") expect(res.error, label).toBe(error);
   else expect(res.error, label).toMatch(error);
-  expect(listPosts({}).items, label).toEqual([]);
+  expect(listShelf(), label).toEqual([]);
 };
 
 const newPhoto = async () => {
@@ -187,7 +187,7 @@ describe("브라우저가 정한 id", () => {
     const first = getPost(id);
     expect(await create(again)).toEqual({ status: 201, id });
     expect(getPost(id)).toEqual(first);
-    expect(listPosts({}).items).toHaveLength(1);
+    expect(listShelf()).toHaveLength(1);
   });
   test("다른 글이면 409와 지금 글의 updatedAt이고, 덮지 않는다", async () => {
     await made({ id });
@@ -327,7 +327,7 @@ describe("검사", () => {
   test("글은 4MB까지", async () => {
     const big = { status: 413, error: "보낸 내용이 너무 커요" };
     expect(await answer(await send(POST, "POST", padded(input(), 4 * MB + 1)))).toEqual(big);
-    expect(listPosts({}).items).toEqual([]);
+    expect(listShelf()).toEqual([]);
     const ok = await send(POST, "POST", padded(input(), 4 * MB));
     expect(ok.status).toBe(201);
     const id = (await ok.json()).id;
@@ -474,34 +474,5 @@ describe("글 지우기", () => {
   });
   test("없는 글은 404", async () => {
     expect(await answer(await remove("nope"))).toEqual({ status: 404, error: "없는 글이에요" });
-  });
-});
-
-describe("글 목록", () => {
-  const list = (query = "") => GET(new Request(`${SITE}/api/posts${query}`));
-
-  test("로그인 없이 읽고, 저장하지 않게 한다", async () => {
-    const id = await made();
-    const res = await list();
-    expect(res.status).toBe(200);
-    expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.json()).toMatchObject({ items: [{ id, boardName: "일상" }], next: null });
-  });
-  test("게시판과 cursor로 고른다. limit은 받지 않는다", async () => {
-    for (let i = 1; i <= 13; i++) await made({ title: `${i}`, date: `2026-01-${String(i).padStart(2, "0")}` });
-    const other = await made({ boardId: date.id, place });
-    const first = await (await list("?board=daily&limit=0")).json();
-    expect(first.items).toHaveLength(12);
-    const second = await (await list(`?board=daily&cursor=${first.next}`)).json();
-    expect(second.items.map((p: { title: string }) => p.title)).toEqual(["1"]);
-    expect(second.next).toBeNull();
-    expect((await (await list("?board=date")).json()).items.map((p: { id: string }) => p.id)).toEqual([other]);
-  });
-  test("없는 게시판은 404", async () => {
-    for (const query of ["?board=nope", "?board="]) {
-      const res = await list(query);
-      expect(res.headers.get("cache-control")).toBe("no-store");
-      expect(await answer(res), query).toEqual({ status: 404, error: "없는 게시판이에요" });
-    }
   });
 });

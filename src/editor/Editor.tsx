@@ -145,7 +145,7 @@ function Desk({ start, savedAt, revived, restarted, draftKey, stored, boards, on
         </h1>
         <header className="write-head">
           {/* Link가 아니라서, 사진을 올리는 중이면 떠나기 전에 브라우저가 묻는다. */}
-          <a href={editing ? `/post/${editingId}` : "/blog"}>나가기</a>
+          <a href={editing ? `/post/${editingId}` : "/"}>나가기</a>
           {resumed && (
             <p>
               쓰던 글을 이어서 쓰고 있어요

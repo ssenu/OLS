@@ -5,7 +5,7 @@ export const LoginExpired = ({ onRetry }: { onRetry: () => void }) => (
   <div className="info-refused">
     <p role="alert">{LOGIN_EXPIRED}</p>
     <div className="info-line">
-      <a href="/login?next=/blog" target="_blank">
+      <a href="/login?next=/" target="_blank">
         로그인
       </a>
       <button
