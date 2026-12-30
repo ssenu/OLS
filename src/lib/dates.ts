@@ -8,11 +8,6 @@ export function isDate(s: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(s);
 }
 
-/** "2026-11-23" → "2026.11.23". 글자만 바꾸므로 서버와 브라우저의 시간대와 상관없다. */
-export function formatDate(date: string): string {
-  return date.replaceAll("-", ".");
-}
-
 /** "2026-12-30" → 2026, 12, 30, "수". 서버와 브라우저의 시간대와 상관없다. */
 export function dateParts(date: string): { year: number; month: number; day: number; weekday: string } {
   const [year, month, day] = date.split("-").map(Number) as [number, number, number];

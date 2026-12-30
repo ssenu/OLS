@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import exifr from "exifr";
 import sharp from "sharp";
-import type { Board } from "../src/lib/types";
+import { TIMES, WEATHERS, type Block, type Board, type Song } from "../src/lib/types";
+import { weatherText } from "../src/lib/weather";
 import { openDb } from "../src/server/db";
 import { boardButton, desk, opener, unfold } from "./desk";
 import { closePost, collectPageErrors, e2eAccount, expectPost, login, mockBrowserServices, openHome, resetData, row, shell, writer } from "./helpers";
@@ -176,6 +177,50 @@ async function choosePhotos(page: Page, pictures: Picture[]) {
   await chooser.setFiles(pictures);
 }
 
+/* ---------- 옛 글 ---------- */
+
+test("옛 글 그대로: 시간대 셋 × 날씨 다섯과 없음, 모든 조각, 장소와 노래가 있고 없는 글이 모두 열리고 내용이 같다", async ({ page }) => {
+  const { savePost, savePhoto, dailyBoard } = await writer(page);
+  const photos = [await savePhoto(300, 200), await savePhoto(200, 300), await savePhoto(200, 200)] as const;
+  const blocks: Block[] = [
+    { id: "1", type: "text", runs: [{ text: "첫 줄\n둘째 줄 " }, { text: "굵게", bold: true }] },
+    { id: "2", type: "heading", text: "소제목" },
+    { id: "3", type: "photo", photoId: photos[0], caption: "사진 설명" },
+    { id: "4", type: "divider" },
+    { id: "5", type: "pair", photoIds: [photos[1], photos[2]] },
+  ];
+  const song: Song = { videoId: "dQw4w9WgXcQ", title: "Snowman", artist: "Sia", start: 5, end: 60 };
+  const place = { name: "을왕리해수욕장", lat: 37.447, lng: 126.372 };
+  const kinds = TIMES.flatMap((time) => [...WEATHERS, null].map((weather) => ({ time, weather })));
+  const saved = [];
+  for (const [n, { time, weather }] of kinds.entries()) {
+    const post = { title: `글 ${n + 1}`, date: `2025-${String((n % 12) + 1).padStart(2, "0")}-10`, time, weather, temp: weather && n - 5, song: n % 2 ? song : null, place: n % 3 ? place : null, blocks: n % 4 === 3 ? [] : blocks, ...(n % 3 ? {} : { boardId: dailyBoard }) };
+    saved.push({ ...post, id: await savePost(post) });
+  }
+  // 읽는 사람이 받은 링크로 연다.
+  await page.context().clearCookies();
+  for (const post of saved) {
+    await page.goto(`/post/${post.id}`);
+    await expectPost(page, post.title);
+    const paper = shell(page).locator(".post");
+    await expect(paper.locator(".date .mark")).toHaveAttribute("data-weather", post.weather ?? "none");
+    const where = await paper.locator(".where").innerText();
+    expect(where).toContain("2025년");
+    expect(where.includes(place.name)).toBe(post.place !== null);
+    if (post.weather) expect(where).toContain(weatherText(post));
+    await expect(paper.locator(".song")).toHaveCount(post.song ? 1 : 0);
+    if (post.song) await expect(paper.locator(".song")).toContainText("Snowman");
+    const full = post.blocks.length > 0;
+    await expect(paper.locator(".body > *")).toHaveCount(full ? 5 : 0);
+    if (!full) continue;
+    expect(await paper.locator(".text").evaluate((el) => el.textContent)).toBe("첫 줄\n둘째 줄 굵게");
+    await expect(paper.locator(".text strong")).toHaveText("굵게");
+    await expect(paper.locator(".part")).toHaveText("소제목");
+    await expect(paper.locator("figcaption")).toHaveText("사진 설명");
+    expect(await paper.locator(".body img").evaluateAll((list) => list.map((img) => img.getAttribute("src")))).toEqual(photos.map((id) => `/photos/${id}-view.webp`));
+  }
+});
+
 /* ---------- 폭 360px ---------- */
 
 const PHONE = 360;
@@ -240,6 +285,10 @@ test("폭 360px: 긴 제목, 띄어쓰기 없는 200자, 이모지가 있어도 
   await test.step("첫 화면과, 거기서 연 글", async () => {
     await openHome(page);
     await expectFits(page);
+    await page.getByRole("button", { name: "지도로 바꾸기" }).click();
+    await expect(page.locator(".panel canvas, .panel svg").first()).toBeVisible();
+    await expectFits(page);
+    await page.getByRole("button", { name: "달력으로 바꾸기" }).click();
     await row(page, party).click();
     await expectPost(page, party);
     await expect(shell(page).locator("iframe")).toBeVisible();
@@ -298,7 +347,7 @@ test("폭 360px: 긴 제목, 띄어쓰기 없는 200자, 이모지가 있어도 
 
 /* ---------- 키보드만으로 ---------- */
 
-/** key(Tab이나 Shift+Tab)만 눌러서 target까지 간다. 지나는 곳마다 초점이 눈에 보여야 한다. */
+/** key(Tab이나 Shift+Tab)만 눌러서 target까지 간다. 닿은 곳의 초점이 눈에 보여야 한다. 글쓰기의 칸은 깜빡이는 커서로 보인다. */
 async function walkTo(page: Page, target: Locator, key = "Tab") {
   await expect(target).toBeVisible();
   const passed: string[] = [];
@@ -311,7 +360,7 @@ async function walkTo(page: Page, target: Locator, key = "Tab") {
       return {
         name: el.getAttribute("aria-label") ?? el.textContent,
         inView: right > 0 && bottom > 0 && left < innerWidth && top < innerHeight,
-        ring: outlineStyle !== "none" && parseFloat(outlineWidth) >= 1,
+        ring: (outlineStyle !== "none" && parseFloat(outlineWidth) >= 1) || el.matches(".write :is(input, textarea, [contenteditable])"),
       };
     });
     passed.push(now.name);
@@ -323,7 +372,7 @@ async function walkTo(page: Page, target: Locator, key = "Tab") {
   throw new Error(`${key}으로 갈 수 없어요. 지나온 곳: ${passed.join(" → ")}`);
 }
 
-test("PC: 키보드만으로 첫 화면에서 글을 열어 읽고 닫고, 로그인한다", async ({ page }, info) => {
+test("PC: 키보드만으로 첫 화면에서 글을 열어 읽고 닫고, 지도로 바꾸고, 로그인해 글을 써서 올린다", async ({ page }, info) => {
   test.skip(info.project.name !== "pc", "pc만");
   const { savePost } = await writer(page);
   await savePost({ title: "키보드로 읽을 글", blocks: [{ id: "t", type: "text", runs: [{ text: "긴 글을 읽는다.\n".repeat(80) }] }] });
@@ -344,7 +393,12 @@ test("PC: 키보드만으로 첫 화면에서 글을 열어 읽고 닫고, 로�
   await expect(shell(page)).toBeHidden();
   await expect(recent).toBeFocused();
 
-  await walkTo(page, page.getByRole("link", { name: "로그인", exact: true }), "Shift+Tab");
+  await walkTo(page, page.getByRole("button", { name: "지도로 바꾸기" }), "Shift+Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "달력으로 바꾸기" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "한국" })).toBeVisible();
+
+  await walkTo(page, page.getByRole("link", { name: "로그인", exact: true }));
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/login");
 
@@ -355,6 +409,23 @@ test("PC: 키보드만으로 첫 화면에서 글을 열어 읽고 닫고, 로�
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/");
   await expect(page.getByRole("button", { name: "로그아웃" })).toBeVisible();
+
+  await walkTo(page, page.getByRole("link", { name: "글쓰기", exact: true }));
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL("/write");
+  await walkTo(page, boardButton(page));
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menuitemradio", { name: "일상", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await walkTo(page, page.getByRole("textbox", { name: "제목", exact: true }));
+  await page.keyboard.type("키보드로 쓴 글");
+  await walkTo(page, page.getByRole("textbox", { name: "글", exact: true }));
+  await page.keyboard.type("키보드만으로 썼다.");
+  await walkTo(page, page.getByRole("button", { name: "올리기", exact: true }), "Shift+Tab");
+  await page.keyboard.press("Enter");
+  await expectPost(page, "키보드로 쓴 글");
+  await expect(shell(page).locator(".text")).toHaveText("키보드만으로 썼다.");
 });
 
 /* ---------- 폰에서 사진 10장짜리 글 ---------- */
