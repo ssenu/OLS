@@ -119,7 +119,8 @@ export function PostShell({ background, children }: { background: ReactNode; chi
     }
   });
 
-  useEffect(() => {
+  // 제목에 초점을 줄 때 이미 듣고 있어야, 열리자마자 누른 Escape를 놓치지 않는다.
+  useLayoutEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing) return;

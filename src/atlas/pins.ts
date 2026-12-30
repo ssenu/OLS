@@ -7,9 +7,9 @@ export type PinGroup = { ids: string[]; p: Point; label: string; side: "r" | "l"
 
 /** near: 이보다 가까우면 묶는다(px). measure: 이름표 글자의 폭 */
 type Look = { near: number; phone: boolean; measure(text: string): number };
-type Box = [x0: number, y0: number, x1: number, y1: number];
+export type Box = [x0: number, y0: number, x1: number, y1: number];
 
-const overlaps = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+export const overlaps = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
 /** 핀을 묶고 이름표의 자리를 정한다. pins의 차례(새 글부터)는 묶음 안에서도 그대로다. */
 export function groupPins(pins: Pin[], camera: Camera, size: Size, { near, phone, measure }: Look): PinGroup[] {
@@ -35,23 +35,35 @@ export function groupPins(pins: Pin[], camera: Camera, size: Size, { near, phone
     return null;
   }
 
-  const half = phone ? 15 : 20;
-  // 확대, 축소 버튼과 핀의 자리에는 이름을 쓰지 않는다.
-  const taken: Box[] = [[size.w - 52, size.h - 100, size.w, size.h], ...groups.map(({ p: [x, y] }): Box => [x - half, y - half, x + half, y + half])];
+  const named = groups.map(({ list, p }): PinGroup => ({ ids: list.map((n) => pins[n]!.id), p, label: nameOf(list.map((n) => pins[n]!.name)), side: "" }));
+  const taken = pinBoxes(named, size, phone, measure);
+  for (const group of named) {
+    const w = measure(group.label);
+    for (const side of ["r", "l", "d"] as const) {
+      const box = labelBox(group.p, side, w, phone);
+      if (box[0] < 2 || box[2] > size.w - 2 || taken.some((other) => overlaps(box, other))) continue;
+      taken.push(box);
+      group.side = side;
+      break;
+    }
+  }
+  return named;
+}
+
+function labelBox([x, y]: Point, side: "r" | "l" | "d", w: number, phone: boolean): Box {
   const tall = phone ? 8 : 11;
-  return groups.map(({ list, p }) => {
-    const label = nameOf(list.map((n) => pins[n]!.name));
-    const [x, y] = p;
-    const w = measure(label);
-    const places: ["r" | "l" | "d", Box][] = [
-      ["r", [x + 21, y - tall, x + 30 + w, y + tall]],
-      ["l", [x - 30 - w, y - tall, x - 21, y + tall]],
-      ["d", [x - w / 2 - 3, y + 20, x + w / 2 + 3, y + 20 + tall * 2]],
-    ];
-    const free = places.find(([, box]) => box[0] >= 2 && box[2] <= size.w - 2 && !taken.some((other) => overlaps(box, other)));
-    if (free) taken.push(free[1]);
-    return { ids: list.map((n) => pins[n]!.id), p, label, side: free ? free[0] : "" };
-  });
+  if (side === "d") return [x - w / 2 - 3, y + 20, x + w / 2 + 3, y + 20 + tall * 2];
+  return side === "r" ? [x + 21, y - tall, x + 30 + w, y + tall] : [x - 30 - w, y - tall, x - 21, y + tall];
+}
+
+/** 다른 이름을 쓰면 안 되는 자리: 확대, 축소 버튼과 핀과 핀의 이름 */
+export function pinBoxes(groups: PinGroup[], size: Size, phone: boolean, measure: Look["measure"]): Box[] {
+  const half = phone ? 15 : 20;
+  return [
+    [size.w - 52, size.h - 100, size.w, size.h],
+    ...groups.map(({ p: [x, y] }): Box => [x - half, y - half, x + half, y + half]),
+    ...groups.flatMap(({ p, side, label }) => (side === "" ? [] : [labelBox(p, side, measure(label), phone)])),
+  ];
 }
 
 /** 가장 많은 이름. 같으면 새 글의 이름 */

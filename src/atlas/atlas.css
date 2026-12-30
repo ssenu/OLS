@@ -1,0 +1,194 @@
+/* 검은 선으로 그린 지도. 크기는 초안의 E를 따른다. */
+
+.map {
+  overflow: hidden;
+  outline: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.map[data-drag] {
+  cursor: grabbing;
+}
+
+/* 지도의 가장자리는 화면 끝과 붙어 있어서 테두리를 안쪽에 그린다. */
+.map:focus-visible {
+  box-shadow: inset 0 0 0 3px var(--ink);
+}
+
+.map canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------- 핀 ---------- */
+
+/* 핀의 자리는 engine.ts가 정한다. 보이는 크기보다 넓게 눌린다. */
+.map .pin {
+  position: absolute;
+  top: -24px;
+  left: -24px;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+}
+
+.pin > :first-child {
+  scale: var(--fade, 0);
+}
+
+.pin .mark,
+.pin .count {
+  box-sizing: content-box;
+  width: 26px;
+  height: 26px;
+  /* 선과 떨어져 보이게 두르는 흰 테 */
+  border: 5px solid var(--paper);
+  border-radius: 50%;
+  background: var(--paper);
+  transition: transform 0.2s;
+}
+
+.pin .count {
+  width: 34px;
+  height: 34px;
+  border-width: 4px;
+  background: var(--ink);
+  background-clip: padding-box;
+  color: var(--paper);
+  font: 600 16px / 34px Outfit, sans-serif;
+  text-align: center;
+}
+
+.pin[aria-pressed="true"] > :first-child {
+  transform: scale(1.4);
+}
+
+.pin span {
+  position: absolute;
+  top: 50%;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: var(--fade, 0);
+  translate: 0 -50%;
+  -webkit-text-stroke: 7px var(--paper);
+  paint-order: stroke;
+  /* 글자가 옆 핀을 가려 누르지 못하게 하지 않는다. */
+  pointer-events: none;
+}
+
+.pin span[data-side="r"] {
+  left: 51px;
+}
+
+.pin span[data-side="l"] {
+  right: 51px;
+}
+
+.pin span[data-side="d"] {
+  top: 57px;
+  left: 50%;
+  translate: -50% -50%;
+}
+
+.pin[aria-pressed="true"] span {
+  font-weight: 800;
+}
+
+/* ---------- 확대, 축소, 못 불러왔을 때 ---------- */
+
+.map .zoom {
+  position: absolute;
+  right: 20px;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.map .zoom button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 4px solid var(--ink);
+  background: var(--paper);
+}
+
+.map .zoom button + button {
+  margin-top: -4px;
+}
+
+.map .zoom button:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.map .zoom button:disabled {
+  background: var(--paper);
+  color: var(--faint);
+  cursor: default;
+}
+
+.map .zoom svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4;
+}
+
+.map-failed {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+}
+
+.map .map-failed button {
+  min-height: 44px;
+  padding: 0 22px;
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 600;
+}
+
+@media (min-width: 768px) {
+  .pin span {
+    font-size: 15px;
+  }
+
+  .map .zoom {
+    right: 52px;
+    bottom: 28px;
+  }
+
+  .map .zoom button {
+    width: 44px;
+    height: 44px;
+    border-width: 5px;
+  }
+
+  .map .zoom button + button {
+    margin-top: -5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pin .mark,
+  .pin .count {
+    transition: none;
+  }
+}

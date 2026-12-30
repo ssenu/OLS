@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { koreanYear } from "../lib/dates";
 import { listBoards } from "../server/boards";
-import { listShelf } from "../server/posts";
+import { listShelf, listSpots } from "../server/posts";
 import { currentUser } from "../server/session";
 import { getIntro } from "../server/settings";
 import { MODE_COOKIE, readAddress } from "./address";
@@ -12,5 +12,5 @@ export async function HomeScreen({ query }: { query: URLSearchParams }) {
   // 쿠키를 먼저 읽어서, 빌드할 때 미리 그려지지 않게 한다.
   const loggedIn = (await currentUser()) !== null;
   const view = readAddress(query, (await cookies()).get(MODE_COOKIE)?.value);
-  return <Home posts={listShelf()} boards={listBoards()} thisYear={koreanYear(new Date())} view={{ ...view, mode: "cal" }} intro={getIntro()} loggedIn={loggedIn} />;
+  return <Home posts={listShelf()} spots={listSpots()} boards={listBoards()} thisYear={koreanYear(new Date())} view={view} intro={getIntro()} loggedIn={loggedIn} />;
 }
