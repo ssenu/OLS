@@ -8,6 +8,7 @@ import { needsPlace } from "../lib/place-rule";
 import { isLongTitle } from "../lib/title";
 import type { Board } from "../lib/types";
 import { WEATHER_LABEL, weatherText } from "../lib/weather";
+import { useMusic } from "../music/MusicProvider";
 import { BlockEditor } from "./BlockEditor";
 import { Down } from "./BoardPicker";
 import { Confirm } from "./Confirm";
@@ -15,7 +16,7 @@ import { DayPanel, type Days } from "./DayPanel";
 import { loadDraft } from "./draft";
 import { fieldOf, fieldProps, goToField, isEnter, Reason } from "./fields";
 import { PlacePanel } from "./PlacePanel";
-import type { InfoField, Reasons } from "./post-info";
+import { withSongHidden, type InfoField, type Reasons } from "./post-info";
 import { attachPhotos, publishProblems, startPost, titleProblem, type EditedPost, type PostState } from "./post-state";
 import { SkyPanel } from "./SkyPanel";
 import { SongEditor } from "./SongEditor";
@@ -48,11 +49,13 @@ type Props = {
 /** 글쓰기 화면. 새 글과 고치는 글에 함께 쓴다. */
 export function Editor({ initial, boards, days }: Props) {
   const draftKey = initial?.id ?? "new";
+  const { on: withSong } = useMusic();
   const [start, setStart] = useState<{ post: PostState; savedAt: string | null; round: number; revived: boolean } | null>(null);
 
   const begin = (round: number, revived = false) => {
     const draft = loadDraft(draftKey);
-    setStart({ post: startPost({ initial, draft, boards, today: today() }), savedAt: draft?.savedAt ?? null, round, revived });
+    const post = startPost({ initial, draft, boards, today: today() });
+    setStart({ post: withSong ? post : withSongHidden(post), savedAt: draft?.savedAt ?? null, round, revived });
   };
   // 보관본은 브라우저에만 있다. 서버는 빈 화면만 그리고, 입력 칸은 이어 쓸 글을 읽은 뒤에 나온다.
   useEffect(() => begin(0), []);
@@ -72,6 +75,7 @@ export function Editor({ initial, boards, days }: Props) {
       savedAt={start.savedAt}
       revived={start.revived}
       restarted={start.round > 0}
+      withSong={withSong}
       draftKey={draftKey}
       stored={initial}
       boards={boards}
@@ -91,6 +95,8 @@ type DeskProps = {
   savedAt: string | null;
   revived: boolean;
   restarted: boolean;
+  /** 노래 칸을 보인다. */
+  withSong: boolean;
   draftKey: string;
   /** 고칠 글의 저장된 모습. 새 글이면 null */
   stored: EditedPost | null;
@@ -100,7 +106,7 @@ type DeskProps = {
   onOutdated: () => void;
 };
 
-function Desk({ start, savedAt, revived, restarted, draftKey, stored, boards, days, onRestart, onOutdated }: DeskProps) {
+function Desk({ start, savedAt, revived, restarted, withSong, draftKey, stored, boards, days, onRestart, onOutdated }: DeskProps) {
   const resumed = savedAt !== null;
   const editingId = stored?.id ?? null;
   const editing = editingId !== null;
@@ -271,7 +277,7 @@ function Desk({ start, savedAt, revived, restarted, draftKey, stored, boards, da
         {open === "place" && <PlacePanel post={post} change={change} reasons={shown} required={board !== undefined && needsPlace(board, stored)} onClose={shut} />}
         {open === "sky" && <SkyPanel post={post} change={change} reasons={shown} lookup={weather} onClose={shut} />}
 
-        <SongEditor post={post} change={change} reasons={shown} lookup={song} />
+        {withSong && <SongEditor post={post} change={change} reasons={shown} lookup={song} />}
 
         <h1 className="name" data-title={post.title} data-long={isLongTitle(post.title) || undefined}>
           <textarea

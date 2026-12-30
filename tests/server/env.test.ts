@@ -68,5 +68,9 @@ describe("선택 값", () => {
   test.each([["1", true], ["true", true], ["0", false], ["false", false], ["", false]])("TRUST_CLOUDFLARE_IP=%j → %s", (value, on) =>
     expect(loadEnv({ ...ok, TRUST_CLOUDFLARE_IP: value }).trustCloudflareIp).toBe(on),
   );
+  test.each([["1", true], ["true", true], ["0", false], ["false", false], ["", false], [undefined, false]])("MUSIC=%j → %s", (value, on) =>
+    expect(loadEnv({ ...ok, MUSIC: value }).music).toBe(on),
+  );
+  test("알 수 없는 MUSIC 값은 알려준다", () => expect(() => loadEnv({ ...ok, MUSIC: "yes" })).toThrow("MUSIC"));
   test("알 수 없는 TRUST_CLOUDFLARE_IP 값은 알려준다", () => expect(() => loadEnv({ ...ok, TRUST_CLOUDFLARE_IP: "yes" })).toThrow("TRUST_CLOUDFLARE_IP"));
 });

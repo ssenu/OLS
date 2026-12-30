@@ -4,6 +4,7 @@ import { isLongTitle } from "../lib/title";
 import type { Board, Post, ShelfPost } from "../lib/types";
 import { WEATHER_LABEL, weatherText } from "../lib/weather";
 import { SongBox } from "../music/SongBox";
+import { env } from "../server/env";
 import { Blocks } from "./Blocks";
 import { Frame } from "./Frame";
 import { Moving } from "./Moving";
@@ -44,7 +45,7 @@ export function PostView({ post, boards, cover, sizes, neighbors: { prev, next }
           {post.place && <b>{post.place.name}</b>}
           {post.weather && <span>{weatherText(post)}</span>}
         </p>
-        {post.song && <SongBox song={post.song} />}
+        {env().music && post.song && <SongBox song={post.song} />}
         <h1 className="name" data-long={isLongTitle(post.title) || undefined} tabIndex={-1}>
           {post.title}
         </h1>

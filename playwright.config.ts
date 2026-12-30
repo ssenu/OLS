@@ -1,9 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
 
-/** 앱의 포트. 다음 번호는 가짜 서비스가 쓴다. 작업 폴더를 나눠 동시에 시험할 때는 OLS_E2E_PORT로 겹치지 않게 한다. */
+/** 앱의 포트. 다음 두 번호는 가짜 서비스와 노래를 끈 앱이 쓴다. 작업 폴더를 나눠 동시에 시험할 때는 OLS_E2E_PORT로 겹치지 않게 한다. */
 const PORT = Number(process.env.OLS_E2E_PORT ?? 3310);
 const APP_URL = `http://127.0.0.1:${PORT}`;
 const FAKE_URL = `http://127.0.0.1:${PORT + 1}`;
+/** 노래를 끈 앱. 빌드와 데이터는 함께 쓴다. music-off.spec.ts만 본다. */
+const QUIET_URL = `http://127.0.0.1:${PORT + 2}`;
 
 /** 앱의 설정. 선택 값까지 모두 적는다. 개발용 .env가 있어도 시험에 섞이지 않게. */
 const SETTINGS = {
@@ -15,6 +17,7 @@ const SETTINGS = {
   SITE_URL: APP_URL,
   OLS_DATA_DIR: ".e2e-data",
   TRUST_CLOUDFLARE_IP: "false",
+  MUSIC: "true",
   NOMINATIM_URL: `${FAKE_URL}/nominatim`,
   OPEN_METEO_FORECAST_URL: `${FAKE_URL}/forecast`,
   OPEN_METEO_ARCHIVE_URL: `${FAKE_URL}/archive`,
@@ -51,6 +54,13 @@ export default defineConfig({
       timeout: 180_000,
       reuseExistingServer: false,
       env: SETTINGS,
+    },
+    {
+      // 서버는 차례로 켜지므로 위의 빌드가 끝난 뒤다.
+      command: `npm start -- -p ${new URL(QUIET_URL).port} -H 127.0.0.1`,
+      url: `${QUIET_URL}/api/health`,
+      reuseExistingServer: false,
+      env: { ...SETTINGS, SITE_URL: QUIET_URL, MUSIC: "false" },
     },
   ],
 });

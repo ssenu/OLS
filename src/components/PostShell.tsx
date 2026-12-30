@@ -40,9 +40,9 @@ const postIdIn = (pathname: string) => /^\/post\/([^/]+)$/.exec(pathname)?.[1];
 
 /**
  * 글을 보여주는 전체 화면. 루트 레이아웃에 있어서 어디로 옮겨 가도 사라지지 않고, /post/<id>일 때만 보인다.
- * background는 글 뒤에 남는 첫 화면, children은 @modal의 글이다.
+ * background는 글 뒤에 남는 첫 화면, children은 @modal의 글이다. music: 노래 기능을 켰는지
  */
-export function PostShell({ background, children }: { background: ReactNode; children: ReactNode }) {
+export function PostShell({ background, music, children }: { background: ReactNode; music: boolean; children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const postId = postIdIn(pathname);
@@ -162,14 +162,14 @@ export function PostShell({ background, children }: { background: ReactNode; chi
 
   return (
     <PostShellContext value={value}>
-      <MusicProvider scrollerRef={scrollerRef}>
+      <MusicProvider on={music} scrollerRef={scrollerRef}>
         {/* 뒤쪽 화면보다 먼저 두어서, 공유 링크로 들어왔을 때 첫 화면이 먼저 그려지지 않게 한다. */}
         <div className="post-shell" data-open={open || undefined}>
           <div ref={scrollerRef} className="post-scroller">
-            <SongPlayer />
+            {music && <SongPlayer />}
             {open && children}
           </div>
-          <MiniBar />
+          {music && <MiniBar />}
         </div>
         <div ref={behindRef} className="post-behind" inert={open} onClickCapture={rememberOpener}>
           {background}

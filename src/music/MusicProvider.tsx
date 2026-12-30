@@ -18,6 +18,8 @@ import { createYouTubePlayer } from "./yt-adapter";
 import "./music.css";
 
 type MusicContextValue = {
+  /** 노래 기능을 켰는지(서버의 MUSIC). 꺼졌으면 노래를 보이지도 받지도 않는다. */
+  on: boolean;
   music: Music;
   /** 글이 스크롤되는 상자 */
   scrollerRef: RefObject<HTMLElement | null>;
@@ -54,8 +56,8 @@ export function useProgress(): Progress {
 /** 노래를 틀지 않는 화면: 로그인, 글쓰기, 관리, 글 고치기. 글쓰기의 미리듣기는 제 플레이어를 따로 쓴다. */
 const QUIET = /^\/(login|write|manage|post\/[^/]+\/edit)$/;
 
-/** 방문 내내 하나뿐인 노래와 플레이어. scrollerRef의 상자 맨 위에 <SongPlayer />를 하나 두어야 한다. */
-export function MusicProvider({ scrollerRef, children }: { scrollerRef: RefObject<HTMLElement | null>; children: ReactNode }) {
+/** 방문 내내 하나뿐인 노래와 플레이어. 켰으면 scrollerRef의 상자 맨 위에 <SongPlayer />를 하나 두어야 한다. */
+export function MusicProvider({ on, scrollerRef, children }: { on: boolean; scrollerRef: RefObject<HTMLElement | null>; children: ReactNode }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [{ music, player }] = useState(() => {
@@ -64,7 +66,7 @@ export function MusicProvider({ scrollerRef, children }: { scrollerRef: RefObjec
   });
 
   // 첫 화면이 다 뜬 뒤 한가할 때 받아 둔다. 그 전에 노래 있는 글이 열리면 그때 바로 받는다.
-  const quiet = QUIET.test(usePathname());
+  const quiet = QUIET.test(usePathname()) || !on;
   useEffect(() => {
     if (quiet) return;
     let left = false;
@@ -88,7 +90,7 @@ export function MusicProvider({ scrollerRef, children }: { scrollerRef: RefObjec
     return () => document.removeEventListener("visibilitychange", update);
   }, [music]);
 
-  const value = useMemo(() => ({ music, scrollerRef, hostRef, slot, setSlot }), [music, scrollerRef, slot]);
+  const value = useMemo(() => ({ on, music, scrollerRef, hostRef, slot, setSlot }), [on, music, scrollerRef, slot]);
   return <MusicContext value={value}>{children}</MusicContext>;
 }
 
