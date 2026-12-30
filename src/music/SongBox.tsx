@@ -3,11 +3,12 @@
 import { useLayoutEffect, type ReactNode } from "react";
 import type { Song } from "../lib/types";
 import { useMusic, useMusicState } from "./MusicProvider";
+import { SongBar } from "./SongBar";
 
 /** 글의 "오늘의 노래" 칸. 화면에 나타나면 노래가 켜지고, 사라지면 꺼진다. */
 export function SongBox({ song }: { song: Song }) {
   const { music, setSlot } = useMusic();
-  const { status, muted } = useMusicState();
+  const { status } = useMusicState();
   const { videoId, title, artist, start, end } = song;
 
   // 열린 글을 서버에서 다시 받으면 song은 새 객체로 온다. 노래와 구간이 같으면 다시 틀지 않는다.
@@ -41,12 +42,7 @@ export function SongBox({ song }: { song: Song }) {
         <span>{artist}</span>
         <div className="song-controls">
           <PlayButton />
-          <button type="button" className="song-button" aria-label={muted ? "소리 켜기" : "소리 끄기"} onClick={music.toggleMute}>
-            <Icon>
-              <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5Z" />
-              {muted ? <path d="M16 9.5l5 5M21 9.5l-5 5" /> : <path d="M15.5 9.2a4 4 0 0 1 0 5.6M18.3 6.8a7.4 7.4 0 0 1 0 10.4" />}
-            </Icon>
-          </button>
+          <SongBar />
         </div>
       </div>
     </section>

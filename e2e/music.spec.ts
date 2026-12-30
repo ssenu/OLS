@@ -441,17 +441,13 @@ test("노래의 제목과 가수만 바뀌었으면, 끊지 않고 작은 조작
   expect(await calls(page)).toHaveLength(before);
 });
 
-test("일시정지와 음소거는 다음 글과 새로고침 뒤에도 이어진다", async ({ page }) => {
+test("일시정지는 다음 글과 새로고침 뒤에도 이어진다", async ({ page }) => {
   const { savePost } = await writer(page);
   await savePost({ title: "첫째 글", song: A });
   const second = await savePost({ title: "둘째 글", song: B });
   await page.goto("/");
   await openFromHome(page, "첫째 글");
   await expectPlaying(page);
-  await button(page, "소리 끄기").click();
-  await expect(button(page, "소리 켜기")).toBeVisible();
-  // 노래는 아직 서서히 커지는 중이라서 그 뒤로도 음량을 바꾼다. 소리를 끄고 켜는 것만 본다.
-  expect((await methods(page)).filter((method) => /mute/i.test(method)).at(-1)).toBe("mute");
   // Safari는 누른 단추에 초점을 주지 않아서 키보드로 누른다.
   await button(page, "일시정지").press("Enter");
   await expect(button(page, "재생")).toBeFocused();
@@ -461,18 +457,58 @@ test("일시정지와 음소거는 다음 글과 새로고침 뒤에도 이어�
   await expect(songBox(page)).toContainText("노래 B");
   expect((await loads(page)).at(-1)).toEqual(["cueVideoById", B.videoId, 0]);
   await expect(button(page, "재생")).toBeVisible();
-  await expect(button(page, "소리 켜기")).toBeVisible();
 
   await page.reload();
   await expect.poll(() => loads(page)).toEqual([["cueVideoById", B.videoId, 0]]);
   expect(page.url()).toContain(second);
-  expect(await methods(page)).toContain("mute");
   expect(await methods(page)).not.toContain("playVideo");
-  await expect(button(page, "소리 켜기")).toBeVisible();
   await button(page, "재생").click();
   await expectPlaying(page);
-  await button(page, "소리 켜기").click();
-  expect((await methods(page)).filter((method) => /mute/i.test(method)).at(-1)).toBe("unMute");
+});
+
+test("막대를 끌거나 화살표로 옮긴다", async ({ page }) => {
+  const { savePost } = await writer(page);
+  await page.goto(`/post/${await savePost({ title: "노래 글", song: { ...A, start: 40, end: 140 } })}`);
+  await expectPlaying(page);
+  const bar = songBox(page).getByRole("slider", { name: "재생 위치" });
+  const sought = async () => (await calls(page)).filter(({ method }) => method === "seekTo").map(({ args }) => args[0] as number);
+  await expect(bar).toHaveAttribute("aria-valuetext", "0:00 / 1:40");
+
+  await bar.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(bar).toHaveAttribute("aria-valuetext", "0:05 / 1:40");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Home");
+  expect(await sought()).toEqual([45, 50, 45, 40]);
+  await expect(bar).toHaveAttribute("aria-valuenow", "0");
+
+  // 끄는 동안에는 막대만 움직이고, 놓을 때 한 번 옮긴다.
+  const box = (await bar.boundingBox())!;
+  const at = (share: number) => [box.x + box.width * share, box.y + box.height / 2] as const;
+  await page.mouse.move(...at(0.2));
+  await page.mouse.down();
+  await page.mouse.move(...at(0.3), { steps: 4 });
+  await page.mouse.move(...at(0.5), { steps: 4 });
+  await expect(bar).toHaveAttribute("aria-valuetext", "0:50 / 1:40");
+  expect(await sought()).toHaveLength(4);
+  await page.mouse.up();
+  await expect.poll(sought).toHaveLength(5);
+  expect((await sought())[4]).toBeCloseTo(90, 0);
+  await expect(bar).toHaveAttribute("aria-valuetext", "0:50 / 1:40");
+  // 막대 밖에서 놓아도 끝까지만 간다.
+  await page.mouse.move(...at(0.5));
+  await page.mouse.down();
+  await page.mouse.move(box.x - 200, box.y + 80, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => (await sought()).at(-1)).toBe(40);
+
+  // 멈춘 채로 옮기면 멈춘 채로 있다.
+  await button(page, "일시정지").click();
+  await bar.press("ArrowRight");
+  await expect(bar).toHaveAttribute("aria-valuetext", "0:05 / 1:40");
+  await expect(button(page, "재생")).toBeVisible();
+  expect(await methods(page)).not.toContain("playVideo");
 });
 
 test("유튜브 화면에서 직접 멈추고 켜도 단추가 따라간다", async ({ page }) => {
@@ -632,7 +668,7 @@ test.describe("유튜브 스크립트", () => {
     return release;
   }
 
-  test("늦게 와도 마지막 글의 노래만, 그때의 선택대로 켜진다", async ({ page }) => {
+  test("늦게 와도 마지막 글의 노래만 켜진다", async ({ page }) => {
     const { savePost } = await writer(page);
     await savePost({ title: "첫째 글", song: A });
     await savePost({ title: "둘째 글", song: { ...B, start: 30 } });
@@ -640,13 +676,12 @@ test.describe("유튜브 스크립트", () => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await openFromHome(page, "첫째 글");
     await expect(songBox(page)).toContainText("노래 A");
-    await button(page, "소리 끄기").click();
     await shell(page).getByRole("link", { name: /^다음 글/ }).click();
     await expect(songBox(page)).toContainText("노래 B");
     release();
     await expectPlaying(page);
     expect((await calls(page)).slice(0, 3)).toEqual([
-      { method: "mute", args: [] },
+      { method: "unMute", args: [] },
       { method: "setVolume", args: [1] },
       { method: "loadVideoById", args: [B.videoId, 30] },
     ]);

@@ -13,7 +13,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { createMusic, type Music, type MusicState } from "./music";
+import { createMusic, type Music, type MusicState, type Progress } from "./music";
 import { createYouTubePlayer } from "./yt-adapter";
 import "./music.css";
 
@@ -36,11 +36,19 @@ export function useMusic(): MusicContextValue {
   return value;
 }
 
-const ON_SERVER: MusicState = { status: "idle", song: null, muted: false };
+const ON_SERVER: MusicState = { status: "idle", song: null };
 
 export function useMusicState(): MusicState {
   const { music } = useMusic();
   return useSyncExternalStore(music.subscribe, music.getState, () => ON_SERVER);
+}
+
+const NOWHERE: Progress = { at: 0, length: 0 };
+
+/** 재생하는 동안 1초에 몇 번씩 바뀐다. 막대처럼 꼭 필요한 곳에서만 쓴다. */
+export function useProgress(): Progress {
+  const { music } = useMusic();
+  return useSyncExternalStore(music.subscribe, music.getProgress, () => NOWHERE);
 }
 
 /** 노래를 틀지 않는 화면: 로그인, 글쓰기, 관리, 글 고치기. 글쓰기의 미리듣기는 제 플레이어를 따로 쓴다. */

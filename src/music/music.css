@@ -55,7 +55,53 @@
 .song-controls {
   display: flex;
   gap: 8px;
+  align-self: stretch;
   margin-top: 12px;
+}
+
+/* ---------- 재생 위치 막대 ---------- */
+
+/* 보이는 줄은 가늘고, 누르는 자리는 44px이다. */
+.line {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.line::before,
+.line i {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 6px;
+  margin-top: -3px;
+  background: var(--faint);
+}
+
+.line i {
+  background: var(--ink);
+  transform: scaleX(var(--at, 0));
+  transform-origin: left;
+  transition: transform 0.25s linear;
+}
+
+.line[data-drag] i {
+  transition: none;
+}
+
+.line:is(:hover, :focus-visible)::before,
+.line:is(:hover, :focus-visible) i {
+  height: 12px;
+  margin-top: -6px;
+}
+
+.line[aria-disabled="true"] {
+  pointer-events: none;
 }
 
 .song-button {
@@ -245,7 +291,7 @@
 
   .song-info {
     align-items: center;
-    max-width: 100%;
+    align-self: stretch;
     text-align: center;
   }
 

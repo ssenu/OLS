@@ -7,6 +7,8 @@ function fakePlayer() {
   const listeners = new Set<(event: PlayerEvent) => void>();
   return {
     time: 0,
+    /** 곡의 길이(초). 0이면 아직 모른다. */
+    length: 253,
     load: vi.fn<(videoId: string, start: number, autoplay: boolean) => void>(),
     play: vi.fn(),
     pause: vi.fn(),
@@ -15,6 +17,9 @@ function fakePlayer() {
     setMuted: vi.fn<(on: boolean) => void>(),
     currentTime() {
       return this.time;
+    },
+    duration() {
+      return this.length;
     },
     onEvent(listener: (event: PlayerEvent) => void) {
       listeners.add(listener);
@@ -64,7 +69,8 @@ test("만들기만 해서는 플레이어를 건드리지 않는다", () => {
   m.setPageHidden(false);
   tick(10_000);
   for (const method of [p.load, p.play, p.pause, p.seek, p.setVolume, p.setMuted]) expect(method).not.toHaveBeenCalled();
-  expect(m.getState()).toEqual({ status: "idle", song: null, muted: false });
+  expect(m.getState()).toEqual({ status: "idle", song: null });
+  expect(m.getProgress()).toEqual({ at: 0, length: 0 });
 });
 
 describe("커지고 작아지기", () => {
@@ -485,35 +491,34 @@ describe("방문자의 선택", () => {
     expect(p.load).toHaveBeenLastCalledWith("B", 0, true);
   });
 
-  test("음소거도 이어진다", () => {
-    playing(A);
-    m.toggleMute();
-    expect(p.setMuted).toHaveBeenLastCalledWith(true);
-    expect(m.getState()).toMatchObject({ muted: true, status: "playing" });
-    p.setMuted.mockClear();
-    m.open(B);
-    tick(1500);
-    p.emit("playing");
-    expect(m.getState().muted).toBe(true);
-    expect(p.setMuted).not.toHaveBeenCalledWith(false);
-
-    m.toggleMute();
-    expect(p.setMuted).toHaveBeenLastCalledWith(false);
-    expect(m.getState().muted).toBe(false);
-  });
-
-  test("새로고침해도 이어지고, 플레이어에는 첫 곡을 부를 때 알린다", () => {
+  test("새로고침해도 이어진다", () => {
     playing(A);
     m.toggle();
-    m.toggleMute();
 
     p = fakePlayer();
     m = createMusic(p);
-    expect(m.getState()).toEqual({ status: "idle", song: null, muted: true });
-    expect(p.setMuted).not.toHaveBeenCalled();
     m.open(B);
-    expect(p.setMuted).toHaveBeenCalledWith(true);
     expect(p.load).toHaveBeenCalledWith("B", 0, false);
+    expect(status()).toBe("paused");
+  });
+
+  test("전에 음소거해 둔 기록은 무시하고, 일시정지 기록은 지킨다", () => {
+    sessionStorage.setItem("ols-music", '{"paused":false,"muted":true}');
+    m = createMusic(p);
+    m.open(song);
+    expect(p.setMuted).toHaveBeenCalledWith(false);
+    expect(p.setMuted).not.toHaveBeenCalledWith(true);
+    expect(p.load).toHaveBeenLastCalledWith("vid", 0, true);
+
+    sessionStorage.setItem("ols-music", '{"paused":true,"muted":true}');
+    p = fakePlayer();
+    m = createMusic(p);
+    m.open(song);
+    expect(p.setMuted.mock.calls).toEqual([[false]]);
+    expect(p.load).toHaveBeenLastCalledWith("vid", 0, false);
+    // 유튜브 화면에서 끈 소리는 다음 글에서도 건드리지 않는다.
+    m.open(B);
+    expect(p.setMuted).toHaveBeenCalledTimes(1);
   });
 
   test.each([
@@ -526,10 +531,8 @@ describe("방문자의 선택", () => {
       m = createMusic(p);
       playing(A);
       m.toggle();
-      m.toggleMute();
       m.open(B);
       expect(p.load).toHaveBeenLastCalledWith("B", 0, false);
-      expect(m.getState().muted).toBe(true);
     } finally {
       vi.restoreAllMocks();
     }
@@ -856,6 +859,153 @@ describe("막힘과 오류", () => {
   });
 });
 
+describe("재생 위치", () => {
+  test("위치는 구간의 처음부터 잰다", () => {
+    playing({ start: 65, end: 108 });
+    p.time = 75;
+    tick(200);
+    expect(m.getProgress()).toEqual({ at: 10, length: 43 });
+  });
+
+  test("끝을 안 정했으면 곡의 끝까지", () => {
+    playing({ start: 65, end: null });
+    tick(200);
+    expect(m.getProgress().length).toBe(188);
+  });
+
+  test("시작하기 전에는 처음이고, 앞 노래의 위치와 길이가 보이지 않는다", () => {
+    m.open({ ...song, start: 65, end: 108 });
+    expect(m.getProgress()).toEqual({ at: 0, length: 43 });
+    p.emit("playing");
+    p.time = 90;
+    tick(2000);
+    m.open(B);
+    expect(m.getProgress()).toEqual({ at: 0, length: 0 });
+    tick(FADE_OUT_MS);
+    expect(m.getProgress()).toEqual({ at: 0, length: 0 });
+    p.length = 200;
+    p.time = 1;
+    p.emit("playing");
+    expect(m.getProgress()).toEqual({ at: 1, length: 200 });
+    m.close();
+    expect(m.getProgress()).toEqual({ at: 0, length: 0 });
+  });
+
+  test("길이를 모르면 0이고 옮기지 않는다", () => {
+    p.length = 0;
+    playing({ start: null, end: null });
+    p.time = 12;
+    tick(200);
+    expect(m.getProgress().length).toBe(0);
+    m.seekTo(30);
+    expect(p.seek).not.toHaveBeenCalled();
+    // 늦게라도 알게 되면 그때부터
+    p.length = 100;
+    tick(200);
+    expect(m.getProgress()).toEqual({ at: 12, length: 100 });
+  });
+
+  test("옮기기는 구간 안에서만", () => {
+    playing({ start: 65, end: 108 });
+    m.seekTo(-5);
+    expect(p.seek).toHaveBeenLastCalledWith(65);
+    m.seekTo(999);
+    expect(p.seek.mock.lastCall![0]).toBeLessThan(108);
+    expect(p.seek.mock.lastCall![0]).toBeGreaterThan(107);
+    m.seekTo(20);
+    expect(p.seek).toHaveBeenLastCalledWith(85);
+    // 플레이어가 아직 예전 위치를 말해도 막대는 바로 옮긴 자리에 있다.
+    expect(m.getProgress().at).toBe(20);
+    tick(400);
+    expect(m.getProgress().at).toBe(20);
+    p.time = 85.6;
+    tick(200);
+    expect(m.getProgress().at).toBeCloseTo(20.6);
+  });
+
+  test("끝 바로 앞으로 옮기면 곧 처음으로 돌아가 다시 커진다", () => {
+    playing({ start: 65, end: 108 });
+    m.seekTo(43);
+    p.time = 107.5;
+    tick(200);
+    p.time = 108;
+    tick(200);
+    expect(p.seek).toHaveBeenLastCalledWith(65);
+    p.time = 65;
+    tick(FADE_IN_MS);
+    expect(vol()).toBe(60);
+  });
+
+  test("끝에서 작아지던 중에 앞으로 옮기면 다시 커진다", () => {
+    playing({ start: 65, end: 108 });
+    p.time = 107;
+    tick(400);
+    expect(vol()).toBeLessThan(60);
+    m.seekTo(5);
+    p.time = 70;
+    tick(3000);
+    expect(vol()).toBe(60);
+  });
+
+  test("일시정지한 채로 옮기면 멈춘 채로 그 자리", () => {
+    playing();
+    m.toggle();
+    m.seekTo(20);
+    expect(p.seek).toHaveBeenLastCalledWith(20);
+    expect(p.play).not.toHaveBeenCalled();
+    expect(status()).toBe("paused");
+    expect(m.getProgress().at).toBe(20);
+    m.toggle();
+    expect(p.play).toHaveBeenCalledTimes(1);
+  });
+
+  // 유튜브는 켜진 적이 없거나 끝난 영상을 옮기면 켜 버린다. 그래서 그 자리로 다시 준비해 둔다.
+  test("켜진 적 없는 노래를 옮겨도 켜지지 않고, 켜면 그 자리부터", () => {
+    playing(A);
+    m.toggle();
+    m.open({ ...B, start: 65, end: 108 });
+    m.seekTo(10);
+    expect(p.seek).not.toHaveBeenCalled();
+    expect(p.load).toHaveBeenLastCalledWith("B", 75, false);
+    expect(status()).toBe("paused");
+    expect(m.getProgress()).toEqual({ at: 10, length: 43 });
+    m.toggle();
+    p.time = 75;
+    p.emit("playing");
+    expect(p.seek).not.toHaveBeenCalled();
+    expect(m.getProgress().at).toBe(10);
+  });
+
+  test("끝난 채 멈춰 있을 때 옮겨도 켜지지 않고, 길이도 그대로다", () => {
+    playing();
+    m.toggle();
+    p.time = 253;
+    p.emit("ended");
+    m.seekTo(30);
+    expect(p.seek).not.toHaveBeenCalled();
+    expect(p.load).toHaveBeenLastCalledWith("vid", 30, false);
+    expect(m.getProgress()).toEqual({ at: 30, length: 253 });
+    m.toggle();
+    p.time = 30;
+    p.emit("playing");
+    expect(p.seek).not.toHaveBeenCalled();
+  });
+
+  test("위치가 바뀌면 알리되 getState()는 같은 객체이고, 그대로면 알리지 않는다", () => {
+    playing();
+    const [state, listener] = [m.getState(), vi.fn()];
+    m.subscribe(listener);
+    p.time = 5;
+    tick(200);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(m.getState()).toBe(state);
+    const progress = m.getProgress();
+    tick(1000);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(m.getProgress()).toBe(progress);
+  });
+});
+
 test("바뀔 때만 알리고, 바뀌지 않으면 같은 상태를 준다", () => {
   const seen: string[] = [];
   const stop = m.subscribe(() => seen.push(status()));
@@ -903,7 +1053,6 @@ describe("글쓰기 화면의 미리듣기", () => {
   test("방문자의 선택을 읽지도 쓰지도 않고, 누르기 전에는 켜지 않는다", () => {
     playing(A);
     m.toggle();
-    m.toggleMute();
     const kept = sessionStorage.getItem("ols-music");
 
     preview();
@@ -915,7 +1064,6 @@ describe("글쓰기 화면의 미리듣기", () => {
     expect(status()).toBe("playing");
     m.toggle();
     expect(status()).toBe("paused");
-    m.toggleMute();
     expect(sessionStorage.getItem("ols-music")).toBe(kept);
 
     // 여기서 멈춘 것이 다음에 열리는 글에 남지 않는다.

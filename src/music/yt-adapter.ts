@@ -19,6 +19,8 @@ type YTPlayer = {
   mute(): void;
   unMute(): void;
   getCurrentTime(): number;
+  /** 영상의 정보가 오기 전에는 0 */
+  getDuration(): number;
   destroy(): void;
 };
 
@@ -178,6 +180,7 @@ export function createYouTubePlayer(host: () => HTMLElement): YouTubePlayer {
       else player.unMute();
     },
     currentTime: () => player?.getCurrentTime() ?? held.video?.start ?? 0,
+    duration: () => player?.getDuration() ?? 0,
     onEvent(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
