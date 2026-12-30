@@ -127,6 +127,27 @@ test("목록의 글을 누르면 열리고, 닫으면 스크롤, 해, 게시판�
   }
 });
 
+test("화면 끝에 반쯤 걸친 글을 열었다 닫아도 스크롤이 그대로다", async ({ page }) => {
+  const { savePost } = await writer(page);
+  for (let n = 1; n <= 12; n++) await savePost({ title: `${n}번째 글`, date: `2026-${String(n).padStart(2, "0")}-03`, blocks: LONG });
+  await openHome(page);
+  const target = row(page, "5번째 글");
+  const { height } = page.viewportSize()!;
+  for (const edge of [0, height]) {
+    // 글의 가운데가 화면의 위나 아래 끝에 온다.
+    const box = await target.evaluate((el, at) => { const { top, height } = el.getBoundingClientRect(); window.scrollBy(0, Math.round(top + height / 2 - at)); const now = el.getBoundingClientRect(); return { x: now.x, y: now.y, height: now.height }; }, edge);
+    const before = await page.evaluate(() => window.scrollY);
+    await page.mouse.click(box.x + 40, edge === 0 ? box.y + box.height - 12 : box.y + 12);
+    await expect(heading(page)).toHaveText("5번째 글");
+    await settle(page);
+    await closePost(page);
+    await settle(page);
+    await expect(target).toBeFocused();
+    await page.waitForTimeout(100);
+    expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  }
+});
+
 test("2025년에서 열어 다음 글로 2026년까지 넘기고 닫으면 2026년이 펼쳐지고 그 글이 보인다", async ({ page }) => {
   const { savePost } = await writer(page);
   await savePost({ title: "작년 마지막", date: "2025-12-31", weather: "clear" });

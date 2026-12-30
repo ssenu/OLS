@@ -400,3 +400,35 @@ test("출처가 있고, 폭이 바뀌어도 온 나라가 다시 맞춰진다", 
     expect((at.y - box.y) / box.height).toBeLessThan(0.8);
   }
 });
+
+test("달력이 지도로 변하는 도중에 다른 화면으로 가도 오류가 나지 않는다", async ({ page }) => {
+  await openHome(page);
+  for (const wait of [0, 40, 120]) {
+    await page.evaluate(async (ms) => {
+      document.querySelector<HTMLElement>(".flip")!.click();
+      await new Promise((done) => setTimeout(done, ms));
+      document.querySelector<HTMLElement>('a[href="/login"]')!.click();
+    }, wait);
+    await expect(page.getByLabel("비밀번호")).toBeVisible();
+    await page.waitForTimeout(500);
+    await page.goBack();
+    await expect(page.locator(".flip")).toBeVisible();
+  }
+  // 오류가 없었는지는 afterEach가 본다.
+});
+
+test("지도가 다가가는 도중에 달력으로 바꾸면, 고른 글이 저절로 바뀌지 않고 오류도 없다", async ({ page }, info) => {
+  test.skip(info.project.name !== "pc", "폰은 다가간 지도가 목록을 움직이지 않는다");
+  const { savePost } = await writer(page);
+  await savePost({ title: "올해 제주", date: "2026-05-05", place: JEJU });
+  await savePost({ title: "작년 대전", date: "2025-05-05", place: DAEJEON });
+  await openHome(page);
+  await flip(page);
+  await expect(chosen(page)).toHaveText("올해 제주");
+  // 다가가면 제주가 화면 밖으로 나가고 대전만 남는다.
+  await page.getByRole("button", { name: "확대" }).click();
+  await page.waitForTimeout(60);
+  await toCalendar(page).click();
+  await page.waitForTimeout(1500);
+  await expect(chosen(page)).toHaveText("올해 제주");
+});

@@ -1074,6 +1074,25 @@ test("대표 사진을 고르면 목록에 나온다", async ({ page }, testInfo
   await expect(row(page, "사진이 많은 날").locator("img")).toHaveAttribute("src", `/photos/${second}-thumb.webp`);
 });
 
+test("폰: 아직 누르지 않은 사진의 모서리를 눌러도 대표 사진이 바뀌지 않는다", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "phone", "phone만");
+  const { savePhoto } = await writer(page);
+  const [first, second] = [await savePhoto(400, 300), await savePhoto(401, 300)];
+  await plantDraft(page, draftOf({ title: "사진 둘", blocks: [{ id: "1", type: "photo", photoId: first, caption: "" }, { id: "2", type: "photo", photoId: second, caption: "" }] }));
+  await open(page);
+  const slot = page.locator(".write-slot").nth(1);
+  await expect(slot.locator("img")).toBeVisible();
+  await slot.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const { x, y } = (await slot.boundingBox())!;
+  await page.touchscreen.tap(x + 30, y + 20);
+  const tag = slot.locator(".tag");
+  await expect(tag).toBeVisible();
+  await expect(tag).toHaveText("대표 사진으로");
+  // 보인 뒤에 누르면 바뀐다.
+  await page.touchscreen.tap(x + 30, y + 20);
+  await expect(tag).toHaveText("대표 사진");
+});
+
 test("키보드만으로 조각을 넣고 옮기고 지우고 올린다", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "pc", "키보드가 있는 PC만");
   await login(page);

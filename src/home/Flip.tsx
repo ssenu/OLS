@@ -23,6 +23,8 @@ export function Flip({ mode, onFlip }: { mode: Mode; onFlip(): void }) {
     const ms = 180 + 340 * Math.abs(to - from);
     let start: number | undefined;
     const step = (time: number) => {
+      // 화면이 옮겨 가는 동안에는 effect의 정리가 늦어서, 그림이 먼저 사라진다.
+      if (!svg.current) return;
       start ??= time;
       const k = Math.min(1, (time - start) / ms);
       show(from + (to - from) * (1 - (1 - k) ** 3));

@@ -73,6 +73,18 @@
   height: 16px;
 }
 
+/* 360px 폰에서는 두 자리 날짜 옆에 글자만 들어간다. */
+@media (max-width: 767px) {
+  .key[data-wide] {
+    margin-left: 8px;
+    padding: 0 12px;
+  }
+
+  .key[data-wide] svg {
+    display: none;
+  }
+}
+
 .key[data-wide] + .line {
   display: none;
 }

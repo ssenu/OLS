@@ -82,8 +82,8 @@ export function AtlasMap({ country, pins, picked, hidden, onPick, ref }: Props) 
     }
   });
   const onLand = useEffectEvent((ids: string[]) => {
-    // 다른 곳으로 옮겨 갔으면 그곳의 가장 새 글을 고른다.
-    if (ids.length > 0 && !ids.includes(picked ?? "")) onPick(ids[0]!, "move");
+    // 다른 곳으로 옮겨 갔으면 그곳의 가장 새 글을 고른다. 옮겨 가는 사이에 달력으로 바꿨으면 그대로 둔다.
+    if (!hidden && ids.length > 0 && !ids.includes(picked ?? "")) onPick(ids[0]!, "move");
   });
 
   useEffect(() => {

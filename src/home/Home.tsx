@@ -50,6 +50,8 @@ export function Home({ posts, spots, boards, thisYear, view, intro, loggedIn }: 
   const resting = useRestingMouse();
   /** 글을 막 닫았다. 다음에 그릴 때 읽던 글을 보이고 초점을 준다. */
   const returning = useRef(false);
+  /** 닫은 글이 열 때 고른 그 글인지 */
+  const stayed = useRef(false);
   const wasOpen = useRef(lastPostId !== null);
   /** 마지막으로 맞춘 주소와, 고른 것을 마지막으로 적은 주소 */
   const matched = useRef<string | null>(null);
@@ -72,6 +74,7 @@ export function Home({ posts, spots, boards, thisYear, view, intro, loggedIn }: 
       resting.current = true;
       const read = lastPostId === null ? next : change(stock, next, { type: "closed", id: lastPostId });
       returning.current = read !== next;
+      stayed.current = next.picked === lastPostId;
       next = read;
     }
     if (next !== state) setSaved(next);
@@ -85,7 +88,8 @@ export function Home({ posts, spots, boards, thisYear, view, intro, loggedIn }: 
     if (!item) return;
     item.focus({ preventScroll: true });
     // 뒤로 가기로 닫으면, 이 일이 끝나자마자 브라우저가 스크롤을 글을 열던 자리로 되돌린다. 그리기 직전에 다시 맞춘다.
-    const frame = requestAnimationFrame(() => reveal(item, "auto"));
+    // 열었던 그 글을 닫았으면, 화면 끝에 반쯤 걸쳐 있었어도 그대로 둔다.
+    const frame = requestAnimationFrame(() => (stayed.current && isPartlySeen(item)) || reveal(item, "auto"));
     return () => cancelAnimationFrame(frame);
   }, [saved]);
 
@@ -160,7 +164,8 @@ export function Home({ posts, spots, boards, thisYear, view, intro, loggedIn }: 
   const goTo = useCallback(
     (id: string) => {
       act({ type: "pick", id });
-      reveal(listRef.current!.querySelector<HTMLElement>(`[data-id="${id}"]`)!, "smooth");
+      const item = listRef.current?.querySelector<HTMLElement>(`[data-id="${id}"]`);
+      if (item) reveal(item, "smooth");
     },
     [act],
   );
@@ -241,6 +246,11 @@ const chosen = (list: HTMLElement | null) => list?.querySelector<HTMLElement>("[
 
 /** 달력이나 지도가 목록 옆에 있는 PC 모양인지 */
 const isWide = () => window.matchMedia("(min-width: 768px)").matches;
+
+function isPartlySeen(item: HTMLElement) {
+  const { top, bottom } = item.getBoundingClientRect();
+  return bottom > 0 && top < window.innerHeight;
+}
 
 /** 화면 밖에 있을 때만 가운데로 가져온다. */
 function reveal(item: HTMLElement, behavior: "auto" | "smooth") {

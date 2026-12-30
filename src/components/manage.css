@@ -217,6 +217,7 @@
   margin: 0;
   border: 4px solid var(--ink);
   border-radius: 0;
+  color: inherit;
   background: var(--paper);
   cursor: pointer;
 }

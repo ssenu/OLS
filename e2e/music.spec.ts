@@ -609,6 +609,20 @@ test.describe("브라우저가 소리를 막으면", () => {
     await expectFullVolume(page);
   });
 
+  test("360px에서 두 자리 날짜 옆의 노래 켜기 단추가 본문의 폭을 넘지 않는다", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 664 });
+    const { savePost } = await writer(page);
+    for (const date of ["2025-10-20", "2025-10-30", "2025-12-24"]) {
+      await page.goto(`/post/${await savePost({ title: "노래 글", song: A, date })}`);
+      await expect(button(page, "노래 켜기")).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      const box = (await button(page, "노래 켜기").boundingBox())!;
+      expect(box.x + box.width, date).toBeLessThanOrEqual(340);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(await shell(page).locator(".post-scroller").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    }
+  });
+
   test("공유 링크로 온 사람이 다음 글을 누르면 그 글의 노래는 저절로 켜진다", async ({ page }) => {
     const { savePost } = await writer(page);
     const id = await savePost({ title: "첫째 글", song: A });
