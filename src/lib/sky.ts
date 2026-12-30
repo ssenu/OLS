@@ -9,7 +9,7 @@ export function skyOf(p: { weather: Weather | null; time: TimeOfDay } | null): S
   return p?.weather ? { weather: p.weather, time: p.time } : { weather: "clear", time: "day" };
 }
 
-export const WEATHER_LABEL: Record<Weather, string> = { clear: "맑음", partly: "구름 조금", cloudy: "흐림", rain: "비", snow: "눈" };
+export { WEATHER_LABEL } from "./weather";
 export const TIME_LABEL: Record<TimeOfDay, string> = { day: "낮", sunset: "노을", night: "밤" };
 
 type Sky = {

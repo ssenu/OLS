@@ -1,3 +1,14 @@
+/* 사이트의 색은 이 다섯 개뿐이다. 다른 색은 사진에만 있다. 기기가 어두운 모드여도 같다.
+   --faint는 선에만 쓴다. 글자에 쓰면 대비가 모자란다. */
+:root {
+  color-scheme: light;
+  --ink: #000;
+  --paper: #fff;
+  --soft: #6b6b6b;
+  --faint: #c4c4c4;
+  --wash: #efefef;
+}
+
 *,
 *::before,
 *::after {
