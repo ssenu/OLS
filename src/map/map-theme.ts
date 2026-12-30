@@ -1,12 +1,13 @@
 import type { ExpressionSpecification, LayerSpecification, StyleSpecification } from "maplibre-gl";
 
-const LAND = "#e8eff6";
-const WATER = "#b7d3ec";
-const GREEN = "#cde4d6";
-const MAIN_ROAD = "#ffffff";
-const SMALL_ROAD = "#f3f7fb";
+const LAND = "#ffffff";
+const WATER = "#d2d2d2";
+const GREEN = "#f0f0f0";
+const BUILDING = "#ececec";
+const MAIN_ROAD = "#bdbdbd";
+const SMALL_ROAD = "#dedede";
 
-/** OpenFreeMap positron의 층 이름마다의 색. 여기 없는 층은 원래 색 그대로다. */
+/** OpenFreeMap positron의 층 이름마다의 색. 여기 없는 층은 원래도 거의 회색이고, 남은 색은 CSS가 뺀다(editor.css). */
 const COLORS: Record<string, string> = {
   background: LAND,
   landuse_residential: LAND,
@@ -22,6 +23,7 @@ const COLORS: Record<string, string> = {
   highway_motorway_subtle: MAIN_ROAD,
   highway_motorway_bridge_inner: MAIN_ROAD,
   tunnel_motorway_inner: MAIN_ROAD,
+  building: BUILDING,
   highway_minor: SMALL_ROAD,
   highway_path: SMALL_ROAD,
 };
@@ -39,7 +41,7 @@ function themed(layer: LayerSpecification): LayerSpecification {
   return { ...layer, paint: { ...layer.paint, [`${layer.type}-color`]: color } } as LayerSpecification;
 }
 
-/** 받은 지도 스타일의 이름을 한국어로, 색을 하늘 유리에 맞는 옅은 파랑으로 바꾼 것. */
-export function koreanSky(style: StyleSpecification): StyleSpecification {
+/** 받은 지도 스타일의 이름을 한국어로, 색을 흑백으로 바꾼 것. */
+export function monoMap(style: StyleSpecification): StyleSpecification {
   return { ...style, layers: style.layers.map(themed) };
 }

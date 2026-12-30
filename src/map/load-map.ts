@@ -1,6 +1,6 @@
 import type { ErrorEvent, Map, MapOptions, MapSourceDataEvent, Marker, StyleSpecification } from "maplibre-gl";
 import type { Bounds } from "../lib/geo";
-import { koreanSky } from "./map-theme";
+import { monoMap } from "./map-theme";
 
 // 지도를 불러오는 일. 글쓰기에서 장소를 고르는 작은 지도가 쓴다.
 
@@ -82,7 +82,7 @@ async function createMap(container: HTMLElement, signal: AbortSignal, options: P
   const map = new gl.Map({
     ...options,
     container,
-    style: koreanSky(style),
+    style: monoMap(style),
     minZoom: MIN_ZOOM,
     maxZoom: MAX_ZOOM,
     maxPitch: 0,

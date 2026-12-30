@@ -127,10 +127,10 @@ describe("날씨", () => {
     for (const none of [{ place: null }, { weatherMode: "manual" as const }, { date: "" }, { date: "2026-12-30" }]) expect(wantedWeather(post(none), TODAY)).toBeNull();
   });
 
-  test("찾은 날씨는 그 날짜, 시간대, 장소에서만 믿는다", () => {
+  test("찾은 날씨는 그 날짜와 장소에서만 믿는다", () => {
     const rainy = filled(post());
     expect(isStaleWeather(rainy)).toBe(false);
-    for (const change of [{ date: "2026-12-01" }, { time: "night" as const }, { place: { ...place, lat: 35 } }, { date: "" }]) expect(isStaleWeather({ ...rainy, ...change })).toBe(true);
+    for (const change of [{ date: "2026-12-01" }, { place: { ...place, lat: 35 } }, { date: "" }]) expect(isStaleWeather({ ...rainy, ...change })).toBe(true);
     expect(isStaleWeather({ ...rainy, place: { ...place, name: "이름만" } })).toBe(false);
     // 어느 때의 것인지 모르는 날씨도 믿지 않는다. 직접 정한 것은 언제나 그 글의 것이다.
     expect(isStaleWeather(post({ weather: "rain", temp: 12 }))).toBe(true);

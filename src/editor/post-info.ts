@@ -38,14 +38,17 @@ function parseTemp(text: string): number | null | undefined {
   return temp >= TEMPS.min && temp <= TEMPS.max ? temp : undefined;
 }
 
-/** 이 글의 장소와 때의 날씨를 찾는 주소. 장소가 없으면 null */
-const pathOf = ({ place, date, time }: PostState) => place && weatherPath(place, date, time);
+/** 이 글의 장소와 날짜의 날씨를 찾는 주소. 장소가 없으면 null */
+const pathOf = ({ place, date }: PostState) => place && weatherPath(place, date);
 
 /** 지금 찾아야 할 날씨의 주소. 직접 정했거나, 장소나 날짜가 없으면 null */
 export const wantedWeather = (post: PostState, today: string) => (post.weatherMode === "auto" && !dateProblem(post.date, today) ? pathOf(post) : null);
 
-/** 다른 장소나 다른 때에 찾은 날씨다. 새로 찾을 때까지 배경으로만 남아 있다. */
+/** 다른 장소나 다른 때에 찾은 날씨다. 새로 찾을 때까지만 남아 있다. */
 export const isStaleWeather = (post: PostState) => post.weatherMode === "auto" && post.weather !== null && post.weatherFrom !== pathOf(post);
+
+/** 이 글의 장소와 날짜에서 이미 찾은 날씨다. 이어 쓸 때 다시 찾지 않는다. */
+export const hasWeather = (post: PostState) => post.weatherMode === "auto" && post.weather !== null && !isStaleWeather(post);
 
 /** 하나를 직접 정한다. 나머지 하나가 다른 곳이나 때의 것이면 함께 남기지 않는다. */
 const byHand = (post: PostState): Pick<PostState, "weather" | "temp" | "weatherMode" | "weatherFrom"> => {

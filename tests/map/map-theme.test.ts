@@ -1,6 +1,6 @@
 import type { StyleSpecification } from "maplibre-gl";
 import { expect, test } from "vitest";
-import { koreanSky } from "../../src/map/map-theme";
+import { monoMap } from "../../src/map/map-theme";
 
 // 2026-12-29의 https://tiles.openfreemap.org/styles/positron에서 필요한 층만 옮겨 적었다.
 const LAND = ["match", ["geometry-type"], ["MultiPolygon", "Polygon"], true, false];
@@ -29,7 +29,7 @@ const positron = {
 type AnyLayer = { layout?: Record<string, unknown>; paint?: Record<string, unknown> };
 const layer = (style: StyleSpecification, id: string) => style.layers.find((l) => l.id === id) as AnyLayer;
 
-const themed = koreanSky(positron);
+const themed = monoMap(positron);
 
 test("이름은 한국어로, 없으면 그곳의 이름으로", () => {
   const korean = ["coalesce", ["get", "name:ko"], ["get", "name"]];
@@ -41,20 +41,19 @@ test("이름이 아닌 글자(도로 번호)와 글자가 없는 층은 그대�
   for (const id of ["highway-shield-non-us", "label_icon_only"]) expect(layer(themed, id)).toEqual(layer(positron, id));
 });
 
-test("땅, 물, 녹지, 큰길, 작은 길의 색", () => {
-  expect(layer(themed, "background").paint).toEqual({ "background-color": "#e8eff6" });
-  expect(layer(themed, "water").paint).toEqual({ "fill-antialias": true, "fill-color": "#b7d3ec" });
-  expect(layer(themed, "waterway").paint).toEqual({ "line-color": "#b7d3ec" });
-  expect(layer(themed, "park").paint).toEqual({ "fill-color": "#cde4d6" });
-  expect(layer(themed, "landcover_wood").paint).toEqual({ "fill-color": "#cde4d6", "fill-opacity": 0.5 });
-  expect(layer(themed, "highway_major_inner").paint).toEqual({ "line-color": "#ffffff" });
-  expect(layer(themed, "highway_motorway_inner").paint).toEqual({ "line-color": "#ffffff" });
-  expect(layer(themed, "highway_minor").paint).toEqual({ "line-color": "#f3f7fb", "line-width": 2 });
+test("지도에는 회색만 있고, 색 말고는 그대로다", () => {
+  const colors = themed.layers.flatMap(({ paint = {} }) => Object.entries(paint).filter(([name]) => name.endsWith("-color")).map(([, color]) => color));
+  expect(colors).toHaveLength(9);
+  for (const color of colors) expect(color).toMatch(/^#(..)\1\1$|^#000$/);
+  expect(layer(themed, "background").paint).toEqual({ "background-color": "#ffffff" });
+  expect(layer(themed, "water").paint!["fill-color"]).not.toBe("#ffffff");
+  expect(layer(themed, "landcover_wood").paint).toMatchObject({ "fill-opacity": 0.5 });
+  expect(layer(themed, "highway_minor").paint).toMatchObject({ "line-width": 2 });
 });
 
 test("층의 순서와 나머지는 그대로이고, 받은 스타일은 고치지 않는다", () => {
   const before = structuredClone(positron);
-  const again = koreanSky(positron);
+  const again = monoMap(positron);
   expect(positron).toEqual(before);
   expect(again.layers.map((l) => l.id)).toEqual(positron.layers.map((l) => l.id));
   expect({ ...again, layers: [] }).toEqual({ ...positron, layers: [] });
@@ -62,5 +61,5 @@ test("층의 순서와 나머지는 그대로이고, 받은 스타일은 고치�
 });
 
 test("층이 없는 스타일도 그대로 돌려준다", () => {
-  expect(koreanSky({ version: 8, sources: {}, layers: [] })).toEqual({ version: 8, sources: {}, layers: [] });
+  expect(monoMap({ version: 8, sources: {}, layers: [] })).toEqual({ version: 8, sources: {}, layers: [] });
 });

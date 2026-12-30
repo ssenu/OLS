@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { dateParts } from "../lib/dates";
+import { isLongTitle } from "../lib/title";
 import type { Board, Post, ShelfPost } from "../lib/types";
 import { WEATHER_LABEL, weatherText } from "../lib/weather";
 import { SongBox } from "../music/SongBox";
@@ -20,9 +21,6 @@ type Props = {
   neighbors: { prev: ShelfPost | null; next: ShelfPost | null };
   canEdit: boolean;
 };
-
-/** 제목이 이보다 길면 폰에서 작게 쓴다. 그래야 아래의 유튜브 화면이 처음부터 다 보인다. */
-const LONG_TITLE = 40;
 
 /** 글 하나. 서버에서만 그려서, 쓴 사람의 계정 같은 값이 브라우저로 넘어가지 않는다. 읽는 순서대로 두고, 자리는 post.css가 정한다. */
 export function PostView({ post, boards, cover, sizes, neighbors: { prev, next }, canEdit }: Props) {
@@ -47,7 +45,7 @@ export function PostView({ post, boards, cover, sizes, neighbors: { prev, next }
           {post.weather && <span>{weatherText(post)}</span>}
         </p>
         {post.song && <SongBox song={post.song} />}
-        <h1 className="name" data-long={[...post.title].length > LONG_TITLE || undefined} tabIndex={-1}>
+        <h1 className="name" data-long={isLongTitle(post.title) || undefined} tabIndex={-1}>
           {post.title}
         </h1>
         <div className="body">

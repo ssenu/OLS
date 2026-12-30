@@ -1,20 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Confirm } from "./Confirm";
 import type { Refused } from "./use-publish";
 
 type Props = {
-  /** 지금 누를 수 없는 까닭 */
-  waiting: string[];
-  sending: boolean;
   refused: Refused | null;
-  /** 글을 이 기기에 보관하지 못하고 있다. */
-  notKept: boolean;
+  /** 지금은 누를 수 없다. */
+  blocked: boolean;
   postId: string;
   /** 새 글이 아니라 고치는 글이다. */
   editing: boolean;
   /** 빠지거나 틀린 칸이 없는지. 있으면 그 칸으로 데려간다. */
   ready: () => boolean;
-  onPublish: () => void;
   onPublishAsNew: () => void;
   onOverwrite: () => void;
 };
@@ -40,35 +36,20 @@ const CONFLICT = {
   },
 };
 
-/** "올리기" 단추와, 못 올린 까닭. */
-export function PublishBar({ waiting, sending, refused, notKept, postId, editing, ready, onPublish, onPublishAsNew, onOverwrite }: Props) {
-  const button = useRef<HTMLButtonElement>(null);
+/** 못 올린 까닭과 할 수 있는 일 */
+export function PublishNotice({ refused, blocked, postId, editing, ready, onPublishAsNew, onOverwrite }: Props) {
   const [asking, setAsking] = useState(false);
   const conflict = CONFLICT[editing ? "editing" : "new"];
-  const blocked = waiting.length > 0 || sending;
-
-  // 보내는 동안 누를 수 없던 단추는 초점을 잃는다.
-  useEffect(() => {
-    if (refused && document.activeElement === document.body) button.current!.focus({ preventScroll: true });
-  }, [refused]);
-
   return (
-    <div className="write-publish">
-      {/* 읽어 주는 것은 본문의 알림이다. 폰에서는 여기까지 내려오면 그것이 보이지 않아서 한 번 더 적는다. */}
-      {notKept && <p className="write-problem info-not-kept">글이 이 기기에 보관되지 않고 있어요. 다 올릴 때까지 이 화면을 닫지 마세요.</p>}
-      <div role="status">
-        {waiting.map((reason) => (
-          <p key={reason}>{reason}</p>
-        ))}
-      </div>
-      <div role="alert" className="info-refused">
+    <>
+      <div role="alert" className="notice">
         {refused?.kind === "failed" && <p>{refused.message}</p>}
         {refused?.kind === "gone" && <p>{conflict.gone}</p>}
         {refused?.kind === "login" && <LoginAgain kept={refused.kept} next={editing ? `/post/${postId}/edit` : "/write"} />}
         {refused?.kind === "conflict" && (
           <>
             <p>{conflict.notice}</p>
-            <div className={editing ? "info-line" : "info-choices"}>
+            <div>
               <a href={`/post/${postId}`} target="_blank">
                 {conflict.look}
               </a>
@@ -92,9 +73,6 @@ export function PublishBar({ waiting, sending, refused, notKept, postId, editing
           </>
         )}
       </div>
-      <button ref={button} type="button" disabled={blocked} onClick={onPublish}>
-        {sending ? "올리는 중…" : "올리기"}
-      </button>
       {asking && (
         <Confirm
           title={conflict.title}
@@ -107,26 +85,24 @@ export function PublishBar({ waiting, sending, refused, notKept, postId, editing
           }}
         />
       )}
-    </div>
+    </>
   );
 }
 
 /** kept: 글이 이 기기에 보관되어 있다. 아니면 이 화면을 떠나지 않고 로그인하게 한다. */
-const LoginAgain = ({ kept, next }: { kept: boolean; next: string }) => {
-  return (
-    <>
-      <p>로그인이 풀렸어요. 다시 로그인하면 이어서 쓸 수 있어요</p>
-      {!kept && <p>이 기기에 글을 보관하지 못했어요. 이 화면은 닫지 말고, 새 탭에서 로그인한 다음 다시 눌러 주세요.</p>}
-      <div className="info-line">
-        {kept ? (
-          <a href={`/login?next=${encodeURIComponent(next)}`}>로그인</a>
-        ) : (
-          // 새 탭이 이 화면으로 오면 같은 글을 쓰는 화면이 둘이 된다.
-          <a href="/login?next=/" target="_blank">
-            새 탭에서 로그인
-          </a>
-        )}
-      </div>
-    </>
-  );
-};
+const LoginAgain = ({ kept, next }: { kept: boolean; next: string }) => (
+  <>
+    <p>로그인이 풀렸어요. 다시 로그인하면 이어서 쓸 수 있어요</p>
+    {!kept && <p>이 기기에 글을 보관하지 못했어요. 이 화면은 닫지 말고, 새 탭에서 로그인한 다음 다시 눌러 주세요.</p>}
+    <div>
+      {kept ? (
+        <a href={`/login?next=${encodeURIComponent(next)}`}>로그인</a>
+      ) : (
+        // 새 탭이 이 화면으로 오면 같은 글을 쓰는 화면이 둘이 된다.
+        <a href="/login?next=/" target="_blank">
+          새 탭에서 로그인
+        </a>
+      )}
+    </div>
+  </>
+);

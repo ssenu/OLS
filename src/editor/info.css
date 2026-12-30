@@ -1,21 +1,8 @@
-/* 글 정보. 모양은 목업 3번 ③의 오른쪽 칸, 색은 하늘의 변수(sky.ts)를 쓴다. */
-
-/* PC에서는 칸들만 스크롤되고 "올리기"는 늘 보인다. */
-.write-info {
-  overflow: hidden;
-}
+/* 아직 바꾸지 않은 노래와 대표 사진 칸 */
 
 .info {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
-  align-content: start;
-  min-height: 0;
-  margin: 0 -16px;
-  padding: 2px 16px 8px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  font-size: 13px;
+  margin-top: 32px;
+  font-size: 14px;
 }
 
 .info section {
@@ -59,7 +46,6 @@
   min-height: 36px;
   padding: 6px 10px;
   border: 1px solid color-mix(in srgb, var(--card-fg) 45%, transparent);
-  border-radius: 10px;
   color: var(--card-fg);
   background-color: var(--float);
   color-scheme: var(--scheme);
@@ -113,7 +99,6 @@
   min-height: 36px;
   padding: 6px 12px;
   border: 1px solid color-mix(in srgb, var(--card-fg) 45%, transparent);
-  border-radius: 10px;
   color: var(--card-fg);
   background: var(--float);
   font-size: 13px;
@@ -154,179 +139,11 @@
   flex: 1;
 }
 
-.info-credits {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 8px;
-  color: var(--card-sub);
-  font-size: 11px;
-}
-
-.info-credits a {
-  color: inherit;
-  text-decoration: none;
-}
-
-.info-credits a:is(:hover, :focus-visible) {
-  text-decoration: underline;
-}
-
-/* ---------- 장소 ---------- */
-
-.info-places {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.info .info-places button {
-  display: block;
-  width: 100%;
-  padding: 8px 10px;
-  text-align: left;
-  white-space: normal;
-}
-
-.info-places :is(b, span) {
-  display: block;
-  overflow-wrap: anywhere;
-}
-
-.info-places b {
-  font-weight: 700;
-}
-
-.info-places span {
-  color: var(--card-sub);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.45;
-}
-
-.write-map {
-  position: relative;
-  height: 180px;
-  border-radius: 12px;
-  outline: none;
-  overflow: hidden;
-  background: #cfe3f5;
-}
-
-.write-map:focus-visible {
-  outline: 2px solid var(--card-fg);
-}
-
-.write-map > div:first-child {
-  height: 100%;
-}
-
-.write-map .maplibregl-ctrl-group {
-  margin: 0 8px 8px 0;
-  border-radius: 10px;
-}
-
-.write-map .maplibregl-cooperative-gesture-screen {
-  font-size: 14px;
-  font-weight: 600;
-}
-
-/* 손가락으로 핀을 끄는 동안 화면이 스크롤되지 않게 */
-.write-pin {
-  cursor: grab;
-  touch-action: none;
-}
-
-.write-pin::after {
-  content: "";
-  position: absolute;
-  inset: -4px -9px;
-}
-
-.write-map-failed {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  gap: 10px;
-  place-content: center;
-  justify-items: center;
-  color: #10233f;
-}
-
-.info .write-map-failed button {
-  border-color: #6c84a6;
-  color: inherit;
-  background: #fff;
-}
-
-/* ---------- 날씨 ---------- */
-
-.info-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.info-pill {
-  position: relative;
-  display: inline-flex;
-  gap: 5px;
-  align-items: center;
-  justify-content: center;
-  min-height: 34px;
-  padding: 0 11px;
-  border: 1px solid color-mix(in srgb, var(--card-fg) 45%, transparent);
-  border-radius: 999px;
-  background: var(--float);
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-/* 라디오가 단추를 덮는다. 보이지 않을 뿐 누르는 것도 초점도 이 라디오가 받는다. */
-.info :is(.info-pill, .info-covers label) > input {
-  position: absolute;
-  /* 테두리까지 */
-  inset: -1px;
-  width: calc(100% + 2px);
-  height: calc(100% + 2px);
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.info-pill:has(:checked) {
-  border-color: var(--card-fg);
-  color: var(--on-fg);
-  background: var(--card-fg);
-  font-weight: 600;
-}
-
-.info-pill:has(:focus-visible) {
-  outline: 2px solid var(--card-fg);
-  outline-offset: 2px;
-}
-
-.info-temp {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.info .info-temp input {
-  width: 64px;
-}
-
-.info-temp button {
-  margin-left: auto;
-}
-
 /* ---------- 노래 ---------- */
 
 /* 유튜브의 규칙: 200×200보다 작게 하거나 위에 무엇을 얹지 않는다. */
 .write-player {
   height: 200px;
-  border-radius: 4px;
   background: #000;
 }
 
@@ -348,7 +165,7 @@
   align-items: center;
 }
 
-.info .info-clock + .write-problem {
+.info .info-clock + .miss {
   margin-top: 6px;
 }
 
@@ -363,7 +180,18 @@
 .info-covers label {
   position: relative;
   aspect-ratio: 1;
-  border-radius: 10px;
+}
+
+/* 라디오가 사진을 덮는다. 보이지 않을 뿐 누르는 것도 초점도 이 라디오가 받는다. */
+.info-covers label > input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
 }
 
 .info-covers img {
@@ -384,61 +212,12 @@
   outline-offset: 2px;
 }
 
-/* ---------- 올리기 ---------- */
-
-.info-not-kept {
-  display: none;
-}
-
 .info-refused p {
-  margin: 0 0 8px;
-  font-size: 13px;
+  margin: 10px 0 6px;
   font-weight: 600;
-  line-height: 1.5;
 }
 
-.info-refused .info-line {
-  flex-wrap: wrap;
-  margin-bottom: 10px;
-}
-
-/* 두 칸에 하나씩, 되돌릴 수 없는 마지막 것은 한 줄을 다 쓴다. */
-.info-choices {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  margin-bottom: 10px;
-}
-
-.info-choices > :last-child {
-  grid-column: 1 / -1;
-}
-
-/* 칸들이 여기 밑으로 스크롤된다. */
-@media (min-width: 801px) {
-  .write-publish {
-    margin: 0 -16px;
-    padding: 12px 16px 0;
-    border-top: 1px solid var(--card-bd);
-  }
-}
-
-@media (max-width: 800px) {
-  .info {
-    overflow-y: visible;
-  }
-
-  .info-not-kept {
-    display: block;
-  }
-}
-
-@media (max-width: 800px), (pointer: coarse) {
-  .info {
-    gap: 26px;
-    font-size: 15px;
-  }
-
+@media (max-width: 767px), (pointer: coarse) {
   .info :is(h3, .info-note, label:not([class])) {
     font-size: 13px;
   }
@@ -455,28 +234,4 @@
     font-size: 14px;
   }
 
-  .info-pill {
-    min-width: 48px;
-    min-height: 44px;
-  }
-
-  .info-credits a {
-    display: inline-flex;
-    align-items: center;
-    min-width: 44px;
-    min-height: 44px;
-  }
-
-  .info .info-temp input {
-    width: 84px;
-  }
-
-  .write-map {
-    height: 230px;
-  }
-
-  .write-map .maplibregl-ctrl-group button {
-    width: 44px;
-    height: 44px;
-  }
 }

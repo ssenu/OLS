@@ -1,56 +1,33 @@
-/* 글쓰기 화면. 모양은 목업 3번 ③, 색은 하늘의 변수(sky.ts)를 쓴다. 글과 사진의 모양은 post.css와 같게 둔다. */
+/* 글쓰기 화면. 자리와 글자 크기는 글 화면의 것(post.css)이고, 여기에는 쓰는 데 필요한 것만 있다. 크기는 초안을 따른다. */
 
-/* 끝을 지나 당겨도 하늘 밖의 흰 바탕이 보이지 않고, 폰에서 당겨서 새로고침되지 않게 */
+/* 폰에서 당겨서 새로고침되지 않게 */
 html:has(.write) {
   overscroll-behavior-y: none;
+  scroll-padding-top: var(--write-bar, 64px);
+  scrollbar-width: thin;
+  scrollbar-color: var(--faint) transparent;
 }
 
-.write-sky {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-}
-
-.write-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
-  gap: 16px;
-  align-items: start;
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 20px;
-}
-
-.write-body {
+.write {
+  --top: 64px;
   --block-gap: 20px;
-  min-height: calc(100dvh - 40px);
-  padding: 14px 26px 22px 38px;
-  border-radius: 20px;
+  /* 아직 바꾸지 않은 조각과 노래 칸이 쓰는 이름 */
+  --card-fg: var(--ink);
+  --card-sub: var(--soft);
+  --card-bd: var(--faint);
+  --float: var(--paper);
+  --chip: var(--wash);
+  min-height: 100dvh;
+  padding-bottom: 60px;
+  color: var(--ink);
+  background: var(--paper);
+  font-size: 15px;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
 }
 
-.write-info {
-  position: sticky;
-  top: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-height: calc(100dvh - 40px);
-  padding: 16px;
-  overflow-y: auto;
-  border-radius: 20px;
-}
-
-.write-info > h2 {
+:where(.write) :is(button, input, textarea) {
   margin: 0;
-  color: var(--card-sub);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-/* 바탕이 되는 모양. :where라서 아래의 클래스 하나로도 바꿀 수 있다. */
-:where(.write input:not([hidden])) {
-  display: block;
-  width: 100%;
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -58,17 +35,25 @@ html:has(.write) {
   color: inherit;
   background: none;
   font: inherit;
+  letter-spacing: inherit;
 }
 
-:where(.write) input::placeholder {
-  color: var(--card-sub);
-  opacity: 1;
+:where(.write) :is(input:not([hidden], [type="radio"]), textarea) {
+  display: block;
+  width: 100%;
 }
 
 :where(.write button) {
-  color: inherit;
-  font: inherit;
   cursor: pointer;
+}
+
+.write :is(input, textarea)::placeholder {
+  color: var(--soft);
+  opacity: 1;
+}
+
+.write a {
+  color: inherit;
 }
 
 .write button:disabled,
@@ -78,67 +63,674 @@ html:has(.write) {
 }
 
 .write :is(button, a):focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
 }
 
-/* ---------- 머리 ---------- */
+/* ---------- 위쪽 줄 ---------- */
 
-.write-head {
+.write-bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--paper);
+}
+
+.post.write .top {
+  position: static;
+  gap: 14px;
+}
+
+.write .top > a:first-child {
   display: flex;
-  gap: 4px 16px;
   align-items: center;
-  justify-content: space-between;
-  color: var(--card-sub);
-  font-size: 12.5px;
+  min-height: 44px;
 }
 
-.write-head a,
-.write-head button {
-  padding: 6px 0;
-  border: 0;
-  color: inherit;
-  background: none;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.write .drop {
+  position: relative;
+  min-width: 0;
+  margin-left: auto;
 }
 
-.write-head p {
-  margin: 0;
+.write .word {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  max-width: 100%;
+  height: 44px;
+  font-size: 16px;
+  font-weight: 700;
 }
 
-.write-head button {
-  margin-left: 10px;
+.write .word > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.write-title {
-  margin-top: 8px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--card-bd);
-  font-size: 24px;
+.write .word.empty {
+  color: var(--soft);
+  font-weight: 400;
+}
+
+.write .down {
+  flex: none;
+  width: 9px;
+  height: 6px;
+  fill: currentColor;
+}
+
+.write .menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: 140px;
+  max-width: 240px;
+  max-height: 60dvh;
+  overflow-y: auto;
+  border: 4px solid var(--ink);
+  outline: none;
+  background: var(--paper);
+}
+
+.write .menu button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  font-size: 16px;
   font-weight: 600;
-  line-height: 1.4;
+  text-align: left;
 }
 
-.write-title:focus {
-  border-bottom-color: currentColor;
+.write .menu button:is(:hover, :focus-visible) {
+  outline: none;
+  background: var(--wash);
 }
 
-.write-problem {
-  margin: 6px 0;
+.write .menu button[aria-checked="true"] {
+  color: var(--paper);
+  background: var(--ink);
+}
+
+.write .menu button[aria-checked="true"]:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: -5px;
+}
+
+/* 나타났다 사라져도 옆의 것이 움직이지 않는다. */
+.write .kept {
+  display: none;
+  visibility: hidden;
+  color: var(--soft);
+  font-size: 13.5px;
+}
+
+.write .kept[data-on] {
+  visibility: visible;
+}
+
+.write .send {
+  flex: none;
+  height: 44px;
+  padding: 0 16px;
+  color: var(--paper);
+  background: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.write .send:hover:enabled {
+  background: var(--soft);
+}
+
+.write .top .x {
+  margin-left: -8px;
+}
+
+/* 기다리는 까닭은 잠깐 나왔다 사라져서, 아래의 글을 밀지 않고 빈틈에 얹는다. */
+.write .waiting {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  max-width: 100%;
+  padding: 0 20px 3px;
+  background: var(--paper);
+  color: var(--soft);
   font-size: 13px;
-  font-weight: 600;
+  line-height: 18px;
+  text-align: right;
+  pointer-events: none;
 }
 
-.write-problem:empty {
+.write .waiting:empty {
   display: none;
 }
 
-.write-problem:not(:empty)::before {
-  content: "! ";
-  /* 칸의 설명으로 읽을 때는 빼고 */
-  content: "! " / "";
+.write .waiting p {
+  margin: 0;
+}
+
+.write .notice {
+  margin: 0;
+}
+
+.write .notice:not(:empty) {
+  padding: 10px 20px;
+  color: var(--paper);
+  background: var(--ink);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.write .notice p {
+  margin: 0;
+}
+
+.write .notice > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+}
+
+.write .notice :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.write .notice :is(a, button):focus-visible {
+  outline-color: var(--paper);
+  outline-offset: -2px;
+}
+
+.write .back {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 8px 20px 0;
+  padding: 2px 16px;
+  background: var(--wash);
+  font-size: 14.5px;
+}
+
+.write .back button {
+  flex: none;
+  min-height: 44px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* ---------- 날짜, 장소, 날씨 ---------- */
+
+/* 폰에서는 제목이 노래보다 먼저 보인다. */
+.write .col {
+  display: flex;
+  flex-direction: column;
+}
+
+.write .col > :is(.name, .title-reasons) {
+  order: 1;
+}
+
+.write .col > .write-song {
+  order: 2;
+}
+
+.write .col > :is(.body, .write-cover) {
+  order: 3;
+}
+
+.write .date button {
+  margin-top: -0.01em;
+  line-height: inherit;
+}
+
+.write .date button:hover {
+  color: var(--soft);
+}
+
+/* 표시는 작아도 누르는 곳은 넉넉하게. 넓힌 만큼 당겨서 자리는 글 화면과 같다. */
+.write .date .date-sky {
+  z-index: 1;
+  margin: -10px;
+  padding: 10px;
+  font-size: inherit;
+}
+
+/* 누를 만큼 높인 만큼 위아래를 당겨서, 글자의 자리는 글 화면과 같다. */
+.write .where {
+  --tap: 44px;
+  --gap: 18px;
+  gap: 0 14px;
+  margin: calc(var(--gap) - (var(--tap) - 1.5em) / 2) 0 calc((1.5em - var(--tap)) / 2);
+}
+
+.write .where button {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  max-width: 100%;
+  min-height: var(--tap);
+  text-align: left;
+}
+
+.write .where button:hover {
+  color: var(--ink);
+}
+
+.write .where .empty {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* 빠지거나 틀린 것의 까닭 */
+.write :is(.miss, .write-problem) {
+  width: fit-content;
+  max-width: 100%;
+  margin: 12px 0 0;
+  padding: 5px 12px;
+  color: var(--paper);
+  background: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* ---------- 펼치는 칸 ---------- */
+
+.panel {
+  position: relative;
+  margin: 24px 0 8px;
+  padding: 18px 16px;
+  border: 4px solid var(--ink);
+  outline: none;
+}
+
+.panel > .x {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 1;
+  margin: 0;
+  padding: 10px;
+}
+
+.panel > .x svg {
+  width: 24px;
+  height: 24px;
+}
+
+.panel h2 {
+  margin: 0 0 14px;
+  font-size: 18px;
+  line-height: 1.4;
+  letter-spacing: -0.03em;
+}
+
+.panel .panel-note {
+  margin: 14px 0 0;
+  color: var(--soft);
+  font-size: 14.5px;
+}
+
+.panel .panel-note:empty {
+  display: none;
+}
+
+.panel .panel-note button {
+  min-height: 44px;
+  margin: -10px 0;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.month {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: -6px 0 8px -10px;
+}
+
+.month b {
+  min-width: 112px;
+  font-size: 18px;
+  text-align: center;
+}
+
+.month button {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+}
+
+.month svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4;
+}
+
+/* 폰에서는 칸의 안쪽 여백까지 써서, 하루가 44px보다 좁지 않다. */
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  max-width: 462px;
+  margin: 0 -14px;
+  outline: none;
+}
+
+.days span {
+  padding-bottom: 6px;
+  color: var(--soft);
+  font-size: 13px;
+  text-align: center;
+}
+
+.days button {
+  position: relative;
+  display: grid;
+  height: 46px;
+  place-items: center;
+  font: 500 17px Outfit, sans-serif;
+}
+
+.days button:hover:enabled {
+  background: var(--wash);
+}
+
+.days button[aria-pressed="true"]:enabled {
+  color: var(--paper);
+  background: var(--ink);
+}
+
+.write .days button:disabled {
+  color: var(--faint);
+  opacity: 1;
+}
+
+.days button:focus-visible {
+  z-index: 1;
+}
+
+.days .mark {
+  position: absolute;
+  bottom: 3px;
+  width: 8px;
+  height: 8px;
+}
+
+.skies {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  max-width: 560px;
+  margin-left: -8px;
+}
+
+.skies label {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  padding: 14px 4px 10px;
+  font-size: 14px;
+}
+
+.skies label:hover {
+  background: var(--wash);
+}
+
+.skies label:has(:checked) {
+  color: var(--paper);
+  background: var(--ink);
+  font-weight: 600;
+}
+
+.skies label:has(:focus-visible) {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* 라디오가 단추를 덮는다. 보이지 않을 뿐 누르는 것도 초점도 이 라디오가 받는다. */
+.skies input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.skies .mark {
+  width: 38px;
+  height: 38px;
+}
+
+.temp {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 18px;
+  font-size: 16px;
+}
+
+.write .temp input {
+  width: 64px;
+  min-height: 44px;
+  border-bottom: 4px solid var(--ink);
+  font: 600 24px Outfit, sans-serif;
+  text-align: center;
+}
+
+.temp input:disabled {
+  opacity: 0.45;
+}
+
+.ask {
+  display: flex;
+  max-width: calc(100% - 44px);
+  border-bottom: 4px solid var(--ink);
+}
+
+.write .ask input {
+  min-width: 0;
+  min-height: 44px;
+  font-size: 18px;
+}
+
+.ask button {
+  flex: none;
+  min-width: 44px;
+  padding: 0 4px 0 14px;
+  font-weight: 700;
+}
+
+.write :is(.ask, .temp input, .named input):focus-within {
+  background: var(--wash);
+}
+
+.found {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.found button {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  align-items: baseline;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 0;
+  text-align: left;
+}
+
+.found button:hover b {
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 5px;
+}
+
+.found span {
+  color: var(--soft);
+  font-size: 14px;
+}
+
+.named {
+  display: flex;
+  gap: 14px;
+  align-items: baseline;
+  margin-top: 20px;
+}
+
+.named label {
+  flex: none;
+  color: var(--soft);
+  font-size: 14.5px;
+}
+
+.write .named input {
+  min-width: 0;
+  min-height: 44px;
+  border-bottom: 2px solid var(--faint);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.write .named input:focus {
+  border-color: var(--ink);
+}
+
+.write-map {
+  position: relative;
+  height: 220px;
+  margin-top: 16px;
+  overflow: hidden;
+  outline: none;
+  background: var(--wash);
+}
+
+.write-map:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.write-map > div:first-child {
+  height: 100%;
+}
+
+/* 지도에 조금 남은 색까지 뺀다. */
+.write-map canvas {
+  filter: grayscale(1);
+}
+
+.write-map .maplibregl-ctrl-group {
+  margin: 0 8px 8px 0;
+  border-radius: 0;
+}
+
+.write-map .maplibregl-cooperative-gesture-screen {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* 손가락으로 핀을 끄는 동안 화면이 스크롤되지 않게 */
+.write-pin {
+  cursor: grab;
+  touch-action: none;
+}
+
+.write-pin::after {
+  content: "";
+  position: absolute;
+  inset: -4px -9px;
+}
+
+.write-map-failed {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  gap: 10px;
+  place-content: center;
+  justify-items: center;
+}
+
+.write-map-failed p {
+  margin: 0;
+}
+
+.write-map-failed button {
+  min-height: 44px;
+  padding: 0 16px;
+  color: var(--paper);
+  background: var(--ink);
+  font-weight: 700;
+}
+
+.write .info-credits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  margin: 8px 0 0;
+  color: var(--soft);
+  font-size: 12px;
+}
+
+.info-credits a {
+  text-decoration: none;
+}
+
+.info-credits a:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+
+/* ---------- 제목 ---------- */
+
+/* 뒤에 숨은 같은 글자(::after)가 칸의 높이를 정한다. */
+.write .name {
+  display: grid;
+  text-wrap: wrap;
+}
+
+.write .name::after {
+  content: attr(data-title) " ";
+  visibility: hidden;
+  white-space: pre-wrap;
+}
+
+.write .name > textarea,
+.write .name::after {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+
+.write .name > textarea,
+.write .name::after {
+  margin: -2px 0;
+  padding: 2px 0;
+}
+
+.write .name > textarea {
+  overflow: hidden;
+  resize: none;
+}
+
+.title-reasons:not(:empty) {
+  margin: -12px 0 24px;
 }
 
 /* ---------- 조각 넣는 단추 ---------- */
@@ -146,14 +738,12 @@ html:has(.write) {
 /* 긴 글의 아래쪽을 쓸 때도 손이 닿게 위에 붙어 있는다. */
 .write-tools {
   position: sticky;
-  top: 8px;
+  top: var(--write-bar, 64px);
   z-index: 2;
   width: fit-content;
   margin: 10px -8px 0;
   padding: 6px 8px;
-  border-radius: 18px;
   background: var(--float);
-  backdrop-filter: blur(14px);
 }
 
 .write-tools p {
@@ -177,7 +767,6 @@ html:has(.write) {
 .write-tool {
   padding: 6px 12px;
   border: 1px solid var(--card-bd);
-  border-radius: 999px;
   /* --chip은 어두운 하늘에서 바탕을 밝혀서 흰 글자가 흐려진다. */
   background: var(--float);
   font-size: 12.5px;
@@ -187,7 +776,7 @@ html:has(.write) {
 .write-tool[aria-pressed="true"] {
   border-color: transparent;
   color: #fff;
-  background: #1a62e6;
+  background: var(--ink);
 }
 
 /* ---------- 조각 ---------- */
@@ -203,15 +792,11 @@ html:has(.write) {
   scroll-margin: 70px 0 60px;
 }
 
-/* 보관하지 못한다는 알림만큼 단추 줄이 높아졌을 때 */
-.write-tools:has(> .write-problem:not(:empty)) ~ .write-blocks > li {
-  scroll-margin-top: 100px;
-}
-
+/* 안쪽 여백만큼 넓혀서, 글의 왼쪽 끝이 글 화면과 같다. */
 .write-block {
   position: relative;
+  margin: 0 -10px;
   padding: 6px 10px;
-  border-radius: 12px;
 }
 
 .write-block[data-used] {
@@ -228,7 +813,6 @@ html:has(.write) {
   height: 30px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
   place-items: center;
   color: var(--card-sub);
   background: none;
@@ -344,7 +928,6 @@ html:has(.write) {
   width: 100%;
   min-height: 280px;
   overflow: hidden;
-  border-radius: 14px;
   background: var(--chip);
 }
 
@@ -444,7 +1027,6 @@ html:has(.write) {
   align-items: center;
   padding: 7px 14px;
   border: 1px solid rgba(255, 255, 255, 0.5);
-  border-radius: 999px;
   color: #fff;
   background: rgba(255, 255, 255, 0.14);
   text-decoration: none;
@@ -510,7 +1092,6 @@ html:has(.write) {
   margin-top: 14px;
   padding: 9px;
   border: 1.5px dashed var(--card-bd);
-  border-radius: 12px;
   color: var(--card-sub);
   font-size: 13px;
   opacity: 1;
@@ -544,11 +1125,8 @@ html:has(.write) {
   max-width: min(300px, 80vw);
   padding: 9px 16px 9px 9px;
   border: 1px solid var(--card-bd);
-  border-radius: 14px;
   color: var(--card-fg);
   background: var(--float);
-  backdrop-filter: blur(14px);
-  box-shadow: 0 14px 28px -14px var(--shadow);
   font-size: 13.5px;
   white-space: nowrap;
   cursor: grabbing;
@@ -561,7 +1139,6 @@ html:has(.write) {
 .write-dragged img {
   width: 34px;
   height: 34px;
-  border-radius: 8px;
   object-fit: cover;
 }
 
@@ -576,72 +1153,19 @@ html:has(.write) {
   }
 }
 
-/* ---------- 올리기 ---------- */
-
-.write-publish [role="status"] {
-  color: var(--card-sub);
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.write-publish p {
-  margin: 0 0 8px;
-}
-
-.write-publish > button {
-  width: 100%;
-  padding: 11px;
-  border: 0;
-  border-radius: 999px;
-  color: #fff;
-  background: #1a62e6;
-  font-size: 14px;
-  font-weight: 700;
-}
-
-/* ---------- 좁은 화면: 글 정보가 본문 아래로 ---------- */
-
-@media (max-width: 800px) {
-  .write-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-    padding: 9px 9px 40px;
-  }
-
-  .write-body {
-    min-height: 60dvh;
-  }
-
-  .write-info {
-    position: static;
-    max-height: none;
-  }
-}
-
 /* ---------- 손가락으로 쓰는 화면: 누르는 곳은 44px, 글자는 16px 이상 ---------- */
 
-@media (max-width: 800px), (pointer: coarse) {
-  .write-body {
+@media (max-width: 767px), (pointer: coarse) {
+  .write {
     --block-gap: 34px;
-    padding: 6px 12px 18px 0;
   }
 
-  .write-body > :is(header, input, .write-problem) {
-    margin-left: 16px;
-    width: auto;
+  .write-map .maplibregl-ctrl-group button {
+    width: 44px;
+    height: 44px;
   }
 
-  .write-body .write-title {
-    width: calc(100% - 16px);
-    min-height: 44px;
-    font-size: 20px;
-  }
-
-  .write-head {
-    flex-wrap: wrap;
-  }
-
-  .write-head :is(a, button) {
+  .write .info-credits a {
     display: inline-flex;
     align-items: center;
     min-width: 44px;
@@ -687,7 +1211,7 @@ html:has(.write) {
   }
 
   .write-block {
-    margin-left: 44px;
+    margin: 0 -9px 0 30px;
     padding: 8px 9px;
   }
 
@@ -791,8 +1315,75 @@ html:has(.write) {
     content: none;
   }
 
-  .write-publish > button,
-  .write-confirm button {
-    min-height: 46px;
+}
+
+/* ---------- PC ---------- */
+
+@media (min-width: 768px) {
+  .write {
+    --top: 84px;
+    --m: clamp(560px, 50vw, 760px);
+  }
+
+  .post.write .top {
+    gap: 22px;
+  }
+
+  .write .kept {
+    display: inline;
+  }
+
+  .write .send {
+    padding: 0 22px;
+  }
+
+  .write .top .x {
+    margin-left: -6px;
+  }
+
+  .write .waiting {
+    padding: 0 40px 3px;
+  }
+
+  .write .notice:not(:empty) {
+    padding: 10px 40px;
+  }
+
+  .write .back {
+    width: var(--m);
+    margin: 0 auto;
+  }
+
+  .write .col > * {
+    order: 0;
+  }
+
+  .write .col > .where {
+    --gap: 20px;
+    gap: 0 18px;
+    margin-top: calc(var(--gap) - (var(--tap) - 1.5em) / 2);
+  }
+
+  .panel {
+    margin: 22px 0 0;
+    padding: 20px 22px 22px;
+  }
+
+  .days {
+    margin: 0;
+  }
+
+  .skies {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .write-map {
+    height: 280px;
+  }
+}
+
+@media (min-width: 768px) and (pointer: fine) {
+  .write .where {
+    --tap: 32px;
   }
 }

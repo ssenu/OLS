@@ -3,7 +3,7 @@ import { fieldProps, isEnter, Reason } from "./fields";
 import { LoginExpired } from "./LoginExpired";
 import { songLink } from "./lookups";
 import { canPlayPart, clockText, leaveClock, setClock, typeClock } from "./post-info";
-import type { InfoProps } from "./PostInfo";
+import type { InfoProps } from "./fields";
 import { SongPreview, type PreviewHandle } from "./SongPreview";
 import type { SongCheck, SongLookup } from "./use-song";
 

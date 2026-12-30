@@ -22,6 +22,16 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* 화면에는 없고 읽어 주기만 하는 글 */
+.ols-sr {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
 /* ---------- 화면이 바뀔 때 ---------- */
 
 /* 날씨 표시와 사진이 제자리로 옮겨 가고(Moving, morph), 나머지는 서로 스며든다. */

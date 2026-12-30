@@ -1,4 +1,5 @@
 import { newId } from "../lib/id";
+import { isDate } from "../lib/dates";
 import { LIMITS } from "../lib/post-schema";
 import type { Block, Board, Post, PostInput, Run } from "../lib/types";
 import type { Draft } from "./draft";
@@ -52,12 +53,15 @@ export const slotsOf = (block: EditorBlock): PhotoSlot[] => ("photos" in block ?
 
 /* ---------- 시작과 보관 ---------- */
 
+/** 예전에는 시간대마다 따로 찾았다. 그때 찾은 날씨도 이 글의 것으로 믿고 그대로 둔다. */
+const asDay = (path: string | null) => path && path.replace(/&time=\w+$/, "&time=day");
+
 /** 보관본, 고칠 글, 빈 글의 순서로 고른다. today는 이 기기의 YYYY-MM-DD */
 export function startPost({ initial, draft, boards, today }: { initial: EditedPost | null; draft: Draft | null; boards: Board[]; today: string }): PostState {
   // 새 글의 id를 여기서 정해 두면, 답을 못 받아서 다시 보내도 글이 둘이 되지 않는다.
   const postId = initial?.id ?? draft?.postId ?? newId();
   const state = draft
-    ? fromInput(postId, draft.input, draft)
+    ? fromInput(postId, { ...draft.input, date: isDate(draft.input.date) ? draft.input.date : (initial?.date ?? today) }, draft)
     : initial
       ? fromInput(postId, initial, { weatherMode: "manual", baseUpdatedAt: initial.updatedAt })
       : fromInput(postId, blankInput(boards, today), { weatherMode: "auto", baseUpdatedAt: null });
@@ -79,7 +83,7 @@ const blankInput = (boards: Board[], today: string): PostInput => ({
 
 function fromInput(postId: string, input: PostInput, { weatherMode, weatherFrom = null, baseUpdatedAt, typed = {} }: Pick<Draft, "weatherMode" | "weatherFrom" | "baseUpdatedAt" | "typed">): PostState {
   const { boardId, title, date, time, weather, temp, place, song, coverPhotoId } = input;
-  return { postId, boardId, title, date, time, weather, temp, place, song, coverPhotoId, weatherMode, weatherFrom, baseUpdatedAt, typed, blocks: input.blocks.map(fromBlock) };
+  return { postId, boardId, title, date, time, weather, temp, place, song, coverPhotoId, weatherMode, weatherFrom: asDay(weatherFrom), baseUpdatedAt, typed, blocks: input.blocks.map(fromBlock) };
 }
 
 /** 보관본에서는 ""가 빈자리다. */

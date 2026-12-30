@@ -23,7 +23,7 @@ export function toggleBold() {
 /** 고른 글자가 굵은지. 글 조각 안이 아니면 null */
 export function isBoldSelected(): boolean | null {
   // 사파리는 다른 입력 칸으로 옮겨 가도 고른 글자가 글 조각에 남아 있다.
-  if (document.activeElement instanceof HTMLInputElement) return null;
+  if (document.activeElement?.matches("input, textarea")) return null;
   const node = document.getSelection()?.anchorNode;
   const element = node instanceof Element ? node : node?.parentElement;
   return element?.closest(".write-text") ? document.queryCommandState("bold") : null;

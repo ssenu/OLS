@@ -8,6 +8,7 @@ import exifr from "exifr";
 import sharp from "sharp";
 import type { Board } from "../src/lib/types";
 import { openDb } from "../src/server/db";
+import { boardButton, desk, opener, unfold } from "./desk";
 import { closePost, collectPageErrors, e2eAccount, expectPost, login, mockBrowserServices, openHome, resetData, row, shell, writer } from "./helpers";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -185,9 +186,9 @@ const WORD = "a".repeat(200);
 async function expectFits(page: Page) {
   const found = await page.evaluate((width) => {
     const name = (el: Element) => `${el.tagName} ${el.className} ${el.textContent.slice(0, 30)}`;
-    // 핀은 지도 밖에도 있고, 게시판과 해의 줄은 제 안에서만 옆으로 민다.
+    // 핀은 지도 밖에도 있고, 게시판과 해의 줄은 제 안에서만 옆으로 민다. DndLiveRegion은 읽어 주기만 하는 것이다.
     const seen = [...document.querySelectorAll("body *")].filter(
-      (el) => !el.closest("[inert], [aria-hidden=true], .map-canvas, .boards, .pick") && el.checkVisibility({ visibilityProperty: true }),
+      (el) => !el.closest("[inert], [aria-hidden=true], .map-canvas, .boards, .pick, [id^=DndLiveRegion]") && el.checkVisibility({ visibilityProperty: true }),
     );
     // 한 줄로 줄여 "…"를 붙인 글자의 나머지는 보이지 않는다.
     const shortened = (el: Element | null): boolean => el !== null && (getComputedStyle(el).textOverflow === "ellipsis" || shortened(el.parentElement));
@@ -267,7 +268,8 @@ test("폭 360px: 긴 제목, 띄어쓰기 없는 200자, 이모지가 있어도 
     await choosePhotos(page, [{ name: `${WORD}.jpg`, mimeType: "image/jpeg", buffer: await sharp({ create: { width: 1600, height: 200, channels: 3, background: "#468" } }).jpeg().toBuffer() }]);
     await expect(page.locator('.write-block img[src^="/photos/"]')).toBeVisible();
     await page.getByRole("textbox", { name: "사진 설명" }).fill(WORD);
-    const info = page.locator(".write-info");
+    const info = desk(page);
+    await unfold(page, "place");
     await info.getByLabel("장소 검색", { exact: true }).fill("서울숲");
     await info.getByRole("button", { name: "검색", exact: true }).click();
     await expect(info.getByRole("list", { name: "찾은 곳" })).toBeVisible();
@@ -278,10 +280,12 @@ test("폭 360px: 긴 제목, 띄어쓰기 없는 200자, 이모지가 있어도 
   });
 
   // 게시판, 장소 이름, 곡 제목, 가수까지 모두 긴 글. 작은 지도와 노래 플레이어도 나온다.
-  const info = page.locator(".write-info");
+  const info = desk(page);
   await check("고치기", `/post/${id}/edit`, info.locator("iframe"));
-  await expect(info.getByLabel("게시판", { exact: true }).locator("option:checked")).toHaveText(cakes);
-  await expect(info.getByLabel("장소 이름", { exact: true })).toHaveValue(beach.name);
+  await expect(boardButton(page)).toHaveText(cakes);
+  await expectFits(page);
+  await unfold(page, "place");
+  await expect(info.getByLabel("글에 보일 이름", { exact: true })).toHaveValue(beach.name);
   await expect(info.getByLabel("가수", { exact: true })).toHaveValue(WORD);
   await expect(info.locator(".maplibregl-canvas")).toBeVisible();
   await expect(info.getByRole("radiogroup", { name: "대표 사진" }).getByRole("radio")).toHaveCount(2);
@@ -404,13 +408,13 @@ test("폰: 로그인해서 사진 10장짜리 글을 쓰고 올려 끝까지 읽
   });
 
   await test.step("장소를 찾고, 날씨를 확인하고, 노래와 구간을 정한다", async () => {
+    await unfold(page, "place");
     await field("장소 검색").fill("서울숲");
     await press("검색");
     await write.getByRole("list", { name: "찾은 곳" }).getByRole("button", { name: /^서울숲 / }).tap();
-    await expect(field("장소 이름")).toHaveValue("서울숲");
+    await expect(field("글에 보일 이름")).toHaveValue("서울숲");
     // 장소와 날짜로 저절로 채워진다.
-    await expect(write.getByRole("radio", { name: "비", exact: true })).toBeChecked();
-    await expect(field("기온")).toHaveValue("12");
+    await expect(opener(page, "sky")).toHaveText("비 12°");
     await field("유튜브 링크").fill("https://youtu.be/dQw4w9WgXcQ");
     await field("유튜브 링크").blur();
     await expect(field("곡 제목")).toHaveValue("시험 노래");

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { newId } from "../lib/id";
 import type { Board } from "../lib/types";
-import { goToField } from "./fields";
 import { infoProblems, shownReasons, type InfoField, type Stored } from "./post-info";
 import { toPostInput, type PostState } from "./post-state";
 import { sendPost, type Refusal } from "./publish";
@@ -16,6 +15,8 @@ type Options = {
   stored: Stored;
   /** 사진, 날씨, 노래를 기다리느라 지금 올릴 수 없는 까닭 */
   waiting: string[];
+  /** 그 칸으로 데려간다. 접혀 있으면 펼친다. */
+  goTo(field: InfoField): void;
   /** 지금 글을 바로 보관한다. 못 했으면 false */
   keep(): boolean;
   /** 글이 올라갔으니 보관을 끝낸다. */
@@ -26,7 +27,7 @@ type Options = {
 export type Refused = Refusal & { kept: boolean };
 
 /** 올리기. 빠지거나 틀린 칸을 찾아 주고, 글을 보내고, 올라가면 그 글로 간다. */
-export function usePublish({ post, change, boards, stored, waiting, keep, finish }: Options) {
+export function usePublish({ post, change, boards, stored, waiting, goTo, keep, finish }: Options) {
   const [tried, setTried] = useState(false);
   const [typing, setTyping] = useState<InfoField | null>(null);
   const [sending, setSending] = useState(false);
@@ -46,7 +47,7 @@ export function usePublish({ post, change, boards, stored, waiting, keep, finish
   function ready(): boolean {
     flushSync(() => setTried(true));
     const [first] = problems;
-    if (first) goToField(first.field);
+    if (first) goTo(first.field);
     return !first;
   }
 

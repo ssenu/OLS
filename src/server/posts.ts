@@ -1,5 +1,6 @@
+import { daysOf } from "../home/shelf";
 import { newId } from "../lib/id";
-import type { Block, Place, Post, PostInput, ShelfPost, Spot } from "../lib/types";
+import type { Block, Place, Post, PostInput, ShelfPost, Spot, Weather } from "../lib/types";
 import { db, transaction } from "./db";
 
 const EXCERPT_LENGTH = 120;
@@ -167,6 +168,9 @@ function toShelf(row: PostRow): ShelfPost {
 export function listShelf(): ShelfPost[] {
   return (db().prepare(`SELECT * FROM posts ${NEWEST_FIRST}`).all() as PostRow[]).map(toShelf);
 }
+
+/** 글이 있는 날과 그날의 날씨. except는 뺄 글의 id */
+export const listDays = (except?: string): Record<string, Weather | null> => Object.fromEntries([...daysOf(listShelf(), except)].map(([date, { weather }]) => [date, weather]));
 
 /** 지도에 핀으로 보일 자리. 핀을 끈 게시판의 좌표는 주지 않는다. */
 export function listSpots(): Spot[] {
