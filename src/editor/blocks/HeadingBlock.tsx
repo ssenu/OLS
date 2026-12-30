@@ -2,7 +2,7 @@
 export function HeadingBlock({ text, onChange }: { text: string; onChange: (text: string) => void }) {
   return (
     <input
-      className="write-heading"
+      className="part write-heading"
       aria-label="소제목"
       placeholder="소제목"
       autoComplete="off"

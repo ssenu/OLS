@@ -4,6 +4,7 @@ import { hasWeather, isStaleWeather } from "../../src/editor/post-info";
 import {
   attachPhotos,
   blockProblem,
+  coverOf,
   insertBlocks,
   isBlank,
   isEmptyBlock,
@@ -276,5 +277,23 @@ describe("올리기를 막는 까닭", () => {
     const patches = Array.from({ length: 2001 }, (_, n) => (n % 2 ? { text: "가", bold: true as const } : { text: "나" }));
     expect(blockProblem({ id: "1", type: "text", runs: patches })).toBe("글 조각 하나에 꾸밈이 너무 많아요");
     expect(problems(withBlocks(heading("1", long(101)), heading("2", long(101)), text("3", "가")))).toEqual(["소제목은 100자까지 쓸 수 있어요 (지금 101자)"]);
+  });
+});
+
+describe("대표 사진", () => {
+  const photo = (id: string, photoId: string | null) => ({ id, type: "photo" as const, caption: "", photos: [{ id: photoId, upload: null }] as [{ id: string | null; upload: null }] });
+  const blocks = [photo("1", null), photo("2", "가"), photo("3", "나")];
+  const none = new Set<string>();
+
+  test("고르기 전에는, 그리고 고른 사진이 글에서 빠지면 첫 사진", () => {
+    expect(coverOf({ blocks, coverPhotoId: null }, none)).toBe("가");
+    expect(coverOf({ blocks, coverPhotoId: "나" }, none)).toBe("나");
+    expect(coverOf({ blocks, coverPhotoId: "지운 사진" }, none)).toBe("가");
+    expect(coverOf({ blocks: [], coverPhotoId: "나" }, none)).toBeNull();
+  });
+
+  test("서버에서 찾을 수 없던 사진은 대표가 아니다", () => {
+    expect(coverOf({ blocks, coverPhotoId: null }, new Set(["가"]))).toBe("나");
+    expect(coverOf({ blocks, coverPhotoId: "나" }, new Set(["나"]))).toBe("가");
   });
 });

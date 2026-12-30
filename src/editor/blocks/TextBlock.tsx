@@ -29,7 +29,7 @@ export function TextBlock({ runs, onChange, onPhotoPaste }: Props) {
   return (
     <div
       ref={ref}
-      className="write-text"
+      className="text write-text"
       contentEditable
       role="textbox"
       aria-multiline="true"

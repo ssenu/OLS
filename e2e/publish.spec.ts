@@ -1049,18 +1049,23 @@ test("대표 사진을 고르면 목록에 나온다", async ({ page }, testInfo
   );
   await open(page);
   await pickBoard(page, "데이트");
-  const covers = info(page).getByRole("radiogroup", { name: "대표 사진" });
-  await expect(covers.getByRole("radio")).toHaveCount(3);
-  await expect(covers.getByRole("radio").nth(0)).toBeChecked();
-  await covers.getByRole("radio").nth(2).check();
+  // 사진마다 단추가 있고, 대표인 사진의 것만 눌려 있다.
+  const covers = page.locator(".write-slot .tag");
+  const expectCover = (...states: string[]) => expect(covers).toHaveText(states.map((state) => new RegExp(`^${state}$`)));
+  await expectCover("대표 사진", "대표 사진으로", "대표 사진으로");
+  await expect(covers.nth(0)).toHaveAttribute("aria-pressed", "true");
+  // 폰에서는 누른 조각에만 보인다.
+  await page.getByRole("group", { name: /사진 두 장 조각/ }).locator("img").nth(1).click();
+  await covers.nth(2).click();
+  await expectCover("대표 사진으로", "대표 사진으로", "대표 사진");
   await expect.poll(async () => (await readDraft(page))?.input.coverPhotoId).toBe(third);
 
   // 고른 사진이 글에서 빠지면 다시 첫 사진이다.
-  const pair = page.getByRole("group", { name: /사진 나란히 조각/ });
+  const pair = page.getByRole("group", { name: /사진 두 장 조각/ });
   await pair.getByRole("button", { name: "둘째 사진 빼기" }).click();
-  await expect(covers.getByRole("radio")).toHaveCount(2);
-  await expect(covers.getByRole("radio").nth(0)).toBeChecked();
-  await covers.getByRole("radio").nth(1).check();
+  await expectCover("대표 사진", "대표 사진으로");
+  await covers.nth(1).click();
+  await expectCover("대표 사진으로", "대표 사진");
   await publish(page).click();
   await expectPublished(page, "사진이 많은 날");
   expect(saved()[0]!.cover).toBe(second);
@@ -1069,11 +1074,39 @@ test("대표 사진을 고르면 목록에 나온다", async ({ page }, testInfo
   await expect(row(page, "사진이 많은 날").locator("img")).toHaveAttribute("src", `/photos/${second}-thumb.webp`);
 });
 
-test("사진이 없으면 그날의 날씨 표시가 나온다고 알려준다", async ({ page }) => {
+test("키보드만으로 조각을 넣고 옮기고 지우고 올린다", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "pc", "키보드가 있는 PC만");
   await login(page);
   await open(page);
-  await expect(info(page).getByText("사진이 없으면 그날의 날씨 표시가 대신 나와요")).toBeVisible();
-  await expect(info(page).getByRole("radiogroup", { name: "대표 사진" })).toHaveCount(0);
+  await pickBoard(page, "일상");
+  const press = async (target: Locator, key = "Enter") => { await target.focus(); await page.keyboard.press(key); };
+  const at = (position: number) => page.locator(".write-block").nth(position - 1);
+  await field(page, "제목").focus();
+  await page.keyboard.type("키보드로 쓴 날");
+  const add = page.getByRole("group", { name: "조각 넣기" });
+  await at(1).getByRole("textbox", { name: "글", exact: true }).focus();
+  await page.keyboard.type("하나");
+  await press(add.getByRole("button", { name: "+ 소제목" }));
+  await page.keyboard.type("둘");
+  await press(add.getByRole("button", { name: "+ 글", exact: true }));
+  await page.keyboard.type("셋");
+  // 손잡이에서 Tab으로 나머지 단추에 간다.
+  const use = async (position: number, name: string) => {
+    await at(position).getByRole("button", { name: "끌어서 옮기기" }).focus();
+    const target = at(position).getByRole("button", { name, exact: true });
+    await expect(async () => { await page.keyboard.press("Tab"); await expect(target).toBeFocused({ timeout: 50 }); }).toPass({ timeout: 3000, intervals: [0] });
+    await page.keyboard.press("Enter");
+  };
+  await use(2, "위로 옮기기");
+  await use(3, "지우기");
+  // 묻는 줄이 나오면 초점은 "취소"에 있다. 하나 앞이 "지우기"다.
+  await expect(page.getByRole("alertdialog").getByRole("button", { name: "취소" })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".write-block")).toHaveCount(2);
+  await press(publish(page));
+  await expectPublished(page, "키보드로 쓴 날");
+  await expect(page.locator(".post :is(.text, .part)")).toHaveText(["둘", "하나"]);
 });
 
 /* ---------- 올리기 ---------- */
@@ -1562,7 +1595,7 @@ test.describe("고치기", () => {
 
     // 사진을 올리는 중
     const photos = await hold(page, "**/api/photos");
-    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.locator(".write-tools").getByRole("button", { name: "+ 사진", exact: true }).click()]);
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "+ 사진", exact: true }).click()]);
     await chooser.setFiles({ name: "a.jpg", mimeType: "image/jpeg", buffer: await sharp({ create: { width: 40, height: 30, channels: 3, background: "#468" } }).jpeg().toBuffer() });
     await expect(overwrite).toBeDisabled();
     await expect.poll(() => photos.waiting.length).toBe(1);

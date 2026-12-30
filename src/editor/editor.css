@@ -10,13 +10,6 @@ html:has(.write) {
 
 .write {
   --top: 64px;
-  --block-gap: 20px;
-  /* 아직 바꾸지 않은 조각과 노래 칸이 쓰는 이름 */
-  --card-fg: var(--ink);
-  --card-sub: var(--soft);
-  --card-bd: var(--faint);
-  --float: var(--paper);
-  --chip: var(--wash);
   min-height: 100dvh;
   padding-bottom: 60px;
   color: var(--ink);
@@ -284,7 +277,7 @@ html:has(.write) {
   order: 2;
 }
 
-.write .col > :is(.body, .write-cover) {
+.write .col > .body {
   order: 3;
 }
 
@@ -332,7 +325,7 @@ html:has(.write) {
 }
 
 /* 빠지거나 틀린 것의 까닭 */
-.write :is(.miss, .write-problem) {
+.write .miss {
   width: fit-content;
   max-width: 100%;
   margin: 12px 0 0;
@@ -962,52 +955,6 @@ html:has(.write) {
   margin: -12px 0 24px;
 }
 
-/* ---------- 조각 넣는 단추 ---------- */
-
-/* 긴 글의 아래쪽을 쓸 때도 손이 닿게 위에 붙어 있는다. */
-.write-tools {
-  position: sticky;
-  top: var(--write-bar, 64px);
-  z-index: 2;
-  width: fit-content;
-  margin: 10px -8px 0;
-  padding: 6px 8px;
-  background: var(--float);
-}
-
-.write-tools p {
-  margin: 6px 4px 2px;
-  font-size: 13px;
-  /* 긴 문장이 단추 줄을 넓히지 않고 줄을 바꾼다. */
-  contain: inline-size;
-}
-
-.write-tools p:empty {
-  display: none;
-}
-
-.write-tools > div,
-.write-point > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.write-tool {
-  padding: 6px 12px;
-  border: 1px solid var(--card-bd);
-  /* --chip은 어두운 하늘에서 바탕을 밝혀서 흰 글자가 흐려진다. */
-  background: var(--float);
-  font-size: 12.5px;
-  white-space: nowrap;
-}
-
-.write-tool[aria-pressed="true"] {
-  border-color: transparent;
-  color: #fff;
-  background: var(--ink);
-}
-
 /* ---------- 조각 ---------- */
 
 .write-blocks {
@@ -1017,106 +964,28 @@ html:has(.write) {
 }
 
 .write-blocks > li {
-  /* 위에 붙은 단추 줄에 가리지 않는 곳까지 스크롤한다. */
-  scroll-margin: 70px 0 60px;
+  /* 위와 아래에 붙은 줄에 가리지 않는 곳까지 스크롤한다. */
+  scroll-margin: 60px 0;
 }
 
-/* 안쪽 여백만큼 넓혀서, 글의 왼쪽 끝이 글 화면과 같다. */
 .write-block {
   position: relative;
-  margin: 0 -10px;
-  padding: 6px 10px;
+  outline: none;
 }
 
-.write-block[data-used] {
-  background: var(--float);
-  outline: 1.5px dashed var(--card-bd);
+/* 글자와 사진의 크기는 글 화면의 것이고, 조각 사이의 간격은 끼워 넣는 줄이 만든다. */
+.write .write-block :is(figure, .duo, .text, .part, hr) {
+  margin-block: 0;
 }
 
-.write-grip {
-  position: absolute;
-  top: 6px;
-  left: -28px;
-  display: grid;
-  width: 24px;
-  height: 30px;
-  padding: 0;
-  border: 0;
-  place-items: center;
-  color: var(--card-sub);
-  background: none;
-  cursor: grab;
-  opacity: 0;
-  /* 폰에서 여기를 잡고 움직이면 화면이 스크롤되지 않고 조각이 끌린다. */
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-}
-
-.write-grip svg,
-.write-dragged svg {
-  width: 9px;
-  height: 15px;
-}
-
-/* 글을 가리지 않게 조각의 위 모서리에 걸쳐 둔다. */
-.write-ops {
-  position: absolute;
-  right: 10px;
-  bottom: calc(100% - 9px);
-  z-index: 1;
-  display: flex;
-  gap: 5px;
-  visibility: hidden;
-}
-
-.write-ops button,
-.write-slot-remove {
-  position: relative;
-  display: grid;
-  width: 25px;
-  height: 25px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  place-items: center;
-  color: #fff;
-  background: rgba(10, 18, 36, 0.66);
-  font-size: 12px;
-  line-height: 1;
-}
-
-.write .write-ops button[aria-disabled="true"] {
-  opacity: 1;
-  color: rgba(255, 255, 255, 0.45);
-}
-
-.write-block:is([data-used], :focus-within) .write-ops {
-  visibility: visible;
-}
-
-.write-block:is([data-used], :focus-within) .write-grip {
-  opacity: 1;
-}
-
-@media (hover: hover) {
-  .write-block:hover .write-ops {
-    visibility: visible;
-  }
-
-  .write-block:hover .write-grip {
-    opacity: 1;
-  }
+.write .write-block hr {
+  margin-block: 18px;
 }
 
 .write-text {
   position: relative;
   min-height: 1.95em;
   outline: none;
-  font-size: 16px;
-  line-height: 1.95;
-  white-space: pre-wrap;
 }
 
 /* 글 화면에 나오지 않을 꾸밈은 여기서도 보이지 않는다. */
@@ -1132,111 +1001,267 @@ html:has(.write) {
 .write-text[data-placeholder]::before {
   content: attr(data-placeholder);
   position: absolute;
-  color: var(--card-sub);
+  color: var(--soft);
   pointer-events: none;
 }
 
-.write-heading {
-  font-size: 19px;
-  font-weight: 600;
-  line-height: 1.7;
+.write .write-heading {
+  min-height: 44px;
 }
 
-.write-block hr {
-  width: 56px;
-  margin: 17px auto;
-  border: 0;
-  border-top: 1px solid var(--card-sub);
+/* ---------- 옮기고 지우는 단추들 ---------- */
+
+/* 폰: 쓰던 조각의 위쪽 모서리에 가로로 놓인다. */
+.hold {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  z-index: 3;
+  display: flex;
+  border: 3px solid var(--ink);
+  background: var(--paper);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.write-block:is([data-used], :focus-within) > .hold {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* 보이지 않는 단추에는 초점이 가지 않는다. 손잡이에는 가고, 그러면 나머지도 보인다. */
+.write-block:not([data-used], :focus-within, :hover) > .hold > button:not(.write-grip) {
+  visibility: hidden;
+}
+
+.hold button {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  color: var(--soft);
+}
+
+.hold button:hover {
+  color: var(--paper);
+  background: var(--ink);
+}
+
+.hold button:focus-visible {
+  z-index: 1;
+}
+
+.hold svg,
+.write-slot-remove svg,
+.write-dragged svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.4;
+}
+
+.write svg.dots {
+  fill: currentColor;
+  stroke: none;
+}
+
+.write-grip {
+  cursor: grab;
+  /* 폰에서 여기를 잡고 움직이면 화면이 스크롤되지 않고 조각이 끌린다. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.bold {
+  font-weight: 800;
+}
+
+/* 굵게는 폰에서 맨 아래의 단추 줄에 있다. */
+.hold .bold {
+  display: none;
+}
+
+.sure {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+  align-items: center;
+  padding: 6px 16px;
+  color: var(--paper);
+  background: var(--ink);
+  font-size: 14.5px;
+}
+
+.sure p {
+  margin: 0 auto 0 0;
+}
+
+.write .sure button {
+  min-width: 44px;
+  min-height: 44px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.write .sure button:focus-visible {
+  outline-color: var(--paper);
+  outline-offset: -2px;
 }
 
 /* ---------- 사진 ---------- */
 
+/* 이 기기의 미리보기, 서버의 사진, 올리는 정도가 한자리에 겹친다. */
 .write-slot {
   position: relative;
   display: grid;
   width: 100%;
-  min-height: 280px;
+  min-height: 130px;
   overflow: hidden;
-  background: var(--chip);
+  background: var(--wash);
+}
+
+.write-slot > * {
+  grid-area: 1 / 1;
+  min-width: 0;
 }
 
 .write-slot > img {
-  position: absolute;
-  inset: 0;
+  display: block;
   width: 100%;
+  height: auto;
+}
+
+.write-slot[data-tall] {
+  width: min(100%, max(200px, 84dvh * var(--ratio)));
+  margin-inline: auto;
+}
+
+.write .write-slot-empty {
+  min-height: 200px;
+  padding: 10px;
+  border: 4px dashed var(--faint);
+  place-items: center;
+  background: none;
+  font-weight: 600;
+}
+
+.write .write-slot-empty:hover {
+  border-color: var(--ink);
+}
+
+.write-pair .write-slot {
+  min-height: 200px;
+}
+
+/* 두 장의 높이를 긴 쪽에 맞춘다. */
+.write-pair .write-slot > img {
   height: 100%;
   object-fit: cover;
 }
 
-.write-slot-empty {
-  min-height: 130px;
-  padding: 10px;
-  border: 1.5px dashed var(--card-sub);
-  place-items: center;
-  font-size: 14px;
+.write .write-caption {
+  min-height: 44px;
+  padding: 0 20px;
+  color: var(--soft);
+  font-size: 16px;
 }
 
-.write-pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-.write-pair .write-slot {
-  min-height: 220px;
-}
-
-.write-caption {
-  margin-top: 4px;
-  color: var(--card-sub);
-  font-size: 13px;
-  line-height: 1.8;
-  text-align: center;
+.write .write-caption:focus {
+  background: var(--wash);
 }
 
 .write-file-name {
   align-self: center;
   margin: 0;
   padding: 10px 14px 40px;
-  font-size: 14px;
   text-align: center;
 }
 
+.write .tag {
+  z-index: 1;
+  align-self: start;
+  justify-self: start;
+  min-height: 44px;
+  padding: 7px 12px;
+  background: var(--paper);
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0;
+}
+
+.write-block:is([data-used], :focus-within) .tag {
+  opacity: 1;
+}
+
+.write .tag[aria-pressed="true"] {
+  color: var(--paper);
+  background: var(--ink);
+  opacity: 1;
+}
+
+.write .tag:focus-visible,
+.write .write-slot-remove:focus-visible {
+  outline-offset: -6px;
+}
+
+.write .tag[aria-pressed="true"]:focus-visible {
+  outline-color: var(--paper);
+}
+
+.write .write-slot-remove {
+  z-index: 1;
+  display: grid;
+  align-self: start;
+  justify-self: end;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  background: var(--paper);
+}
+
 .write-slot-progress {
-  position: relative;
+  z-index: 1;
   align-self: end;
-  padding: 24px 14px 12px;
-  color: #fff;
-  background: linear-gradient(transparent, rgba(10, 18, 36, 0.78) 45%);
+}
+
+.write-slot-progress span {
+  display: inline-block;
+  padding: 5px 12px;
+  color: var(--paper);
+  background: var(--ink);
   font-size: 13px;
 }
 
 .write-slot-progress [role="progressbar"] {
-  height: 4px;
-  margin-top: 6px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.35);
+  height: 8px;
+  background: var(--paper);
 }
 
 .write-slot-progress i {
   display: block;
   height: 100%;
-  background: #fff;
+  background: var(--ink);
   transition: width 0.2s;
 }
 
 .write-slot-trouble {
-  position: relative;
+  z-index: 1;
   display: grid;
-  gap: 10px;
+  gap: 4px;
   align-content: center;
+  align-self: end;
   justify-items: center;
   padding: 14px;
-  color: #fff;
-  background: rgba(10, 18, 36, 0.78);
-  font-size: 13.5px;
-  line-height: 1.55;
+  color: var(--paper);
+  background: var(--ink);
+  font-size: 14px;
   text-align: center;
 }
 
@@ -1247,93 +1272,98 @@ html:has(.write) {
 .write-slot-trouble > div {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 0 18px;
   justify-content: center;
 }
 
-.write-slot-trouble :is(a, button) {
+.write .write-slot-trouble :is(a, button) {
   display: inline-flex;
   align-items: center;
-  padding: 7px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.5);
-  color: #fff;
-  background: rgba(255, 255, 255, 0.14);
-  text-decoration: none;
-}
-
-.write-slot .write-slot-remove {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-}
-
-.write-pair .write-slot-trouble {
-  padding-top: 40px;
-}
-
-/* ---------- 끼워 넣기 ---------- */
-
-.write-point {
-  min-height: var(--block-gap);
-}
-
-.write-point > button {
-  position: relative;
-  display: block;
-  width: 100%;
-  height: var(--block-gap);
-  padding: 0;
-  border: 0;
-  background: none;
-  opacity: 0;
-}
-
-.write-point > button > span {
-  display: inline-grid;
-  width: 18px;
-  height: 18px;
-  border: 1px solid var(--card-bd);
-  border-radius: 50%;
-  place-items: center;
-  background: var(--float);
-  font-size: 13px;
-  line-height: 1;
-}
-
-.write-point > button:focus-visible,
-.write-point[data-open] > button {
-  opacity: 1;
-}
-
-@media (hover: hover) {
-  .write-blocks > li:hover > .write-point > button {
-    opacity: 1;
-  }
-}
-
-.write-point > div {
   justify-content: center;
-  padding: 6px 0 12px;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--paper);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
-.write-point-end > button {
-  height: auto;
-  margin-top: 14px;
-  padding: 9px;
-  border: 1.5px dashed var(--card-bd);
-  color: var(--card-sub);
-  font-size: 13px;
-  opacity: 1;
+.write .write-slot-trouble :is(a, button):focus-visible {
+  outline-color: var(--paper);
+  outline-offset: -2px;
 }
 
-.write-point-end > button > span {
-  display: inline;
-  border: 0;
-  background: none;
+/* ---------- 조각 넣기 ---------- */
+
+.gap {
+  height: 26px;
 }
 
-.write-point-end > div {
-  padding: 12px 0 0;
+.write .gap-line,
+.adds-end {
+  display: none;
+}
+
+/* 폰: 맨 아래에 붙은 줄. 쓰던 조각의 바로 뒤에 넣는다. */
+.write .bar {
+  position: fixed;
+  right: 0;
+  bottom: var(--keyboard, 0px);
+  left: 0;
+  z-index: 5;
+  display: flex;
+  padding: 6px 8px max(10px, env(safe-area-inset-bottom));
+  color: var(--paper);
+  background: var(--ink);
+}
+
+.bar button {
+  display: grid;
+  flex: 1;
+  height: 48px;
+  place-items: center;
+  font-size: 19px;
+}
+
+.bar svg {
+  width: 26px;
+  height: 26px;
+}
+
+.write .bar button:focus-visible {
+  outline-color: var(--paper);
+  outline-offset: -4px;
+}
+
+.bar .bold[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--paper);
+}
+
+:is(.adds, .bar, .gap-line) svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.4;
+}
+
+.write-say {
+  position: fixed;
+  bottom: calc(76px + var(--keyboard, 0px));
+  left: 50%;
+  z-index: 6;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  margin: 0;
+  padding: 10px 16px;
+  color: var(--paper);
+  background: var(--ink);
+  font-size: 14.5px;
+  font-weight: 600;
+  transform: translateX(-50%);
+}
+
+.write-say:empty {
+  display: none;
 }
 
 /* ---------- 끌기 ---------- */
@@ -1343,7 +1373,7 @@ html:has(.write) {
 }
 
 /* 끄는 동안에는 이름표와 놓일 자리만 */
-.write-blocks:has(> li[data-dragging]) :is(.write-ops, .write-point) {
+.write-blocks:has(> li[data-dragging]) :is(.hold, .gap-line) {
   visibility: hidden;
 }
 
@@ -1353,10 +1383,9 @@ html:has(.write) {
   align-items: center;
   max-width: min(300px, 80vw);
   padding: 9px 16px 9px 9px;
-  border: 1px solid var(--card-bd);
-  color: var(--card-fg);
-  background: var(--float);
-  font-size: 13.5px;
+  border: 4px solid var(--ink);
+  background: var(--paper);
+  font-size: 14px;
   white-space: nowrap;
   cursor: grabbing;
 }
@@ -1382,13 +1411,31 @@ html:has(.write) {
   }
 }
 
-/* ---------- 손가락으로 쓰는 화면: 누르는 곳은 44px, 글자는 16px 이상 ---------- */
+/* ---------- 로그인이 풀렸을 때 ---------- */
+
+.info-refused p {
+  margin: 12px 0 0;
+  font-weight: 600;
+}
+
+.info-line {
+  display: flex;
+  gap: 18px;
+}
+
+.info-refused :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* ---------- 손가락으로 쓰는 화면: 누르는 곳은 44px 이상 ---------- */
 
 @media (max-width: 767px), (pointer: coarse) {
-  .write {
-    --block-gap: 34px;
-  }
-
   .write-map .maplibregl-ctrl-group button {
     width: 44px;
     height: 44px;
@@ -1401,149 +1448,21 @@ html:has(.write) {
     min-height: 44px;
   }
 
-  .write-tools {
-    width: auto;
-    margin: 8px -4px 0 8px;
-    padding: 5px;
-  }
-
-  /* 여섯 개가 한 줄에 다 보이게, 기호를 글자 위에 얹는다. */
-  .write-tools > div,
-  .write-point > div {
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 3px;
-  }
-
-  .write-point > div {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    margin-left: 12px;
-  }
-
-  .write-tool {
-    display: grid;
-    min-height: 48px;
-    padding: 4px 0;
-    border-radius: 13px;
-    place-content: center;
-    place-items: center;
-    font-size: 12px;
-    line-height: 1.35;
-  }
-
-  .write-tool > :is(span, b):first-child {
-    font-size: 15px;
-  }
-
-  .write-wide {
-    display: none;
-  }
-
-  .write-block {
-    margin: 0 -9px 0 30px;
-    padding: 8px 9px;
-  }
-
-  .write-grip {
-    top: 2px;
-    left: -44px;
-    width: 44px;
-    height: 44px;
-    opacity: 1;
-  }
-
-  .write-ops {
-    right: 6px;
-    bottom: calc(100% - 5px);
-    gap: 12px;
-  }
-
-  .write-ops button,
-  .write-slot-remove {
-    width: 32px;
-    height: 32px;
-    font-size: 14px;
-  }
-
-  .write-ops button::after,
-  .write-slot-remove::after {
-    content: "";
-    position: absolute;
-    inset: -6px;
-  }
-
-  .write-text {
-    line-height: 1.85;
-  }
-
-  .write-caption {
-    min-height: 44px;
-    margin-top: 0;
-    font-size: 16px;
-  }
-
-  .write-heading {
-    min-height: 44px;
-  }
-
   .write-text {
     min-height: 44px;
     padding: 7px 0;
   }
+}
 
-  .write-slot {
-    min-height: 210px;
+/* 아래에 붙은 줄이 글의 끝과, 쓰고 있는 칸을 가리지 않는다. */
+@media (max-width: 767px) {
+  html:has(.write) {
+    scroll-padding-bottom: calc(76px + var(--keyboard, 0px));
   }
 
-  .write-pair {
-    gap: 6px;
+  .write {
+    padding-bottom: calc(110px + var(--keyboard, 0px));
   }
-
-  .write-pair .write-slot {
-    min-height: 200px;
-  }
-
-  .write-slot-trouble {
-    padding: 10px;
-  }
-
-  .write-slot-trouble :is(a, button) {
-    min-height: 44px;
-  }
-
-  .write-point > button {
-    width: 44px;
-    margin: 0 auto;
-    opacity: 1;
-  }
-
-  .write-point > button::after {
-    content: "";
-    position: absolute;
-    inset: -5px 0;
-  }
-
-  .write-point > button > span {
-    width: 24px;
-    height: 24px;
-    color: var(--card-sub);
-  }
-
-  .write-point-end > button {
-    width: calc(100% - 16px);
-    min-height: 46px;
-    margin: 14px 0 0 16px;
-  }
-
-  .write-point-end > button > span {
-    width: auto;
-    height: auto;
-  }
-
-  .write-point-end > button::after {
-    content: none;
-  }
-
 }
 
 /* ---------- PC ---------- */
@@ -1622,6 +1541,159 @@ html:has(.write) {
 
   .write-map {
     height: 280px;
+  }
+
+  .write .write-caption {
+    padding: 0;
+    font-size: 14px;
+  }
+
+  /* 조각의 왼쪽 바깥에 세로로 선다. */
+  .hold {
+    top: -4px;
+    right: 100%;
+    bottom: auto;
+    flex-direction: column;
+    padding-right: 12px;
+    border: 0;
+    background: none;
+  }
+
+  .hold button {
+    width: 36px;
+    height: 32px;
+    background: var(--paper);
+  }
+
+  .hold .bold {
+    display: grid;
+  }
+
+  .gap {
+    height: 34px;
+  }
+
+  .gap[data-open] {
+    height: auto;
+    padding: 14px 0;
+  }
+
+  .write .gap-line {
+    position: relative;
+    display: grid;
+    width: 100%;
+    height: 100%;
+    place-items: center;
+    opacity: 0;
+  }
+
+  .gap[data-open] > .gap-line {
+    height: 34px;
+  }
+
+  .gap-line::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 0;
+    left: 0;
+    height: 4px;
+    margin-top: -2px;
+    background: var(--ink);
+  }
+
+  .gap-line svg {
+    position: relative;
+    width: 28px;
+    height: 28px;
+    padding: 6px;
+    background: var(--ink);
+    stroke: var(--paper);
+    stroke-width: 4;
+  }
+
+  .gap-line:focus-visible,
+  .gap[data-open] > .gap-line {
+    opacity: 1;
+  }
+
+  .adds {
+    display: flex;
+    width: fit-content;
+    border: 4px solid var(--ink);
+    background: var(--paper);
+  }
+
+  .adds-end {
+    margin-top: 34px;
+  }
+
+  .adds button {
+    display: grid;
+    gap: 8px;
+    justify-items: center;
+    width: 94px;
+    padding: 14px 0 11px;
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+
+  .adds button + button {
+    border-left: 4px solid var(--ink);
+  }
+
+  .adds button:is(:hover, :focus-visible) {
+    color: var(--paper);
+    background: var(--ink);
+  }
+
+  .write .adds button:focus-visible {
+    outline-color: var(--paper);
+    outline-offset: -6px;
+  }
+
+  .adds svg {
+    width: 28px;
+    height: 28px;
+  }
+
+  .write .bar {
+    display: none;
+  }
+
+  .write-say {
+    bottom: 24px;
+  }
+}
+
+@media (min-width: 768px) and (hover: hover) {
+  .gap-line:hover {
+    opacity: 1;
+  }
+
+  /* 여러 조각의 단추가 겹치면 마우스가 있는 조각의 것이 위에 온다. */
+  .write-block:hover > .hold {
+    z-index: 4;
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .write-block:hover .tag {
+    opacity: 1;
+  }
+}
+
+/* 마우스가 없는 태블릿에서는 끼워 넣는 곳이 늘 보인다. */
+@media (min-width: 768px) and (hover: none) {
+  .write .gap-line {
+    width: 44px;
+    margin: 0 auto;
+    opacity: 1;
+  }
+
+  .hold button {
+    width: 44px;
+    height: 44px;
   }
 }
 

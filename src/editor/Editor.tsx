@@ -11,7 +11,6 @@ import { WEATHER_LABEL, weatherText } from "../lib/weather";
 import { BlockEditor } from "./BlockEditor";
 import { Down } from "./BoardPicker";
 import { Confirm } from "./Confirm";
-import { CoverPicker } from "./CoverPicker";
 import { DayPanel, type Days } from "./DayPanel";
 import { loadDraft } from "./draft";
 import { fieldOf, fieldProps, goToField, isEnter, Reason } from "./fields";
@@ -29,7 +28,6 @@ import { useSong } from "./use-song";
 import { useWeather } from "./use-weather";
 import { WriteTop } from "./WriteTop";
 import "./editor.css";
-import "./info.css";
 
 /** 날짜 아래에 펼쳐지는 칸. 한 번에 하나만 펼친다. */
 type Panel = "day" | "place" | "sky";
@@ -294,10 +292,7 @@ function Desk({ start, savedAt, revived, restarted, draftKey, stored, boards, da
           <Reason field="board" reasons={shown} />
         </div>
         <div className="body">
-          <BlockEditor blocks={post.blocks} change={change} uploader={uploader} missing={missing} onMissing={reportMissing} />
-        </div>
-        <div className="info write-cover">
-          <CoverPicker post={post} change={change} reasons={shown} missing={missing} />
+          <BlockEditor blocks={post.blocks} coverPhotoId={post.coverPhotoId} change={change} uploader={uploader} missing={missing} onMissing={reportMissing} />
         </div>
       </main>
 

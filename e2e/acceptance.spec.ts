@@ -288,7 +288,8 @@ test("폭 360px: 긴 제목, 띄어쓰기 없는 200자, 이모지가 있어도 
   await expect(info.getByLabel("글에 보일 이름", { exact: true })).toHaveValue(beach.name);
   await expect(info.getByLabel("가수", { exact: true })).toHaveValue(WORD);
   await expect(info.locator(".maplibregl-canvas")).toBeVisible();
-  await expect(info.getByRole("radiogroup", { name: "대표 사진" }).getByRole("radio")).toHaveCount(2);
+  // 같은 사진을 두 번 넣은 글이다. 사진 칸마다 단추가 있다.
+  await expect(info.locator(".write-slot .tag")).toHaveCount(3);
   await expectFits(page);
 
   await page.context().clearCookies();
@@ -389,10 +390,10 @@ test("폰: 로그인해서 사진 10장짜리 글을 쓰고 올려 끝까지 읽
   const write = page.locator(".write");
   const field = (name: string) => write.getByLabel(name, { exact: true });
   const press = (name: string) => write.getByRole("button", { name, exact: true }).tap();
-  /** n번째 조각 앞에 글을 끼워 넣는다. */
+  /** n번째 조각을 누르고, 그 아래에 글을 끼워 넣는다. */
   const insertText = async (n: number, text: string) => {
-    await page.getByRole("button", { name: "여기에 조각 추가" }).nth(n).tap();
-    await page.getByRole("group", { name: "넣을 조각" }).getByRole("button", { name: "+ 글" }).tap();
+    await write.locator(".write-block").nth(n - 1).locator("img").tap();
+    await write.getByRole("button", { name: "+ 글", exact: true }).tap();
     await page.keyboard.type(text);
   };
 

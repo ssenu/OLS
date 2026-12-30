@@ -137,6 +137,12 @@ function hasContent(block: EditorBlock, hasPhoto: (photo: PhotoSlot) => boolean)
 export const isEmptyBlock = (block: EditorBlock) => !hasContent(block, ({ id, upload }) => id !== null || upload !== null);
 
 /** 보관할 것이 없는 글. 게시판, 날짜, 시간대는 처음부터 정해져 있어서 보지 않는다. */
+/** 목록에 나오는 사진. 고르기 전에는, 그리고 고른 사진이 글에서 빠지면 첫 사진이다. missing: 서버에서 찾을 수 없던 사진 */
+export function coverOf({ blocks, coverPhotoId }: Pick<PostState, "blocks" | "coverPhotoId">, missing: ReadonlySet<string>): string | null {
+  const photos = blocks.flatMap(slotsOf).flatMap(({ id }) => (id !== null && !missing.has(id) ? id : []));
+  return photos.find((id) => id === coverPhotoId) ?? photos[0] ?? null;
+}
+
 export const isBlank = ({ title, weather, place, song, typed, blocks }: PostState) =>
   !hasText(title) && !hasText(typed.link ?? "") && weather === null && place === null && song === null && !blocks.some((block) => hasContent(block, ({ id }) => id !== null));
 
