@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { formatDate } from "../lib/dates";
 import { skyOf, skyVars, type SkyKey } from "../lib/sky";
-import type { Post, PostLink } from "../lib/types";
+import type { Post, ShelfPost } from "../lib/types";
 import { SongBox } from "../music/SongBox";
 import { Blocks } from "./Blocks";
 import { Credits } from "./Credits";
@@ -13,7 +13,7 @@ type Props = {
   boardName: string;
   /** 본문 사진의 크기. 없는 사진은 들어 있지 않다. */
   sizes: Map<string, { width: number; height: number }>;
-  neighbors: { prev: PostLink | null; next: PostLink | null };
+  neighbors: { prev: ShelfPost | null; next: ShelfPost | null };
   canEdit: boolean;
 };
 
@@ -60,7 +60,7 @@ export function PostSky({ sky }: { sky: SkyKey }) {
 }
 
 /** replace라서, 몇 번을 넘겨도 닫으면 처음 열었던 화면으로 간다. */
-function NeighborLink({ post, label }: { post: PostLink; label: "이전 글" | "다음 글" }) {
+function NeighborLink({ post, label }: { post: ShelfPost; label: "이전 글" | "다음 글" }) {
   const next = label === "다음 글";
   return (
     <Link href={`/post/${post.id}`} replace scroll={false} className={next ? "next" : undefined}>

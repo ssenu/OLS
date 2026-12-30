@@ -1,5 +1,5 @@
 import { newId } from "../lib/id";
-import type { Block, Place, Post, PostInput, PostLink, PostSummary } from "../lib/types";
+import type { Block, Place, Post, PostInput, PostSummary, ShelfPost, Spot } from "../lib/types";
 import { db, transaction } from "./db";
 
 const PAGE_SIZE = 12;
@@ -204,14 +204,32 @@ export function listPosts(options: { boardId?: string; cursor?: string; limit?: 
   return { items: page.map(toSummary), next: rows.length > limit ? encodeCursor(page.at(-1)!) : null };
 }
 
-export function neighbors(id: string): { prev: PostLink | null; next: PostLink | null } {
+/** 첫 화면에 보일 만큼만. 좌표와 쓴 사람은 브라우저로 가면 안 된다. */
+function toShelf(row: PostRow): ShelfPost {
+  const post = toPost(row);
+  const { id, boardId, title, date, weather, temp } = post;
+  return { id, boardId, title, date, weather, temp, place: post.place?.name ?? null, cover: coverOf(post) };
+}
+
+/** 모든 글의 요약 */
+export function listShelf(): ShelfPost[] {
+  return (db().prepare(`SELECT * FROM posts ${NEWEST_FIRST}`).all() as PostRow[]).map(toShelf);
+}
+
+/** 지도에 핀으로 보일 자리. 핀을 끈 게시판의 좌표는 주지 않는다. */
+export function listSpots(): Spot[] {
+  const rows = db().prepare(`SELECT posts.id, lat, lng FROM posts JOIN boards ON boards.id = posts.board_id WHERE boards.show_pins = 1 AND lat IS NOT NULL ${NEWEST_FIRST}`).all() as Spot[];
+  return rows.map(({ id, lat, lng }) => ({ id, lat, lng }));
+}
+
+export function neighbors(id: string): { prev: ShelfPost | null; next: ShelfPost | null } {
   const current = db().prepare("SELECT date, created_at, id FROM posts WHERE id = ?").get(id) as PostRow | undefined;
   if (!current) return { prev: null, next: null };
-  const find = (where: string, order: string): PostLink | null => {
+  const find = (where: string, order: string): ShelfPost | null => {
     const row = db()
-      .prepare(`SELECT id, title FROM posts WHERE (date, created_at, id) ${where} (?, ?, ?) ORDER BY ${order} LIMIT 1`)
-      .get(current.date, current.created_at, current.id) as PostLink | undefined;
-    return row ? { id: row.id, title: row.title } : null;
+      .prepare(`SELECT * FROM posts WHERE (date, created_at, id) ${where} (?, ?, ?) ORDER BY ${order} LIMIT 1`)
+      .get(current.date, current.created_at, current.id) as PostRow | undefined;
+    return row ? toShelf(row) : null;
   };
   return {
     prev: find("<", "date DESC, created_at DESC, id DESC"),

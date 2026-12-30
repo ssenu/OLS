@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { listBoards } from "../../src/server/boards";
 import { openDb, setDb } from "../../src/server/db";
-import { createPost, deletePost, getPost, listPins, listPosts, neighbors, updatePost, usedPhotoIds } from "../../src/server/posts";
+import { createPost, deletePost, getPost, listPins, listPosts, listShelf, listSpots, neighbors, updatePost, usedPhotoIds } from "../../src/server/posts";
 import type { Block, Board, Post, PostInput } from "../../src/lib/types";
 
 let date: Board;
@@ -33,7 +33,8 @@ const input = (over: Partial<PostInput> = {}): PostInput => ({
 const text = (...runs: string[]): Block => ({ id: "t", type: "text", runs: runs.map((t) => ({ text: t })) });
 const photo = (photoId: string): Block => ({ id: `p-${photoId}`, type: "photo", photoId, caption: "" });
 const pair = (a: string, b: string): Block => ({ id: `q-${a}`, type: "pair", photoIds: [a, b] });
-const link = (p: Post) => ({ id: p.id, title: p.title });
+/** 목록과 이전/다음 글에 보이는 만큼의 요약 */
+const brief = ({ id, boardId, title, date, weather, temp, place }: Post, cover: string | null = null) => ({ id, boardId, title, date, weather, temp, place: place?.name ?? null, cover });
 const ids = (items: { id: string }[]) => items.map((p) => p.id);
 
 describe("저장하고 읽기", () => {
@@ -215,15 +216,22 @@ describe("이전 글과 다음 글", () => {
     const mid = createPost(input({ date: "2026-11-02", title: "가운데" }), "a");
     const recent = createPost(input({ date: "2026-11-03", title: "최근", boardId: daily.id }), "a");
     const old = createPost(input({ date: "2026-11-01", title: "옛날" }), "a");
-    expect(neighbors(mid.id)).toEqual({ prev: link(old), next: link(recent) });
-    expect(neighbors(recent.id)).toEqual({ prev: link(mid), next: null });
-    expect(neighbors(old.id)).toEqual({ prev: null, next: link(mid) });
+    expect(neighbors(mid.id)).toEqual({ prev: brief(old), next: brief(recent) });
+    expect(neighbors(recent.id)).toEqual({ prev: brief(mid), next: null });
+    expect(neighbors(old.id)).toEqual({ prev: null, next: brief(mid) });
   });
 
   test("같은 날은 쓴 순서를 따른다", () => {
     vi.useFakeTimers({ now: new Date("2026-12-02T00:00:00.000Z") });
     const [first, second, third] = ["1", "2", "3"].map((title) => createPost(input({ title }), "a"));
-    expect(neighbors(second!.id)).toEqual({ prev: link(first!), next: link(third!) });
+    expect(neighbors(second!.id)).toEqual({ prev: brief(first!), next: brief(third!) });
+  });
+
+  test("사진, 장소, 날씨까지 준다", () => {
+    const old = createPost(input({ date: "2026-11-01", place, weather: "snow", temp: -3, blocks: [photo("a"), photo("b")] }), "a");
+    const recent = createPost(input({ date: "2026-11-02" }), "a");
+    expect(neighbors(recent.id).prev).toEqual(brief(old, "a"));
+    expect(neighbors(recent.id).prev).toMatchObject({ place: "서울숲", weather: "snow", temp: -3 });
   });
 
   test("없는 글은 둘 다 없음", () => expect(neighbors("nope")).toEqual({ prev: null, next: null }));
@@ -243,5 +251,26 @@ describe("지도 핀", () => {
     for (let i = 0; i < 13; i++) createPost(input({ place }), "a");
     expect(listPins()).toHaveLength(14);
     expect(listPins().at(-1)!.id).toBe(old.id);
+  });
+});
+
+describe("첫 화면의 목록", () => {
+  test("모든 글을 최신 날짜순, 같은 날은 나중에 쓴 글 먼저", () => {
+    const old = createPost(input({ date: "2025-11-01", boardId: daily.id }), "a");
+    const many = Array.from({ length: 13 }, () => createPost(input(), "a"));
+    expect(ids(listShelf())).toEqual([...ids(many).reverse(), old.id]);
+  });
+
+  test("사진, 제목, 날짜, 장소 이름, 날씨만 준다. 좌표, 쓴 사람, 본문은 없다", () => {
+    const post = createPost(input({ place, weather: "rain", temp: 12, blocks: [text("본문 글"), photo("a"), photo("b")], coverPhotoId: "b" }), "writer-id");
+    expect(listShelf()).toEqual([brief(post, "b")]);
+    expect(JSON.stringify(listShelf())).not.toMatch(/writer-id|본문 글|37\.5443|lat|lng|author/);
+  });
+
+  test("좌표는 핀을 켠 게시판의, 장소가 있는 글만", () => {
+    const pinned = createPost(input({ place }), "a");
+    createPost(input(), "a");
+    createPost(input({ boardId: daily.id, place }), "a");
+    expect(listSpots()).toEqual([{ id: pinned.id, lat: place.lat, lng: place.lng }]);
   });
 });
