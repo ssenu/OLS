@@ -418,9 +418,9 @@ test("폰: 로그인해서 사진 10장짜리 글을 쓰고 올려 끝까지 읽
     await field("유튜브 링크").fill("https://youtu.be/dQw4w9WgXcQ");
     await field("유튜브 링크").blur();
     await expect(field("곡 제목")).toHaveValue("시험 노래");
-    await field("시작").fill("1:05");
-    await field("끝").fill("2:10");
-    await field("끝").blur();
+    await field("시작 시간").fill("1:05");
+    await field("끝 시간").fill("2:10");
+    await field("끝 시간").blur();
   });
 
   await press("올리기");

@@ -172,6 +172,15 @@ const lastLoad = async (page: Page) => {
 const setTime = (page: Page, seconds: number) => page.evaluate((time) => void ((window as unknown as FakeWindow).__yt!.players.find((player) => player.iframe.closest(".write-player"))!.time = time), seconds);
 const fail = (page: Page, code: number) => page.evaluate((data) => (window as unknown as FakeWindow).__yt!.players.find((player) => player.iframe.closest(".write-player"))!.emit("onError", data), code);
 
+/** 막대의 손잡이. "시작", "끝" */
+const handle = (page: Page, name: string) => info(page).getByRole("slider", { name, exact: true });
+/** 막대에서 seconds초인 곳의 화면 위치 */
+const onBar = async (page: Page, seconds: number) => {
+  const { x, y, width, height } = (await info(page).locator(".cut").boundingBox())!;
+  return [x + (width * seconds) / 240, y + height / 2] as const;
+};
+const seeks = async (page: Page) => (await calls(page)).filter(({ method }) => method === "seekTo").map(({ args }) => args[0]);
+
 /** 링크를 적고 칸을 떠난다. */
 async function giveLink(page: Page, link: string) {
   await field(page, "유튜브 링크").fill(link);
@@ -247,11 +256,12 @@ test.describe("장소", () => {
   test("다른 칸의 Enter로는 올라가지 않는다", async ({ page }) => {
     const sent = countRequests(page, "/api/posts");
     await choosePlace(page);
+    await field(page, "유튜브 링크").press("Enter");
     await giveLink(page, LINK);
     await pickWeather(page, "눈");
     await field(page, "기온").press("Enter");
     await unfold(page, "place");
-    for (const name of ["제목", "장소 검색", "글에 보일 이름", "유튜브 링크", "곡 제목", "가수", "시작", "끝"]) await field(page, name).press("Enter");
+    for (const name of ["제목", "장소 검색", "글에 보일 이름", "곡 제목", "가수", "시작 시간", "끝 시간"]) await field(page, name).press("Enter");
     await expect(page).toHaveURL("/write");
     expect(sent).toHaveLength(0);
   });
@@ -674,13 +684,13 @@ test.describe("로그인이 풀린 채 찾아보면, 못 찾은 것과 다르게
     await giveLink(page, `${LINK}?t=65`);
     await expect(expired(page, "노래")).toBeVisible();
     await expect(info(page).getByText("노래 정보를 가져오지 못했어요")).toHaveCount(0);
-    await field(page, "시작").fill("1:30");
-    await field(page, "시작").blur();
+    await field(page, "시작 시간").fill("1:30");
+    await field(page, "시작 시간").blur();
     // 이 화면을 떠났다 와도 다시 확인하게, 확인하지 못한 링크로 보관한다.
     await expect.poll(async () => (await readDraft(page))?.typed?.link).toBe(LINK);
     await loginAndRetry(page, "노래");
     await expect(field(page, "곡 제목")).toHaveValue("시험 노래");
-    await expect(field(page, "시작")).toHaveValue("1:30");
+    await expect(field(page, "시작 시간")).toHaveValue("1:30");
     await publish(page).click();
     await expectPublished(page, "집에서 보낸 날");
     expect(saved()[0]!.song).toMatchObject({ videoId: VIDEO, title: "시험 노래", start: 90 });
@@ -695,14 +705,17 @@ test.describe("노래", () => {
     await openDaily(page);
   });
 
-  test("유튜브 링크를 넣으면 재생 가능 여부와 제목이 나온다. t=65면 시작이 1:05", async ({ page }) => {
+  test("링크를 붙이면 그 자리에 영상, 제목, 가수, 막대가 생긴다. 저절로 켜지지는 않고, t=65면 시작이 1:05", async ({ page }) => {
     await expect(page.locator(".write-player")).toHaveCount(0);
     await giveLink(page, `${LINK}?t=65`);
     await expect(info(page).getByText("재생할 수 있어요")).toBeVisible();
+    await expect(field(page, "유튜브 링크")).toHaveCount(0);
+    await expect(handle(page, "시작")).toHaveAttribute("aria-valuenow", "65");
+    await expect(handle(page, "끝")).toHaveAttribute("aria-valuenow", "240");
     await expect(field(page, "곡 제목")).toHaveValue("시험 노래");
     await expect(field(page, "가수")).toHaveValue("시험 가수");
-    await expect(field(page, "시작")).toHaveValue("1:05");
-    await expect(field(page, "끝")).toHaveValue("");
+    await expect(field(page, "시작 시간")).toHaveValue("1:05");
+    await expect(field(page, "끝 시간")).toHaveValue("");
 
     const frame = page.locator(".write-player iframe");
     await expect(frame).toBeVisible();
@@ -724,7 +737,7 @@ test.describe("노래", () => {
     expect(saved()[0]!.song).toEqual({ videoId: VIDEO, title: "고친 제목", artist: "시험 가수", start: 65, end: null } satisfies Song);
   });
 
-  test("붙여넣으면 칸을 떠나지 않아도 확인한다", async ({ page, browserName }) => {
+  test("붙여넣으면 칸을 떠나지 않아도 확인하고, 초점은 노래에 남는다", async ({ page, browserName }) => {
     test.skip(browserName !== "chromium", "클립보드는 Chromium에서만 시험한다");
     await title(page).fill(LINK);
     await title(page).press("Control+a");
@@ -732,11 +745,11 @@ test.describe("노래", () => {
     await field(page, "유튜브 링크").focus();
     await page.keyboard.press("Control+v");
     await expect(info(page).getByText("재생할 수 있어요")).toBeVisible();
-    await expect(field(page, "유튜브 링크")).toBeFocused();
+    await expect(info(page).getByRole("region", { name: "오늘의 노래" })).toBeFocused();
     await expect(field(page, "곡 제목")).toHaveValue("시험 노래");
   });
 
-  test("영상 링크가 아니면 까닭을 알려주고 막는다. '노래 지우기'로 푼다", async ({ page }) => {
+  test("영상 링크가 아니면 까닭을 알려주고 막는다. '노래 빼기'로 푼다", async ({ page }) => {
     const reason = info(page).getByText("유튜브 링크를 넣어 주세요");
     await field(page, "유튜브 링크").pressSequentially("youtu.be/");
     await expect(reason).toHaveCount(0);
@@ -747,8 +760,9 @@ test.describe("노래", () => {
     await giveLink(page, LINK);
     await expect(reason).toHaveCount(0);
     await expect(field(page, "곡 제목")).toHaveValue("시험 노래");
-    await button(page, "노래 지우기").click();
+    await button(page, "노래 빼기").click();
     await expect(field(page, "유튜브 링크")).toHaveValue("");
+    await expect(field(page, "유튜브 링크")).toBeFocused();
     await expect(field(page, "곡 제목")).toHaveCount(0);
     await expect(page.locator(".write-player")).toHaveCount(0);
     await publish(page).click();
@@ -756,24 +770,26 @@ test.describe("노래", () => {
     expect(saved()[0]!.song).toBeNull();
   });
 
-  test("새 링크는 앞의 노래를 바꾸고, 늦게 온 답은 그 뒤에 적은 것을 덮지 않는다", async ({ page }) => {
+  test("다른 노래로 바꾸려면 빼고 넣는다. 늦게 온 답은 그 뒤에 넣은 노래를 덮지 않는다", async ({ page }) => {
     const { reply, query } = await hold(page, "**/api/song*");
     const found = (name: string) => ({ videoId: "x", start: null, status: "ok", title: name, artist: `${name} 가수` });
     await giveLink(page, "https://youtu.be/AAAAAAAAAAA");
     await expect(info(page).getByText("노래를 확인하는 중이에요").first()).toBeVisible();
     await expect(publish(page)).toBeDisabled();
+    await button(page, "노래 빼기").click();
     await giveLink(page, "https://youtu.be/BBBBBBBBBBB?t=5");
     await reply(1, found("둘째"));
     expect(query(1).get("url")).toBe("https://youtu.be/BBBBBBBBBBB?t=5");
     await expect(field(page, "곡 제목")).toHaveValue("둘째");
     await reply(0, found("첫째"));
     await expect(field(page, "곡 제목")).toHaveValue("둘째");
-    await expect(field(page, "시작")).toHaveValue("0:05");
+    await expect(field(page, "시작 시간")).toHaveValue("0:05");
 
     // 답을 기다리는 동안 적은 제목은 남고, 비어 있는 가수만 채운다.
+    await button(page, "노래 빼기").click();
     await giveLink(page, "https://youtu.be/CCCCCCCCCCC");
     await expect(field(page, "곡 제목")).toHaveValue("");
-    await expect(field(page, "시작")).toHaveValue("");
+    await expect(field(page, "시작 시간")).toHaveValue("");
     await field(page, "곡 제목").fill("내가 적은 제목");
     await reply(2, found("셋째"));
     await expect(field(page, "가수")).toHaveValue("셋째 가수");
@@ -781,50 +797,109 @@ test.describe("노래", () => {
     await expect(publish(page)).toBeEnabled();
   });
 
-  test("'여기부터', '여기까지'가 지금 위치를 적고, '구간 들어보기'가 그 구간을 튼다", async ({ page }) => {
+  test("손잡이를 끌거나, '여기부터'와 '여기까지'를 누르거나, 시간을 적으면 같은 구간이 된다", async ({ page }) => {
     await giveLink(page, LINK);
-    await button(page, "전체 듣기").click();
+    const range = async (start: string, end: string) => {
+      await expect(field(page, "시작 시간")).toHaveValue(start);
+      await expect(field(page, "끝 시간")).toHaveValue(end);
+      const seconds = (clock: string, none: number) => (clock ? clock.split(":").reduce((sum, part) => sum * 60 + Number(part), 0) : none);
+      await expect(handle(page, "시작")).toHaveAttribute("aria-valuenow", String(seconds(start, 0)));
+      await expect(handle(page, "끝")).toHaveAttribute("aria-valuenow", String(seconds(end, 240)));
+    };
+    await range("", "");
+    await expect(button(page, "여기부터")).toBeDisabled();
+    await button(page, "구간 들어보기").click();
     await expect(button(page, "일시정지")).toBeVisible();
     await setTime(page, 65.8);
     await button(page, "여기부터").click();
-    await expect(field(page, "시작")).toHaveValue("1:05");
     await setTime(page, 108.2);
     await button(page, "여기까지").click();
-    await expect(field(page, "끝")).toHaveValue("1:48");
+    await range("1:05", "1:48");
+    // 새 끝을 바로 따라서 처음으로 돌아간다.
+    await expect.poll(async () => (await seeks(page)).at(-1)).toBe(65);
 
+    const slide = async (name: string, to: number) => {
+      const box = (await handle(page, name).boundingBox())!;
+      const now = Number(await handle(page, name).getAttribute("aria-valuenow"));
+      const [x, y] = await onBar(page, now);
+      expect(x).toBeGreaterThan(box.x);
+      expect(x).toBeLessThan(box.x + box.width);
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(...(await onBar(page, to)), { steps: 4 });
+      await page.mouse.up();
+    };
+    await slide("시작", 120);
+    // 10초보다 좁아지지 않는다. 붙어 있어도 하나씩 잡힌다.
+    await range("1:38", "1:48");
+    await slide("끝", 300);
+    await slide("시작", -50);
+    await range("", "");
+
+    await field(page, "시작 시간").fill("65");
+    await field(page, "끝 시간").fill("1:48");
+    await field(page, "끝 시간").blur();
+    await range("1:05", "1:48");
+    await publish(page).click();
+    await expectPublished(page, "집에서 보낸 날");
+    expect(saved()[0]!.song).toMatchObject({ start: 65, end: 108 });
+  });
+
+  test("손잡이는 화살표로 1초, Page Up과 Page Down으로 10초", async ({ page }) => {
+    await giveLink(page, `${LINK}?t=65`);
+    await expect(handle(page, "시작")).toBeEnabled();
+    const press = async (name: string, key: string, seconds: number, text: string) => {
+      await handle(page, name).press(key);
+      await expect(handle(page, name)).toHaveAttribute("aria-valuenow", String(seconds));
+      await expect(handle(page, name)).toHaveAttribute("aria-valuetext", text);
+    };
+    await press("시작", "ArrowRight", 66, "1:06");
+    await press("시작", "ArrowDown", 65, "1:05");
+    await press("시작", "PageUp", 75, "1:15");
+    await press("시작", "PageDown", 65, "1:05");
+    await press("끝", "PageDown", 230, "3:50");
+    await press("끝", "ArrowLeft", 229, "3:49");
+    await press("끝", "Home", 75, "1:15");
+    await press("끝", "End", 240, "4:00");
+    await press("시작", "Home", 0, "0:00");
+  });
+
+  test("길이를 아직 모르면 손잡이는 못 쓰고 시간 칸은 쓸 수 있다. 알게 되면 쓸 수 있다", async ({ page }) => {
+    await page.addInitScript(() => void ((window as unknown as { __yt: object }).__yt = { duration: 0 }));
+    await page.reload();
+    await expect(title(page)).toBeVisible();
+    await giveLink(page, LINK);
+    await expect(info(page).getByText("재생할 수 있어요")).toBeVisible();
+    await expect(handle(page, "시작")).toBeDisabled();
+    await expect(handle(page, "끝")).toBeDisabled();
+    await field(page, "시작 시간").fill("1:05");
+    await button(page, "구간 들어보기").click();
+    await expect.poll(() => lastLoad(page)).toEqual(["loadVideoById", VIDEO, 65]);
+    await page.evaluate(() => void ((window as unknown as { __yt: { duration: number } }).__yt.duration = 240));
+    await expect(handle(page, "시작")).toBeEnabled();
+    await expect(handle(page, "시작")).toHaveAttribute("aria-valuenow", "65");
+  });
+
+  test("'구간 들어보기'는 글에서처럼 커지고, 끝에서 작아지고, 처음으로 돌아간다", async ({ page }) => {
+    await giveLink(page, `${LINK}?t=65`);
+    await field(page, "끝 시간").fill("1:48");
     await button(page, "구간 들어보기").click();
     await expect.poll(() => lastLoad(page)).toEqual(["loadVideoById", VIDEO, 65]);
     await expect.poll(() => preview(page, (player) => player.volume)).toBe(60);
-    // 끝에 가까워지면 줄어들고, 끝에서는 시작 지점으로 돌아간다.
     await setTime(page, 106.7);
     await expect.poll(() => preview(page, (player) => player.volume)).toBeLessThan(30);
     await setTime(page, 108);
-    await expect.poll(async () => (await calls(page)).findLast(({ method }) => method === "seekTo")?.args[0]).toBe(65);
+    await expect.poll(async () => (await seeks(page)).at(-1)).toBe(65);
     await expect.poll(() => preview(page, (player) => player.volume)).toBe(60);
-  });
-
-  test("구간을 정한 뒤에도 끝 지점을 지나서까지 듣고, 거기를 새 끝으로 정할 수 있다", async ({ page }) => {
-    await giveLink(page, `${LINK}?t=65`);
-    await field(page, "끝").fill("1:48");
+    // 듣는 곳보다 뒤로 시작을 옮기면 거기로 옮겨 간다.
+    await handle(page, "시작").press("PageUp");
+    await expect.poll(async () => (await seeks(page)).at(-1)).toBe(75);
+    // 멈췄다가 다시 누르면 듣던 곳에서 이어진다.
+    await setTime(page, 90);
+    await button(page, "일시정지").click();
     await button(page, "구간 들어보기").click();
-    await expect.poll(() => preview(page, (player) => player.volume)).toBe(60);
-    await button(page, "전체 듣기").click();
-    await setTime(page, 140.4);
-    // 돌아가는지 보는 간격보다 오래
-    await page.waitForTimeout(700);
-    expect((await calls(page)).map(({ method }) => method)).not.toContain("seekTo");
-    expect(await preview(page, (player) => [player.state, player.time])).toEqual([1, 140.4]);
-    await button(page, "여기까지").click();
-    await expect(field(page, "끝")).toHaveValue("2:20");
-
-    // 구간을 듣는 중에 정한 끝은 바로 따른다. 듣던 노래가 줄어든 뒤에 구간의 처음부터 다시 켜진다.
-    await button(page, "구간 들어보기").click();
-    await expect.poll(async () => (await calls(page)).filter(({ method }) => method === "loadVideoById").length).toBe(2);
-    await expect.poll(() => preview(page, (player) => player.volume)).toBe(60);
-    await setTime(page, 100);
-    await button(page, "여기까지").click();
-    await expect(field(page, "끝")).toHaveValue("1:40");
-    await expect.poll(async () => (await calls(page)).findLast(({ method }) => method === "seekTo")?.args[0]).toBe(65);
+    await expect(button(page, "일시정지")).toBeVisible();
+    expect(await preview(page, (player) => player.time)).toBe(90);
   });
 
   test("10초보다 짧은 구간, 끝이 시작보다 앞이면 이유를 알려주고 못 올린다", async ({ page }) => {
@@ -836,21 +911,33 @@ test.describe("노래", () => {
       ["0:40", "끝은 시작보다 뒤여야 해요"],
       ["1:4x", "시간은 1:05처럼 적어 주세요"],
     ] as const) {
-      await field(page, "끝").fill(end);
-      await field(page, "끝").blur();
+      await field(page, "끝 시간").fill(end);
+      await field(page, "끝 시간").blur();
       await expect(info(page).getByText(reason)).toBeVisible();
-      await expect(field(page, "끝")).toHaveAccessibleDescription(reason);
+      await expect(field(page, "끝 시간")).toHaveAccessibleDescription(reason);
       await expect(button(page, "구간 들어보기")).toBeDisabled();
       await publish(page).click();
-      await expect(field(page, "끝")).toBeFocused();
+      await expect(field(page, "끝 시간")).toBeFocused();
     }
     expect(sent).toHaveLength(0);
-    await field(page, "끝").fill("75");
-    await field(page, "끝").blur();
-    await expect(field(page, "끝")).toHaveValue("1:15");
+    await field(page, "끝 시간").fill("75");
+    await field(page, "끝 시간").blur();
+    await expect(field(page, "끝 시간")).toHaveValue("1:15");
     await publish(page).click();
     await expectPublished(page, "집에서 보낸 날");
     expect(saved()[0]!.song).toMatchObject({ start: 65, end: 75 });
+  });
+
+  test("예전 화면에서 노래를 두고 적다 만 링크는 버려서, 올리기를 막지 않는다", async ({ page }) => {
+    await expect.poll(async () => (await readDraft(page))?.input.title).toBe("집에서 보낸 날");
+    const song = { videoId: VIDEO, title: "내 노래", artist: "", start: null, end: null };
+    await page.evaluate((draft) => localStorage.setItem("ols-draft:new", draft), JSON.stringify(draftOf({ title: "쓰던 글", song }, { typed: { link: "youtu.be/" } })));
+    await page.evaluate(() => location.reload());
+    await expect(field(page, "곡 제목")).toHaveValue("내 노래");
+    await pickBoard(page, "일상");
+    await publish(page).click();
+    await expectPublished(page, "쓰던 글");
+    expect(saved()[0]!.song).toEqual(song);
   });
 
   test("확인하기 전에 떠났던 링크는 이어 쓸 때 확인한다", async ({ page }) => {
@@ -860,7 +947,7 @@ test.describe("노래", () => {
     await page.evaluate(() => location.reload());
     await expect(title(page)).toHaveValue("쓰던 글");
     await expect(field(page, "곡 제목")).toHaveValue("시험 노래");
-    await expect(field(page, "시작")).toHaveValue("1:05");
+    await expect(field(page, "시작 시간")).toHaveValue("1:05");
   });
 
   const READERS = "이대로 올리면 읽는 사람에게는 곡 제목과 유튜브 링크만 보여요.";
@@ -873,7 +960,7 @@ test.describe("노래", () => {
     await expect(info(page).getByText(READERS)).toBeVisible();
     await expect(page.locator(".write-player")).toHaveCount(0);
     await expect(publish(page)).toBeEnabled();
-    await button(page, "노래 지우기").click();
+    await button(page, "노래 빼기").click();
     await publish(page).click();
     await expectPublished(page, "집에서 보낸 날");
     expect(saved()[0]!.song).toBeNull();
@@ -888,7 +975,7 @@ test.describe("노래", () => {
     test(`플레이어가 ${code}번 오류를 내면 까닭을 알려주고, 노래와 함께 올릴 수 있다`, async ({ page }) => {
       await giveLink(page, LINK);
       await expect(info(page).getByText("재생할 수 있어요")).toBeVisible();
-      await button(page, "전체 듣기").click();
+      await button(page, "구간 들어보기").click();
       await fail(page, code);
       await expect(info(page).getByText(reason)).toBeVisible();
       await expect(info(page).getByText(READERS)).toBeVisible();
@@ -908,8 +995,9 @@ test.describe("노래", () => {
     await giveLink(page, LINK);
     await expect(info(page).getByText("노래 정보를 가져오지 못했어요. 곡 제목과 가수를 직접 적어 주세요")).toBeVisible();
     await expect(info(page).getByText("지금은 들어볼 수 없어요. 시간은 직접 적을 수 있어요")).toBeVisible();
+    await expect(info(page).locator(".cut")).toHaveCount(0);
     await field(page, "곡 제목").fill("밤편지");
-    await field(page, "시작").fill("0:30");
+    await field(page, "시작 시간").fill("0:30");
     await publish(page).click();
     await expect(page).toHaveURL(/\/post\//);
     expect(saved()[0]!.song).toEqual({ videoId: VIDEO, title: "밤편지", artist: "", start: 30, end: null });
@@ -917,7 +1005,7 @@ test.describe("노래", () => {
 
   test("다른 탭으로 가면 미리듣기가 멈추고, 돌아오면 이어진다", async ({ page }) => {
     await giveLink(page, LINK);
-    await button(page, "전체 듣기").click();
+    await button(page, "구간 들어보기").click();
     await expect.poll(() => preview(page, (player) => player.state)).toBe(1);
     const setHidden = (hidden: boolean) =>
       page.evaluate((value) => {
@@ -932,9 +1020,9 @@ test.describe("노래", () => {
 
   test("미리듣기에서 멈춘 것은 글 화면에 남지 않아서, 올린 글의 노래가 바로 켜진다", async ({ page }) => {
     await giveLink(page, LINK);
-    await button(page, "전체 듣기").click();
+    await button(page, "구간 들어보기").click();
     await button(page, "일시정지").click();
-    await expect(button(page, "전체 듣기")).toBeVisible();
+    await expect(button(page, "구간 들어보기")).toBeVisible();
     expect(await page.evaluate(() => sessionStorage.getItem("ols-music"))).toBeNull();
     await publish(page).click();
     await expectPublished(page, "집에서 보낸 날");
@@ -1370,9 +1458,9 @@ test.describe("고치기", () => {
     await expectDate(page, "2026-12-01");
     await expect(sky(page)).toHaveText("눈 -2°");
     await expect(opener(page, "place")).toHaveText("서울숲");
-    await expect(field(page, "유튜브 링크")).toHaveValue(`https://youtu.be/${VIDEO}`);
+    await expect.poll(() => lastLoad(page)).toEqual(["cueVideoById", VIDEO, 5]);
     await expect(field(page, "곡 제목")).toHaveValue("눈사람");
-    await expect(field(page, "끝")).toHaveValue("1:05");
+    await expect(field(page, "끝 시간")).toHaveValue("1:05");
     await expect(page.getByRole("link", { name: "나가기" })).toHaveAttribute("href", `/post/${id}`);
 
     await title(page).fill("저녁 먹고 걸은 날");
@@ -1649,7 +1737,7 @@ test("다 채운 글쓰기도 360px에서 넘치지 않고, 글자는 16px, 누�
   const long = "가나다라마바사".repeat(12);
   await plantDraft(
     page,
-    draftOf({ title: "폰에서", blocks: [{ id: "1", type: "pair", photoIds: photos }], song: { videoId: VIDEO, title: long, artist: long, start: 100, end: 65 } }, { typed: { link: "링크가 아닌 글자" } }),
+    draftOf({ title: "폰에서", blocks: [{ id: "1", type: "pair", photoIds: photos }], song: { videoId: VIDEO, title: long, artist: long, start: 100, end: 65 } }, { typed: { temp: "추움" } }),
   );
   await open(page);
 
@@ -1692,11 +1780,10 @@ test("다 채운 글쓰기도 360px에서 넘치지 않고, 글자는 16px, 누�
   await check();
   await page.keyboard.press("Escape");
 
-  await field(page, "유튜브 링크").fill(LINK);
-  await field(page, "끝").fill("3:00");
+  await field(page, "끝 시간").fill("3:00");
   await page.route("**/api/posts", (route) => route.fulfill({ status: 401, json: { error: "로그인해 주세요." } }));
   await pickBoard(page, "일상");
-  await field(page, "끝").blur();
+  await field(page, "끝 시간").blur();
   await expect(publish(page)).toBeEnabled();
   await publish(page).click();
   await expect(info(page).getByRole("alert")).toBeVisible();

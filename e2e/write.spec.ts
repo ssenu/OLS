@@ -451,6 +451,7 @@ test.describe("조각 다루기", () => {
 
   test("조각을 끌어서, ↑↓ 버튼으로 옮긴다", async ({ page }) => {
     await writeTexts(page, "하나", "둘", "셋");
+    await block(page, 2).evaluate((el) => el.scrollIntoView({ block: "center" }));
     const from = (await grip(block(page, 1)).boundingBox())!;
     const target = (await block(page, 3).boundingBox())!;
     const x = from.x + from.width / 2;
@@ -467,6 +468,8 @@ test.describe("조각 다루기", () => {
 
     const up = (position: number) => block(page, position).getByRole("button", { name: "위로 옮기기" });
     const down = (position: number) => block(page, position).getByRole("button", { name: "아래로 옮기기" });
+    // dnd-kit은 끌고 놓은 뒤 0.05초 동안의 클릭을 버린다. 놓으면서 생기는 클릭을 막으려는 것이다.
+    await page.waitForTimeout(100);
     await up(3).click();
     await expectContents(page, "둘", "하나", "셋");
     await expect(up(2)).toBeFocused();
@@ -540,8 +543,10 @@ test.describe("조각 다루기", () => {
     await expect(dragged).toHaveCount(0);
     await expectContents(page, "작은 조각", "키 큰 조각\n2\n3\n4\n5\n6\n7\n8");
 
+    // 놓은 조각이 다 보이게 화면이 조금 움직였을 수 있다.
     const above = (await block(page, 1).boundingBox())!;
-    await page.mouse.move(x, y);
+    const again = (await grip(block(page, 2)).boundingBox())!;
+    await page.mouse.move(x, again.y + again.height / 2);
     await page.mouse.down();
     await page.mouse.move(x, above.y + above.height / 2, { steps: 5 });
     await expect(place(1)).toBeAttached();
@@ -1488,7 +1493,7 @@ test("360px에서 옆으로 넘치지 않고, 손가락으로 누를 만큼 크�
 
 /* ---------- 틀 ---------- */
 
-test("글 화면과 같은 자리: 날짜, 제목, 본문의 왼쪽과 폭이 같은 글을 읽을 때와 1px 안", async ({ page }) => {
+test("글 화면과 같은 자리: 날짜, 제목, 본문의 왼쪽과 폭이 같은 글을 읽을 때와 1px 안", async ({ page }, info) => {
   const { savePost } = await writer(page);
   const id = await savePost({ title: "겨울 바다에서 노을 보기", weather: "clear", temp: 2, song: null, blocks: [{ id: "t", type: "text", runs: [{ text: "바다를 봤다." }] }] });
   const measure = (selectors: string[]) => page.evaluate((list) => list.map((one) => { const { x, y, width } = document.querySelector(one)!.getBoundingClientRect(); return { x, y, width }; }), selectors);
@@ -1503,8 +1508,8 @@ test("글 화면과 같은 자리: 날짜, 제목, 본문의 왼쪽과 폭이 �
     // 장소는 앞의 ▾만큼 오른쪽으로 밀린다.
     if (i !== 2) near(x, reading[i]!.x);
     if (i !== 2) near(width, reading[i]!.width);
-    // 본문 위에는 노래 칸이 있다.
-    if (i < 4) near(y, reading[i]!.y);
+    // 본문 위에는, PC에서는 제목 위에도 노래 칸이 있다.
+    if (i < (info.project.name === "phone" ? 4 : 3)) near(y, reading[i]!.y);
   }
 });
 

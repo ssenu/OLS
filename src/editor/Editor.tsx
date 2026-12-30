@@ -19,7 +19,7 @@ import { PlacePanel } from "./PlacePanel";
 import type { InfoField, Reasons } from "./post-info";
 import { attachPhotos, publishProblems, startPost, titleProblem, type EditedPost, type PostState } from "./post-state";
 import { SkyPanel } from "./SkyPanel";
-import { SongPicker } from "./SongPicker";
+import { SongEditor } from "./SongEditor";
 import { today } from "./today";
 import { createUploader, sendPhoto } from "./upload";
 import type { ChangePost } from "./use-block-actions";
@@ -273,9 +273,7 @@ function Desk({ start, savedAt, revived, restarted, draftKey, stored, boards, da
         {open === "place" && <PlacePanel post={post} change={change} reasons={shown} required={board !== undefined && needsPlace(board, stored)} onClose={shut} />}
         {open === "sky" && <SkyPanel post={post} change={change} reasons={shown} lookup={weather} onClose={shut} />}
 
-        <div className="info write-song">
-          <SongPicker post={post} change={change} reasons={shown} lookup={song} />
-        </div>
+        <SongEditor post={post} change={change} reasons={shown} lookup={song} />
 
         <h1 className="name" data-title={post.title} data-long={isLongTitle(post.title) || undefined}>
           <textarea

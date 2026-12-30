@@ -627,6 +627,7 @@ test("로그인했을 때만 수정, 삭제가 보인다. 삭제는 한 번 더 
 test("지우는 동안에는 확인 창을 닫을 수 없고, 못 지우면 그 이유가 보인다", async ({ page }) => {
   const { savePost } = await writer(page);
   const id = await savePost({ title: "지울 글" });
+  await savePost({ title: "남는 글" });
   await openFromHome(page, "지울 글");
   await shell(page).getByRole("button", { name: "삭제" }).click();
   const dialog = page.getByRole("dialog");
@@ -660,6 +661,8 @@ test("지우는 동안에는 확인 창을 닫을 수 없고, 못 지우면 그 
 test("지우라고 했는데 답이 오지 않으면, 기다리다 알려주고 창을 놓아준다", async ({ page }) => {
   const { savePost } = await writer(page);
   const id = await savePost({ title: "지울 글" });
+  // 그해에 글이 하나도 남지 않으면 주소가 다른 해로 바뀐다.
+  await savePost({ title: "남는 글" });
   await page.clock.install();
   await openFromHome(page, "지울 글");
   await page.route(`**/api/posts/${id}`, () => {});

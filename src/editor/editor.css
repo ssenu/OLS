@@ -280,7 +280,7 @@ html:has(.write) {
   order: 1;
 }
 
-.write .col > .write-song {
+.write .col > :is(.song, .vid) {
   order: 2;
 }
 
@@ -694,6 +694,235 @@ html:has(.write) {
 
 .info-credits a:is(:hover, :focus-visible) {
   text-decoration: underline;
+}
+
+/* ---------- 노래 ---------- */
+
+.write .col > .song {
+  align-self: stretch;
+  margin: 0 0 14px;
+}
+
+.write .song:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 6px;
+}
+
+.write .song .link {
+  min-height: 44px;
+  border-bottom: 4px solid var(--ink);
+  font-size: 16px;
+}
+
+.write .song :is(.link, .cut-times input, .tune input):focus {
+  background: var(--wash);
+}
+
+.write .sub {
+  margin: 8px 0 0;
+  color: var(--soft);
+  font-size: 13.5px;
+}
+
+.write .tune {
+  display: flex;
+  gap: 10px;
+  overflow: visible;
+}
+
+.write .tune input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  border-bottom: 2px solid var(--faint);
+  color: var(--soft);
+  font-size: 17px;
+  text-overflow: ellipsis;
+}
+
+.write .tune input:first-child {
+  flex: 1.5;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.write .tune input:focus {
+  border-color: var(--ink);
+}
+
+.write .run {
+  gap: 18px;
+  margin: 4px 10px 0 -12px;
+}
+
+/* 곡 전체의 막대. 검은 곳이 들려줄 구간이다. */
+.cut {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+}
+
+.cut::before,
+.cut > i {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 6px;
+  margin-top: -3px;
+  background: var(--faint);
+}
+
+.cut > i {
+  right: calc((1 - var(--to)) * 100%);
+  left: calc(var(--from) * 100%);
+  background: var(--ink);
+}
+
+.cut[data-off] > i {
+  display: none;
+}
+
+/* 지금 듣는 곳 */
+.cut > u {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--at) * 100%);
+  width: 4px;
+  height: 16px;
+  margin: -8px 0 0 -2px;
+  background: var(--paper);
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+/* 누르는 곳은 구간의 바깥쪽으로 넓다. 두 손잡이가 붙어 있어도 하나씩 잡힌다. */
+.write .cut button {
+  --bar: 26px;
+  position: absolute;
+  top: 0;
+  left: calc(var(--from) * 100% - var(--bar) - 4px);
+  width: 44px;
+  height: 44px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.write .cut button[data-end="end"] {
+  --bar: 10px;
+  left: calc(var(--to) * 100% - var(--bar) - 4px);
+}
+
+.cut button::after {
+  content: "";
+  position: absolute;
+  top: 9px;
+  left: var(--bar);
+  width: 8px;
+  height: 26px;
+  background: var(--ink);
+}
+
+.write .cut button:focus-visible {
+  outline: none;
+}
+
+.cut button:focus-visible::after {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.cut-times {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.cut-times span {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.cut-times span:last-child {
+  flex-direction: row-reverse;
+}
+
+.write .cut-times input {
+  width: 66px;
+  min-height: 44px;
+  border-bottom: 2px solid var(--faint);
+  font: 600 16px Outfit, sans-serif;
+}
+
+.write .cut-times input:focus {
+  border-color: var(--ink);
+}
+
+.write .cut-times span:last-child input {
+  text-align: right;
+}
+
+.cut-times button {
+  min-height: 44px;
+  color: var(--soft);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.cut-times button:hover:enabled {
+  color: var(--ink);
+}
+
+.song-foot {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.song-foot button {
+  flex: none;
+  min-height: 44px;
+  font-size: 13.5px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.write .song-foot :is(.sub, .miss) {
+  margin: 0;
+}
+
+.write .song-foot .miss + .sub {
+  margin-top: 6px;
+}
+
+.write .vid {
+  position: relative;
+  flex: none;
+}
+
+/* 유튜브의 규칙: 200×200보다 작게 하거나 위에 무엇을 얹지 않는다. */
+.write .vid iframe {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.write .vid.empty {
+  display: none;
+  place-content: center;
+  border: 4px dashed var(--faint);
+  color: var(--soft);
+  background: none;
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
 }
 
 /* ---------- 제목 ---------- */
@@ -1354,8 +1583,22 @@ html:has(.write) {
     margin: 0 auto;
   }
 
-  .write .col > * {
-    order: 0;
+  /* 노래와 영상이 글 화면에서처럼 날짜의 아래와 오른쪽에 놓인다. 펼친 칸은 그 아래, 제목 위에 온 폭으로 선다. */
+  .write .col {
+    display: grid;
+  }
+
+  .write .col > :is(.name, .body) {
+    grid-row: auto;
+  }
+
+  .write .col > .song {
+    align-self: end;
+    margin: 16px 0 0;
+  }
+
+  .write .vid.empty {
+    display: grid;
   }
 
   .write .col > .where {
