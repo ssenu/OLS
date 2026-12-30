@@ -236,7 +236,7 @@ test.describe("글 조각", () => {
     await expect.poll(async () => (await keptRuns(page)).length).toBe(1);
     const id = await savePost({ blocks: await keptBlocks(page) });
     await page.goto(`/post/${id}`);
-    expect(await page.locator(".post-text").evaluate(lines)).toBe(4);
+    expect(await page.locator(".post .text").evaluate(lines)).toBe(4);
   });
 
   test("굵게는 단추와 Ctrl+B로. 기울임과 밑줄은 아무 일도 하지 않는다", async ({ page }) => {

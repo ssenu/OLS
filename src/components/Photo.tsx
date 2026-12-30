@@ -12,13 +12,14 @@ export function Photo({ id, width, height, caption }: { id: string; width: numbe
   const alt = caption || "사진";
   return (
     <>
-      <button type="button" className="post-photo" onClick={() => setLarge(true)}>
+      <button type="button" className="pic" onClick={() => setLarge(true)}>
         <img loading="lazy" src={src} width={width} height={height} alt={alt} />
       </button>
       {large && (
-        <Modal className="photo-view" aria-label={alt} onClick={(event) => event.currentTarget.close()} onClose={() => setLarge(false)}>
-          <CloseButton />
+        <Modal className="photo-view" aria-label={alt} focusSelf onClick={(event) => event.currentTarget.close()} onClose={() => setLarge(false)}>
           <img src={src} width={width} height={height} alt="" />
+          {caption && <p>{caption}</p>}
+          <CloseButton />
         </Modal>
       )}
     </>

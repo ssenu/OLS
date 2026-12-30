@@ -427,7 +427,7 @@ test("폰: 로그인해서 사진 10장짜리 글을 쓰고 올려 끝까지 읽
   /** 글을 맨 위에서 맨 아래까지 내려 읽으며, 보이는 순서대로 글과 사진(높이)을 적는다. */
   const read = async () => {
     const seen: (string | number)[] = [];
-    for (const part of await shell(page).locator(".post-text, .post-photo img").all()) {
+    for (const part of await shell(page).locator(".body .text, .body img").all()) {
       await part.scrollIntoViewIfNeeded();
       if (await part.evaluate((el) => el.tagName !== "IMG")) {
         seen.push((await part.innerText()).trim());
@@ -442,7 +442,7 @@ test("폰: 로그인해서 사진 10장짜리 글을 쓰고 올려 끝까지 읽
   const rest = [...heights.slice(0, 3), "점심은 국수였다.", ...heights.slice(3, 7), "해가 질 때까지 걸었다.", ...heights.slice(7)];
 
   await test.step("끝까지 읽는다", async () => {
-    await expect(shell(page).locator(".post-chips")).toContainText(/서울숲.*비 12°/s);
+    await expect(shell(page).locator(".where")).toContainText(/서울숲.*비 12°/s);
     // 노래는 정한 곳(1:05)부터 저절로 켜진다. 서서히 커지고 되풀이되는 것은 music.spec.ts가 본다.
     await expect(shell(page).locator("iframe")).toBeVisible();
     const loads = () => page.evaluate(() => (window as unknown as { __yt: { calls: { method: string; args: unknown[] }[] } }).__yt.calls.filter(({ method }) => method === "loadVideoById"));
@@ -475,7 +475,7 @@ test("폰: 로그인해서 사진 10장짜리 글을 쓰고 올려 끝까지 읽
   });
 
   await test.step("지우면 글도 사진도 없다", async () => {
-    const photo = (await shell(page).locator(".post-photo img").first().getAttribute("src"))!;
+    const photo = (await shell(page).locator(".body img").first().getAttribute("src"))!;
     await shell(page).getByRole("button", { name: "삭제" }).tap();
     await page.getByRole("dialog").getByRole("button", { name: "삭제" }).tap();
     await expect(shell(page)).toBeHidden();

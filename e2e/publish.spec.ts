@@ -219,7 +219,7 @@ test.describe("장소", () => {
     await field(page, "장소 이름").fill("서울숲 호숫가");
     await publish(page).click();
     await expectPublished(page, "서울숲 산책");
-    await expect(post(page).locator(".post-chips")).toContainText("서울숲 호숫가");
+    await expect(post(page).locator(".where")).toContainText("서울숲 호숫가");
     expect(savedPlace()).toEqual({ ...dragged, name: "서울숲 호숫가" });
   });
 
@@ -415,7 +415,7 @@ test.describe("날씨", () => {
     await expectSky(page, "snow", "night");
     await publish(page).click();
     await expectPublished(page, "비 오는 날");
-    await expect(post(page).locator(".post-chips")).toContainText("눈 -3° · 밤");
+    await expect(post(page).locator(".where")).toContainText("눈 -3°");
   });
 
   test("잇달아 바꾸면 마지막 것만 찾고, 늦게 온 앞의 답은 버린다", async ({ page }) => {
@@ -582,10 +582,10 @@ test.describe("날씨", () => {
     await expect(temp).toHaveValue("-7");
     await publish(page).click();
     await expectPublished(page, "집에서 보낸 날");
-    await expect(post(page).locator(".post-chips")).toContainText("눈 -7° · 낮");
+    await expect(post(page).locator(".where")).toContainText("눈 -7°");
   });
 
-  test("날씨 '없음'을 고르면 날씨 칩이 없고 맑은 하늘이다", async ({ page }) => {
+  test("날씨 '없음'을 고르면 글에 날씨가 없고 맑은 하늘이다", async ({ page }) => {
     await open(page);
     await title(page).fill("날씨는 비밀");
     await choosePlace(page);
@@ -595,7 +595,7 @@ test.describe("날씨", () => {
     await expect(field(page, "기온")).toHaveValue("");
     await publish(page).click();
     await expectPublished(page, "날씨는 비밀");
-    await expect(post(page).locator(".post-chips .ols-chip")).toHaveCount(2);
+    await expect(post(page).locator(".where > *")).toHaveCount(2);
     expect(saved()[0]).toMatchObject({ weather: null, temp: null });
   });
 });

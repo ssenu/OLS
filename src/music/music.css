@@ -1,62 +1,80 @@
-/* 글의 "오늘의 노래" 칸, 그 위에 놓이는 유튜브 화면, 작은 조작 바. */
+/* 글의 "오늘의 노래"와 재생 위치 막대, 유튜브 화면, 작은 조작 바. 노래와 영상의 자리는 post.css가 정한다. */
 
-/* ---------- 노래 칸 ---------- */
+/* ---------- 노래 ---------- */
 
-/* --chip 위에는 --card-fg만 쓴다. 더 옅은 글자는 대비가 모자란다. */
-.song-box {
-  display: flex;
-  gap: 18px;
-  align-items: center;
-  margin: 0 0 26px;
-  padding: 12px;
-  border: 1px solid var(--card-bd);
-  border-radius: 18px;
+.song {
   outline: none;
-  background: var(--chip);
 }
 
-/* 유튜브 화면은 200×200보다 작으면 안 된다. */
-.song-slot,
-.song-player {
-  width: 200px;
-  height: 200px;
-  border-radius: 12px;
+.tune {
+  margin: 0;
+  overflow: hidden;
+  font-size: 14px;
+  letter-spacing: -0.03em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.song-slot {
-  flex-shrink: 0;
-  background: rgba(0, 0, 0, 0.28);
+.tune span {
+  margin-left: 6px;
+  color: var(--soft);
 }
 
-.song-info {
+/* 재생할 수 없으면 제목과 링크만 */
+.song > a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.run {
   display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  line-height: 1.5;
-}
-
-.song-box small {
-  display: inline-flex;
-  gap: 5px;
   align-items: center;
-  font-size: 11px;
+  margin: -3px 0 -11px -12px;
 }
 
-.song-box b {
-  font-size: 17px;
+.key {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 12px;
+  border: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  cursor: pointer;
 }
 
-.song-info > span {
-  font-size: 12.5px;
+.key svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 5;
 }
 
-.song-controls {
+/* 브라우저가 소리를 막았을 때의 "노래 켜기". 아직 켜지지 않아서 옮길 위치도 없다. */
+.key[data-wide] {
   display: flex;
   gap: 8px;
-  align-self: stretch;
-  margin-top: 12px;
+  align-items: center;
+  width: auto;
+  margin: 6px 0 11px 12px;
+  padding: 0 16px 0 12px;
+  color: var(--paper);
+  background: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.key[data-wide] svg {
+  width: 16px;
+  height: 16px;
+}
+
+.key[data-wide] + .line {
+  display: none;
 }
 
 /* ---------- 재생 위치 막대 ---------- */
@@ -83,7 +101,8 @@
   background: var(--faint);
 }
 
-.line i {
+.line i,
+.mini > i {
   background: var(--ink);
   transform: scaleX(var(--at, 0));
   transform-origin: left;
@@ -104,96 +123,21 @@
   pointer-events: none;
 }
 
-.song-button {
-  display: inline-flex;
-  flex-shrink: 0;
-  gap: 6px;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-  border: 1px solid var(--card-bd);
-  border-radius: 999px;
-  color: inherit;
-  background: var(--chip);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.song-button .ols-wx {
-  width: 18px;
-  height: 18px;
-}
-
-.song-button[data-wide] {
-  width: auto;
-  padding: 0 18px 0 13px;
-  border-color: currentColor;
-}
-
-/* 재생할 수 없으면 제목과 링크만 */
-.song-box[data-error] {
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  justify-content: space-between;
-  padding: 14px 18px;
-}
-
-.song-box[data-error] b {
-  min-width: 0;
-}
-
-.song-box a {
-  padding: 6px 0;
-  color: inherit;
-  font-size: 13px;
-}
-
-.song-eq {
-  display: inline-flex;
-  flex-shrink: 0;
-  gap: 2px;
-  align-items: flex-end;
-  height: 11px;
-}
-
-.song-eq i {
-  width: 2.5px;
-  height: 11px;
-  border-radius: 1px;
-  background: currentColor;
-  transform-origin: bottom;
-  animation: song-eq 1s ease-in-out infinite;
-}
-
-.song-eq i:nth-child(2) {
-  animation-delay: 0.2s;
-}
-.song-eq i:nth-child(3) {
-  animation-delay: 0.45s;
-}
-
-@keyframes song-eq {
-  0%,
-  100% {
-    transform: scaleY(0.27);
-  }
-  50% {
-    transform: none;
-  }
-}
-
 /* ---------- 유튜브 화면 ---------- */
 
-/* 스크롤 상자 안에서 .song-slot과 같은 자리에 놓인다(MusicProvider). 이 위에는 아무것도 두지 않는다. */
+/* 스크롤되는 상자의 맨 위에서 자리를 잡아 주기만 하고, 높이는 차지하지 않는다. */
+.song-stage {
+  position: relative;
+  height: 0;
+}
+
+/* .vid와 같은 곳에 같은 크기로 놓인다(MusicProvider). 200×200보다 작으면 안 되고, 이 위에는 아무것도 두지 않는다. */
 .song-player {
   position: absolute;
   top: 0;
   left: 0;
+  width: 200px;
+  height: 200px;
   overflow: hidden;
 }
 
@@ -211,117 +155,135 @@
 /* ---------- 작은 조작 바 ---------- */
 
 /* 사라질 때는 바로 사라진다. 서서히 사라지면 올라오는 유튜브 화면을 덮을 수 있다. */
-.song-mini {
+.mini {
   position: absolute;
-  right: 24px;
-  bottom: 20px;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 1;
   display: flex;
-  gap: 10px;
+  gap: 4px;
   align-items: center;
-  max-width: 340px;
-  padding: 6px;
-  border: 1px solid var(--glass-bd);
-  border-radius: 999px;
-  color: var(--pfg);
-  background: var(--float);
-  box-shadow: 0 12px 26px -12px var(--shadow);
-  backdrop-filter: blur(22px) saturate(1.2);
-  animation: song-mini 0.3s ease;
+  padding: 6px 20px 24px 8px;
+  color: var(--paper);
+  background: var(--ink);
+  animation: mini 0.3s ease;
 }
 
-@keyframes song-mini {
+@keyframes mini {
   from {
-    opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(110%);
   }
 }
 
-.song-mini-note {
-  display: grid;
-  flex-shrink: 0;
-  width: 34px;
-  height: 34px;
-  border: 1px solid var(--glass-bd);
-  border-radius: 50%;
-  place-items: center;
-  font-size: 15px;
+.mini::before,
+.mini > i {
+  content: "";
+  position: absolute;
+  right: 20px;
+  bottom: 18px;
+  left: 20px;
+  height: 4px;
+  background: var(--paper);
 }
 
-.song-mini-title {
+.mini::before {
+  opacity: 0.3;
+}
+
+.tosong {
   flex: 1;
   min-width: 0;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0;
+  overflow: hidden;
   border: 0;
   color: inherit;
   background: none;
   font: inherit;
+  font-weight: 600;
   text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.song-mini-title > * {
-  display: block;
-  overflow: hidden;
-  font-size: 12px;
-  line-height: 1.4;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.tosong span {
+  margin-left: 8px;
+  font-weight: 400;
+  opacity: 0.7;
 }
 
-.song-mini-title b {
-  font-size: 13px;
+.mini .key[data-wide] {
+  margin: 0 12px 0 0;
 }
 
-.song-mini .song-button {
-  border-color: var(--glass-bd);
-  background: none;
+.mini button:focus-visible {
+  outline: 3px solid var(--paper);
+  outline-offset: -3px;
 }
 
-@media (max-width: 767.98px) {
-  /* 유튜브 화면을 가운데 두어야 왼쪽 위에 떠 있는 닫기 단추와 겹치지 않는다. */
-  .song-box {
-    flex-direction: column;
-    gap: 12px;
-    margin-bottom: 20px;
-    padding: 14px;
-    border-radius: 16px;
+/* ---------- PC ---------- */
+
+@media (min-width: 768px) {
+  .tune {
+    font-size: 17px;
   }
 
-  .song-info {
-    align-items: center;
-    align-self: stretch;
-    text-align: center;
+  .tune span {
+    margin-left: 9px;
   }
 
-  .song-info > span {
-    font-size: 13px;
+  .run {
+    gap: 8px;
+    margin: 0 0 -8px -9px;
   }
 
-  .song-box[data-error] {
-    gap: 2px;
-    text-align: center;
+  .key {
+    padding: 9px;
   }
 
-  .song-mini {
-    right: 10px;
-    bottom: 10px;
-    left: 10px;
-    max-width: none;
+  .key[data-wide] {
+    margin: 8px 0 8px 9px;
+    padding: 0 18px 0 14px;
+  }
+
+  /* 글 오른쪽의 빈 곳에 놓인다. */
+  .mini {
+    right: 40px;
+    bottom: 24px;
+    left: auto;
+    width: clamp(240px, (100cqw - var(--m)) / 2 - 56px, 340px);
+    padding: 6px 16px 18px 8px;
+  }
+
+  .mini::before,
+  .mini > i {
+    bottom: 12px;
+  }
+
+  .mini .key {
+    padding: 12px;
+  }
+
+  .mini .key[data-wide] {
+    padding: 0 6px 0 12px;
+  }
+
+  @keyframes mini {
+    from {
+      transform: translateY(calc(100% + 24px));
+    }
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .song-eq i,
-  .song-mini {
+  .mini {
     animation: none;
   }
 
-  .song-eq i {
-    transform: scaleY(0.6);
-  }
-  .song-eq i:nth-child(2) {
-    transform: none;
+  .line i,
+  .mini > i {
+    transition: none;
   }
 }

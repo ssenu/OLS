@@ -1,11 +1,17 @@
 "use client";
 
-import { useLayoutEffect, type ReactNode } from "react";
+import { useLayoutEffect } from "react";
 import type { Song } from "../lib/types";
 import { useMusic, useMusicState } from "./MusicProvider";
 import { SongBar } from "./SongBar";
 
-/** 글의 "오늘의 노래" 칸. 화면에 나타나면 노래가 켜지고, 사라지면 꺼진다. */
+/** 제목을 비워 둔 노래의 이름 */
+export const UNTITLED = "오늘의 노래";
+
+/**
+ * 글의 "오늘의 노래"와, 그 바로 뒤에 유튜브 화면을 위해 비워 둔 자리.
+ * 화면에 나타나면 노래가 켜지고, 사라지면 꺼진다.
+ */
 export function SongBox({ song }: { song: Song }) {
   const { music, setSlot } = useMusic();
   const { status } = useMusicState();
@@ -22,8 +28,10 @@ export function SongBox({ song }: { song: Song }) {
   if (status === "error") {
     const at = start ? `&t=${start}s` : "";
     return (
-      <section className="song-box" data-error aria-label="오늘의 노래">
-        <b>{title}</b>
+      <section className="song" aria-label="오늘의 노래">
+        <p className="tune">
+          <b>{title || UNTITLED}</b>
+        </p>
         <a href={`https://www.youtube.com/watch?v=${videoId}${at}`} target="_blank" rel="noopener">
           유튜브에서 듣기
         </a>
@@ -32,20 +40,19 @@ export function SongBox({ song }: { song: Song }) {
   }
 
   return (
-    <section className="song-box" aria-label="오늘의 노래" tabIndex={-1}>
-      <div ref={setSlot} className="song-slot" />
-      <div className="song-info">
-        <small>
-          <NoteIcon /> 오늘의 노래 {status === "playing" && <Equalizer />}
-        </small>
-        <b>{title}</b>
-        <span>{artist}</span>
-        <div className="song-controls">
+    <>
+      <section className="song" aria-label="오늘의 노래" tabIndex={-1}>
+        <p className="tune">
+          <b>{title || UNTITLED}</b>
+          {artist && <span>{artist}</span>}
+        </p>
+        <div className="run">
           <PlayButton />
           <SongBar />
         </div>
-      </div>
-    </section>
+      </section>
+      <div ref={setSlot} className="vid" />
+    </>
   );
 }
 
@@ -56,37 +63,11 @@ export function PlayButton() {
   const blocked = status === "blocked";
   const play = blocked || status === "paused";
   return (
-    <button
-      type="button"
-      className="song-button"
-      data-wide={blocked || undefined}
-      aria-label={blocked ? undefined : play ? "재생" : "일시정지"}
-      onClick={music.toggle}
-    >
-      <Icon>{play ? <path d="M8 5.5v13l10.5-6.5Z" fill="currentColor" /> : <path d="M8.5 6v12M15.5 6v12" strokeWidth="3.4" />}</Icon>
+    <button type="button" className="key" data-wide={blocked || undefined} aria-label={blocked ? undefined : play ? "재생" : "일시정지"} onClick={music.toggle}>
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        {play ? <path d="M3 1l16 9-16 9z" fill="currentColor" stroke="none" /> : <path d="M5 1v18M15 1v18" />}
+      </svg>
       {blocked && "노래 켜기"}
     </button>
   );
 }
-
-export const Equalizer = () => (
-  <span className="song-eq" aria-hidden="true">
-    <i />
-    <i />
-    <i />
-  </span>
-);
-
-export const NoteIcon = () => (
-  <Icon>
-    <path d="M9 18V6l10-2v12" />
-    <circle cx="6.5" cy="18" r="2.5" />
-    <circle cx="16.5" cy="16" r="2.5" />
-  </Icon>
-);
-
-const Icon = ({ children }: { children: ReactNode }) => (
-  <svg className="ols-wx" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    {children}
-  </svg>
-);

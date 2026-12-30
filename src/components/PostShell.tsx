@@ -4,8 +4,6 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { MiniBar } from "../music/MiniBar";
 import { MusicProvider, SongPlayer } from "../music/MusicProvider";
-import { CloseButton } from "./CloseButton";
-import { Sky } from "./Sky";
 import "./post.css";
 
 type PostShellValue = {
@@ -155,18 +153,9 @@ export function PostShell({ background, children }: { background: ReactNode; chi
       <MusicProvider scrollerRef={scrollerRef}>
         {/* 뒤쪽 화면보다 먼저 두어서, 공유 링크로 들어왔을 때 첫 화면이 먼저 그려지지 않게 한다. */}
         <div className="post-shell" data-open={open || undefined}>
-          {open && (
-            <>
-              {/* 색은 PostSky가 정한다. 다음 글로 넘어가도 이 요소가 남아서 하늘이 서서히 바뀐다. */}
-              <div className="post-sky ols-scope">
-                <Sky />
-              </div>
-              <CloseButton onClick={() => close()} />
-            </>
-          )}
           <div ref={scrollerRef} className="post-scroller">
-            {open && <div className="post-paper ols-card">{children}</div>}
             <SongPlayer />
+            {open && children}
           </div>
           <MiniBar />
         </div>

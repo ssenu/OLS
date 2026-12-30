@@ -1,79 +1,82 @@
 import Link from "next/link";
-import { formatDate } from "../lib/dates";
-import { skyOf, skyVars, type SkyKey } from "../lib/sky";
-import type { Post, ShelfPost } from "../lib/types";
+import { dateParts } from "../lib/dates";
+import type { Board, Post, ShelfPost } from "../lib/types";
+import { WEATHER_LABEL, weatherText } from "../lib/weather";
 import { SongBox } from "../music/SongBox";
 import { Blocks } from "./Blocks";
-import { Credits } from "./Credits";
+import { Frame } from "./Frame";
 import { PostActions } from "./PostActions";
-import { WeatherChip } from "./WeatherChip";
+import { PostTop } from "./PostTop";
+import { WeatherMark, WeatherNote } from "./WeatherMark";
 
 type Props = {
   post: Post;
-  boardName: string;
+  boards: Board[];
   /** 본문 사진의 크기. 없는 사진은 들어 있지 않다. */
   sizes: Map<string, { width: number; height: number }>;
   neighbors: { prev: ShelfPost | null; next: ShelfPost | null };
   canEdit: boolean;
 };
 
-/** 글 하나. 서버에서만 그려서, 쓴 사람의 계정 같은 값이 브라우저로 넘어가지 않는다. */
-export function PostView({ post, boardName, sizes, neighbors: { prev, next }, canEdit }: Props) {
+/** 제목이 이보다 길면 폰에서 작게 쓴다. 그래야 아래의 유튜브 화면이 처음부터 다 보인다. */
+const LONG_TITLE = 40;
+
+/** 글 하나. 서버에서만 그려서, 쓴 사람의 계정 같은 값이 브라우저로 넘어가지 않는다. 읽는 순서대로 두고, 자리는 post.css가 정한다. */
+export function PostView({ post, boards, sizes, neighbors: { prev, next }, canEdit }: Props) {
+  const { year, month, day, weekday } = dateParts(post.date);
+  const when = `${month}월 ${day}일`;
   return (
-    <article>
-      <PostSky sky={skyOf(post)} />
-      <div className="post-chips">
-        <time className="ols-chip" dateTime={post.date}>
-          {formatDate(post.date)}
-        </time>
-        {post.place && (
-          <span className="ols-chip">
-            <PinIcon />
-            {post.place.name}
+    <article className="post">
+      <PostTop weather={post.weather} boards={boards} current={boards.find((board) => board.id === post.boardId)!.slug} />
+      <div className="col">
+        <p className="date" role="img" aria-label={post.weather ? `${when}, ${WEATHER_LABEL[post.weather]}` : when}>
+          <span>{month}</span>
+          <WeatherMark weather={post.weather} />
+          <span>{day}</span>
+        </p>
+        <p className="where">
+          <span>
+            {year}년 {weekday}요일
           </span>
+          {post.place && <b>{post.place.name}</b>}
+          {post.weather && <span>{weatherText(post)}</span>}
+        </p>
+        {post.song && <SongBox song={post.song} />}
+        <h1 className="name" data-long={[...post.title].length > LONG_TITLE || undefined} tabIndex={-1}>
+          {post.title}
+        </h1>
+        <div className="body">
+          <Blocks blocks={post.blocks} sizes={sizes} />
+        </div>
+        {canEdit && <PostActions id={post.id} />}
+        {(prev || next) && (
+          <nav className="next" aria-label="이전 글, 다음 글">
+            {prev && <NeighborLink post={prev} rel="prev" />}
+            {next && <NeighborLink post={next} rel="next" />}
+          </nav>
         )}
-        <WeatherChip weather={post.weather} temp={post.temp} time={post.time} />
+        <footer className="foot">
+          날씨 <a href="https://open-meteo.com/">Open-Meteo</a>
+        </footer>
       </div>
-      <h1 tabIndex={-1}>{post.title}</h1>
-      <p className="post-board">{boardName} 게시판</p>
-      {post.song && <SongBox song={post.song} />}
-      <Blocks blocks={post.blocks} sizes={sizes} />
-      {(prev || next) && (
-        <nav className="post-neighbors" aria-label="이전 글, 다음 글">
-          {prev && <NeighborLink post={prev} label="이전 글" />}
-          {next && <NeighborLink post={next} label="다음 글" />}
-        </nav>
-      )}
-      {canEdit && <PostActions id={post.id} />}
-      <Credits />
     </article>
   );
 }
 
-/**
- * PostShell의 하늘과 유리를 이 글의 색으로 정한다. 스타일이라서 서버가 보낸 HTML부터 그 색이고,
- * 글이 바뀌면 남아 있는 하늘 요소의 변수만 바뀌어 서서히 넘어간다.
- */
-export function PostSky({ sky }: { sky: SkyKey }) {
-  const vars = Object.entries(skyVars(sky)).map(([name, value]) => `${name}:${value}`);
-  return <style>{`.post-shell{${vars.join(";")}}`}</style>;
-}
-
 /** replace라서, 몇 번을 넘겨도 닫으면 처음 열었던 화면으로 간다. */
-function NeighborLink({ post, label }: { post: ShelfPost; label: "이전 글" | "다음 글" }) {
-  const next = label === "다음 글";
+function NeighborLink({ post, rel }: { post: ShelfPost; rel: "prev" | "next" }) {
+  const { month, day } = dateParts(post.date);
   return (
-    <Link href={`/post/${post.id}`} replace scroll={false} className={next ? "next" : undefined}>
-      {!next && <span aria-hidden="true">← </span>}
-      {label} · {post.title}
-      {next && <span aria-hidden="true"> →</span>}
+    <Link href={`/post/${post.id}`} replace scroll={false} rel={rel}>
+      <span>{rel === "prev" ? "이전 글" : "다음 글"}</span>
+      <Frame post={post} />
+      <b>{post.title}</b>
+      <span className="meta">
+        <span>
+          {month}월 {day}일
+        </span>
+        <WeatherNote {...post} />
+      </span>
     </Link>
   );
 }
-
-const PinIcon = () => (
-  <svg className="ols-wx" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
-    <path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10Z" />
-    <circle cx="12" cy="11" r="2.1" />
-  </svg>
-);

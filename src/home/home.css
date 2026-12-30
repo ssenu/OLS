@@ -207,40 +207,10 @@
   padding: 22px 20px 34px;
 }
 
-.boards {
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  /* 누르는 곳은 높이 44px이지만 줄의 간격은 글자만큼이다. */
+/* 누르는 곳은 높이 44px이지만 줄의 간격은 글자만큼이다. */
+.home .boards {
   margin: -7px -20px;
   padding: 0 20px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  white-space: nowrap;
-}
-
-.boards > * {
-  flex: none;
-  min-height: 44px;
-  line-height: 44px;
-}
-
-.boards :is(a, button):hover {
-  text-decoration: underline;
-  text-underline-offset: 6px;
-  text-decoration-thickness: 2px;
-}
-
-.boards a[aria-current] {
-  font-weight: 700;
-}
-
-.boards .gap {
-  margin-left: 8px;
-}
-
-.home .boards :is(a, button):focus-visible {
-  outline-offset: -3px;
 }
 
 .home h2 {
@@ -293,36 +263,6 @@
 
 .home .item[aria-current] .frame {
   box-shadow: 0 0 0 4px var(--ink);
-}
-
-.frame > * {
-  display: block;
-  width: 100%;
-  height: 100%;
-  background: var(--wash);
-}
-
-.frame > img {
-  object-fit: cover;
-}
-
-.frame > .none {
-  display: grid;
-  place-items: center;
-}
-
-.frame .none .mark {
-  width: 34%;
-  height: auto;
-  aspect-ratio: 1;
-}
-
-.meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 12px;
-  color: var(--soft);
-  font-size: 13px;
 }
 
 .home .empty {
@@ -432,18 +372,13 @@
     padding: 34px 40px 60px 72px;
   }
 
-  .boards {
-    gap: 22px;
+  .home .boards {
     margin: -7px 0;
     padding: 0;
   }
 
-  .boards > :first-child {
+  .home .boards > :first-child {
     margin-left: auto;
-  }
-
-  .boards .gap {
-    margin-left: 26px;
   }
 
   .home h2 {
@@ -469,11 +404,6 @@
 
   .home .item[aria-current] .frame {
     box-shadow: 0 0 0 5px var(--ink);
-  }
-
-  .meta {
-    gap: 2px 16px;
-    font-size: 14px;
   }
 }
 

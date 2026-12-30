@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { Block, Run } from "../lib/types";
 import { Photo } from "./Photo";
 
@@ -11,7 +12,7 @@ export function Blocks({ blocks, sizes }: { blocks: Block[]; sizes: Sizes }) {
 function BlockView({ block, sizes }: { block: Block; sizes: Sizes }) {
   switch (block.type) {
     case "text":
-      return block.runs.length > 0 && <p className="post-text">{block.runs.map(runNode)}</p>;
+      return block.runs.length > 0 && <p className="text">{block.runs.map(runNode)}</p>;
     case "photo":
       return <SinglePhoto id={block.photoId} caption={block.caption} sizes={sizes} />;
     case "pair": {
@@ -20,14 +21,14 @@ function BlockView({ block, sizes }: { block: Block; sizes: Sizes }) {
       // 한 장만 남았으면 사진 한 장짜리 조각처럼 보인다.
       if (right === undefined) return <SinglePhoto id={left} caption="" sizes={sizes} />;
       return (
-        <div className="post-pair">
+        <div className="duo">
           <Photo id={left} {...sizes.get(left)!} caption="" />
           <Photo id={right} {...sizes.get(right)!} caption="" />
         </div>
       );
     }
     case "heading":
-      return <h2>{block.text}</h2>;
+      return <h2 className="part">{block.text}</h2>;
     case "divider":
       return <hr />;
   }
@@ -40,7 +41,8 @@ function SinglePhoto({ id, caption, sizes }: { id: string; caption: string; size
   const size = sizes.get(id);
   if (!size) return null;
   return (
-    <figure>
+    // 세로 사진은 한 화면에 다 들어오는 너비로 줄인다. 받기 전에도 그 자리를 잡도록 비율을 적어 둔다.
+    <figure className={size.height > size.width ? "tall" : undefined} style={{ "--ratio": size.width / size.height } as CSSProperties}>
       <Photo id={id} {...size} caption={caption} />
       {caption && <figcaption>{caption}</figcaption>}
     </figure>

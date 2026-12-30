@@ -2,10 +2,10 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import type { Block, Song } from "../src/lib/types";
 import { openDb } from "../src/server/db";
-import { collectPageErrors, login, mockBrowserServices, resetData, row, writer } from "./helpers";
+import { collectPageErrors, login, mockBrowserServices, resetData, row, settled, writer } from "./helpers";
 
 /** e2e/fake-youtube.js가 window에 두는 것 가운데 여기서 쓰는 것 */
-type FakePlayer = { time: number; volume: number; state: number; iframe: HTMLIFrameElement; emit(name: string, data?: unknown): void };
+type FakePlayer = { videoId: string; time: number; volume: number; state: number; iframe: HTMLIFrameElement; emit(name: string, data?: unknown): void };
 type FakeWindow = {
   __yt?: { calls: { method: string; args: unknown[] }[]; errors: string[]; players: FakePlayer[]; blockAutoplay: boolean };
   next: { router: { refresh(): void; push(path: string): void } };
@@ -56,9 +56,19 @@ const emit = (page: Page, name: string, data?: number) =>
 /** 플레이어가 하나 준비될 때까지 기다린다. */
 const expectReady = (page: Page) => expect.poll(() => page.evaluate(() => (window as unknown as FakeWindow).__yt?.players.length)).toBe(1);
 
+/** 유튜브 플레이어의 상태 가운데 "재생 중" */
+const PLAYING = 1;
+
 async function expectPlaying(page: Page) {
   await expect(button(page, "일시정지")).toBeVisible();
-  await expect(songBox(page).locator(".song-eq")).toBeVisible();
+  // 앞 글의 노래가 아직 작아지는 중일 수 있어서, 이 글의 노래인지도 본다("노래 A" ↔ AAAAAAAAAAA).
+  await expect
+    .poll(async () => {
+      const title = await songBox(page).locator("b").innerText();
+      const { state, videoId } = await player(page, (p) => ({ state: p.state, videoId: p.videoId }));
+      return state === PLAYING && (!/^노래 [ABC]$/.test(title) || title.endsWith(videoId[0]!));
+    })
+    .toBe(true);
 }
 
 async function expectFullVolume(page: Page) {
@@ -86,11 +96,23 @@ const setHidden = (page: Page, hidden: boolean) =>
     document.dispatchEvent(new Event("visibilitychange"));
   }, hidden);
 
+/** 유튜브 화면이 200×200 이상이고, 네 변이 모두 글이 스크롤되는 상자 안에 있는지 */
+async function expectWholeVideo(page: Page) {
+  await page.evaluate(() => document.fonts.ready);
+  await expectInPlace(page);
+  const [video, box] = [(await frame(page).boundingBox())!, (await page.locator(".post-scroller").boundingBox())!];
+  expect(Math.min(video.width, video.height)).toBeGreaterThanOrEqual(200);
+  expect(video.x).toBeGreaterThanOrEqual(box.x);
+  expect(video.y).toBeGreaterThanOrEqual(box.y);
+  expect(video.x + video.width).toBeLessThanOrEqual(box.x + box.width);
+  expect(video.y + video.height).toBeLessThanOrEqual(box.y + box.height);
+}
+
 /** 유튜브 화면이 비워 둔 자리와 같은 곳에 있는지. 다음 화면이 그려진 직후에 잰다. */
 async function expectInPlace(page: Page) {
   const [player, slot] = await page.evaluate(async () => {
     await new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
-    return [".song-player iframe", ".song-slot"].map((name) => {
+    return [".song-player iframe", ".post .vid"].map((name) => {
       const { x, y, width, height } = document.querySelector(name)!.getBoundingClientRect();
       return { x, y, width, height };
     });
@@ -193,29 +215,52 @@ for (const [how, close] of [
     await expectReady(page);
   });
 
-test("유튜브 화면은 200×200 이상이고, 어디까지 스크롤해도 가려지지 않는다", async ({ page }) => {
+for (const [width, height] of [[1366, 650], [1280, 800], [768, 1024], [360, 740], [360, 664]] as const)
+  test(`${width}×${height}: 글을 열면 유튜브 화면이 200×200 이상으로 다 보인다`, async ({ page }, info) => {
+    test.skip((info.project.name === "pc") !== width >= 768, "그 기기에서만");
+    await page.setViewportSize({ width, height });
+    const { savePost } = await writer(page);
+    await savePost({ title: "겨울 바다를 보러 간 날, 바람이 많이 불었다", weather: "partly", temp: -2.5, song: A, blocks: LONG });
+    await page.goto("/");
+    await openFromHome(page, "겨울 바다를 보러 간 날, 바람이 많이 불었다");
+    await expectPlaying(page);
+    await expectWholeVideo(page);
+  });
+
+test("폰에서 제목이 100자여도 유튜브 화면이 다 보인다", async ({ page }, info) => {
+  test.skip(info.project.name !== "phone", "폰만");
+  await page.setViewportSize({ width: 360, height: 740 });
+  const { savePost } = await writer(page);
+  const id = await savePost({ title: "가나다라마바사아자차".repeat(10), weather: "partly", temp: -12.5, song: A, blocks: LONG });
+  await page.goto(`/post/${id}`);
+  await expectPlaying(page);
+  await expectWholeVideo(page);
+});
+
+test("유튜브 화면 위에는 어디까지 스크롤해도 아무것도 없다", async ({ page }) => {
   const { savePost } = await writer(page);
   const id = await savePost({ title: "노래 글", song: A, blocks: LONG });
   await page.goto(`/post/${id}`);
   await expectPlaying(page);
   await page.evaluate(() => document.fonts.ready);
-  const box = (await frame(page).boundingBox())!;
-  expect(box.width).toBeGreaterThanOrEqual(200);
-  expect(box.height).toBeGreaterThanOrEqual(200);
 
-  /** 화면 안에 있는 9곳 가운데 유튜브 화면이 아닌 것을 준다. */
+  /** 글이 스크롤되는 상자 안에 있는 9곳 가운데 유튜브 화면이 아닌 것을 준다. 상자를 벗어난 곳은 잘려서 보이지 않는다. */
   const covered = () =>
     page.evaluate(async () => {
       await new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
       const iframe = document.querySelector(".song-player iframe")!;
       const { x, y, width, height } = iframe.getBoundingClientRect();
+      const box = document.querySelector(".post-scroller")!.getBoundingClientRect();
       const points = [0.05, 0.5, 0.95].flatMap((dx) => [0.05, 0.5, 0.95].map((dy) => [x + width * dx, y + height * dy] as const));
-      const inside = points.filter(([, py]) => py >= 0 && py < window.innerHeight);
+      const inside = points.filter(([, py]) => py >= box.top && py < box.bottom);
       return { seen: inside.length, by: inside.map(([px, py]) => document.elementFromPoint(px, py)).filter((el) => el !== iframe).map((el) => el?.className) };
     });
 
   expect(await covered()).toEqual({ seen: 9, by: [] });
-  // 화면 맨 위까지 올라가 다 사라질 때까지 조금씩 내린다. 닫기 단추가 있는 높이도 지난다.
+  // OLS와 X가 있는 줄은 스크롤되는 상자 위쪽 밖에 있어서, 영상이 올라가도 그 위를 덮지 않는다.
+  const [bar, scroller] = [(await shell(page).locator(".top").boundingBox())!, (await page.locator(".post-scroller").boundingBox())!];
+  expect(bar.y + bar.height).toBeLessThanOrEqual(scroller.y);
+  // 화면 맨 위까지 올라가 다 사라질 때까지 조금씩 내린다.
   let seen = 9;
   for (let top = 0; seen > 0; top += 30) {
     await scrollTo(page, top);
@@ -223,6 +268,8 @@ test("유튜브 화면은 200×200 이상이고, 어디까지 스크롤해도 �
     expect(now.by, `scrollTop ${top}`).toEqual([]);
     seen = now.seen;
   }
+  // 아홉 곳보다 바깥에 남은 가장자리까지 지나간다.
+  await page.locator(".post-scroller").evaluate((el) => el.scrollBy({ top: 40, behavior: "instant" }));
   await expect(miniBar(page)).toBeVisible();
   // 다시 올라오는 동안에도 작은 조작 바가 덮지 않는다.
   for (let top = await page.locator(".post-scroller").evaluate((el) => el.scrollTop); top >= 0; top -= 30) {
@@ -232,7 +279,8 @@ test("유튜브 화면은 200×200 이상이고, 어디까지 스크롤해도 �
   await expect(miniBar(page)).toHaveCount(0);
 });
 
-test("노래 자리가 화면 아래에 있을 때도 작은 조작 바가 유튜브 화면을 덮지 않는다", async ({ page }) => {
+test("노래 자리가 화면 아래에 있을 때도 작은 조작 바가 유튜브 화면을 덮지 않는다", async ({ page }, info) => {
+  test.skip(info.project.name !== "phone", "PC에서는 유튜브 화면이 글의 맨 위에 있다");
   const { savePost } = await writer(page);
   const id = await savePost({ title: "가로로 눕힌 폰에서 보는 긴 제목 ".repeat(5), song: A, blocks: LONG });
   const { width } = page.viewportSize()!;
@@ -245,7 +293,7 @@ test("노래 자리가 화면 아래에 있을 때도 작은 조작 바가 유�
     for (let top = 0; top <= 400; top += 40) {
       document.querySelector(".post-scroller")!.scrollTop = top;
       await new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
-      const bar = document.querySelector(".song-mini")?.getBoundingClientRect();
+      const bar = document.querySelector(".mini")?.getBoundingClientRect();
       const iframe = document.querySelector(".song-player iframe")!.getBoundingClientRect();
       seen.push(bar ? Math.max(0, bar.bottom - iframe.top) : 0);
     }
@@ -285,7 +333,7 @@ test("재생을 시작할 때 유튜브 화면이 절반 넘게 보인다", asyn
   expect(page.viewportSize()!.height - box.y).toBeGreaterThan(box.height / 2);
 });
 
-test("노래 칸이 지나가면 작은 조작 바가 나온다", async ({ page }) => {
+test("유튜브 화면이 지나가면 작은 조작 바가 나온다. PC는 오른쪽 아래, 폰은 맨 아래", async ({ page }) => {
   const { savePost } = await writer(page);
   const id = await savePost({ title: "노래 글", song: A, blocks: LONG });
   await page.goto(`/post/${id}`);
@@ -293,7 +341,7 @@ test("노래 칸이 지나가면 작은 조작 바가 나온다", async ({ page 
   await expect(miniBar(page)).toHaveCount(0);
 
   // 조금이라도 보이면 나오지 않는다.
-  const bottom = await page.locator(".song-slot").evaluate((el) => el.getBoundingClientRect().bottom);
+  const bottom = await page.locator(".post .vid").evaluate((el) => el.getBoundingClientRect().bottom - document.querySelector(".post-scroller")!.getBoundingClientRect().top);
   await scrollTo(page, bottom - 10);
   await expect(frame(page)).toBeInViewport();
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done)))));
@@ -302,19 +350,24 @@ test("노래 칸이 지나가면 작은 조작 바가 나온다", async ({ page 
   await scrollTo(page, 100_000);
   await expect(miniBar(page)).toBeVisible();
   await expect(miniBar(page)).toContainText("노래 A");
-  // 맨 끝까지 내려도 글을 덮지 않는다.
-  const [bar, paper] = [(await miniBar(page).boundingBox())!, (await shell(page).locator(".post-paper").boundingBox())!];
-  expect(bar.y).toBeGreaterThanOrEqual(paper.y + paper.height);
+  expect((await methods(page)).at(-1)).not.toBe("pauseVideo");
+  const bar = await settled(miniBar(page));
   const { width, height } = page.viewportSize()!;
-  expect(bar.x).toBeGreaterThanOrEqual(0);
-  expect(bar.x + bar.width).toBeLessThanOrEqual(width);
-  expect(bar.y + bar.height).toBeLessThanOrEqual(height);
+  if (width < 768) expect([bar.x, bar.width, Math.round(bar.y + bar.height)]).toEqual([0, width, height]);
+  else expect([bar.x + bar.width, bar.y + bar.height]).toEqual([width - 40, height - 24]);
+  // 맨 끝까지 내려도 글을 덮지 않는다.
+  const foot = (await shell(page).locator(".foot").boundingBox())!;
+  expect(bar.y).toBeGreaterThanOrEqual(foot.y + foot.height);
+
+  // 막대가 노래와 함께 간다.
+  const share = () => miniBar(page).locator("i").evaluate((el) => Number(getComputedStyle(el).getPropertyValue("--at")));
+  await player(page, (p) => void Object.assign(p, { time: 60 }));
+  await expect.poll(share).toBeCloseTo(0.25, 1);
 
   await miniBar(page).getByRole("button", { name: "일시정지" }).click();
-  await expect(miniBar(page).locator(".song-eq")).toHaveCount(0);
-  expect((await methods(page)).at(-1)).toBe("pauseVideo");
+  await expect.poll(async () => (await methods(page)).at(-1)).toBe("pauseVideo");
   await miniBar(page).getByRole("button", { name: "재생" }).click();
-  await expect(miniBar(page).locator(".song-eq")).toBeVisible();
+  await expectPlaying(page);
 
   await miniBar(page).getByRole("button", { name: "노래 A" }).click();
   await expect(miniBar(page)).toHaveCount(0);
@@ -323,19 +376,19 @@ test("노래 칸이 지나가면 작은 조작 바가 나온다", async ({ page 
   await expectPlaying(page);
 });
 
-test("동작 줄이기: 노래 칸으로 바로 가고, 움직이는 막대는 멈춰 있다", async ({ page }) => {
+test("동작 줄이기: 노래 칸으로 바로 가고, 작은 조작 바는 미끄러지지 않고 나온다", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const { savePost } = await writer(page);
   const id = await savePost({ title: "노래 글", song: A, blocks: LONG });
   await page.goto(`/post/${id}`);
   await expectPlaying(page);
-  await expect(songBox(page).locator(".song-eq i").first()).toHaveCSS("animation-name", "none");
   await scrollTo(page, 100_000);
+  await expect(miniBar(page)).toHaveCSS("animation-name", "none");
   const jumped = await miniBar(page)
     .getByRole("button", { name: "노래 A" })
     .evaluate((title: HTMLElement) => {
       title.click();
-      const { top, bottom } = document.querySelector(".song-slot")!.getBoundingClientRect();
+      const { top, bottom } = document.querySelector(".post .vid")!.getBoundingClientRect();
       return top >= 0 && bottom <= window.innerHeight;
     });
   expect(jumped).toBe(true);
@@ -400,8 +453,8 @@ test("이전/다음을 연달아 누르면 앞 노래가 줄어든 뒤 마지막
   await page.goto("/");
   await openFromHome(page, "1번째 글");
   await expectFullVolume(page);
-  await shell(page).getByRole("link", { name: "다음 글 · 2번째 글" }).click();
-  await shell(page).getByRole("link", { name: "다음 글 · 3번째 글" }).click();
+  await shell(page).getByRole("link", { name: /^다음 글\s*2번째 글/ }).click();
+  await shell(page).getByRole("link", { name: /^다음 글\s*3번째 글/ }).click();
   await expect(songBox(page)).toContainText("노래 C");
   await expect.poll(async () => (await loads(page)).length).toBe(2);
   expect((await loads(page)).map(([, videoId]) => videoId)).toEqual([A.videoId, C.videoId]);
@@ -451,7 +504,6 @@ test("일시정지는 다음 글과 새로고침 뒤에도 이어진다", async 
   // Safari는 누른 단추에 초점을 주지 않아서 키보드로 누른다.
   await button(page, "일시정지").press("Enter");
   await expect(button(page, "재생")).toBeFocused();
-  await expect(songBox(page).locator(".song-eq")).toHaveCount(0);
 
   await shell(page).getByRole("link", { name: /^다음 글/ }).click();
   await expect(songBox(page)).toContainText("노래 B");
@@ -483,19 +535,20 @@ test("막대를 끌거나 화살표로 옮긴다", async ({ page }) => {
   expect(await sought()).toEqual([45, 50, 45, 40]);
   await expect(bar).toHaveAttribute("aria-valuenow", "0");
 
-  // 끄는 동안에는 막대만 움직이고, 놓을 때 한 번 옮긴다.
+  // 끄는 동안에는 막대만 움직이고, 놓을 때 한 번 옮긴다. 폰의 막대는 짧아서 1px이 1초를 넘는다.
+  const half = /^0:(49|50|51) \/ 1:40$/;
   const box = (await bar.boundingBox())!;
   const at = (share: number) => [box.x + box.width * share, box.y + box.height / 2] as const;
   await page.mouse.move(...at(0.2));
   await page.mouse.down();
   await page.mouse.move(...at(0.3), { steps: 4 });
   await page.mouse.move(...at(0.5), { steps: 4 });
-  await expect(bar).toHaveAttribute("aria-valuetext", "0:50 / 1:40");
+  await expect(bar).toHaveAttribute("aria-valuetext", half);
   expect(await sought()).toHaveLength(4);
   await page.mouse.up();
   await expect.poll(sought).toHaveLength(5);
-  expect((await sought())[4]).toBeCloseTo(90, 0);
-  await expect(bar).toHaveAttribute("aria-valuetext", "0:50 / 1:40");
+  expect(Math.abs((await sought())[4]! - 90)).toBeLessThan(1.5);
+  await expect(bar).toHaveAttribute("aria-valuetext", half);
   // 막대 밖에서 놓아도 끝까지만 간다.
   await page.mouse.move(...at(0.5));
   await page.mouse.down();
@@ -521,7 +574,8 @@ test("유튜브 화면에서 직접 멈추고 켜도 단추가 따라간다", as
   await expectPlaying(page);
   // 잠깐 끊겨서 다시 받는 것은 멈춘 것이 아니다.
   await emit(page, "onStateChange", 3);
-  await expectPlaying(page);
+  await expect(button(page, "일시정지")).toBeVisible();
+  await expect(button(page, "재생")).toHaveCount(0);
 });
 
 test("다른 탭으로 가면 멈추고, 돌아오면 이어진다", async ({ page }) => {
@@ -548,8 +602,7 @@ test.describe("브라우저가 소리를 막으면", () => {
     await page.goto(`/post/${await savePost({ title: "노래 글", song: A, blocks: LONG })}`);
     await expect(button(page, "노래 켜기")).toBeVisible();
     await expect(button(page, "재생")).toHaveCount(0);
-    await expect(songBox(page).locator(".song-eq")).toHaveCount(0);
-    await button(page, "노래 켜기").focus();
+      await button(page, "노래 켜기").focus();
     await page.keyboard.press("Enter");
     await expectPlaying(page);
     await expect(button(page, "일시정지")).toBeFocused();
@@ -615,6 +668,7 @@ test("재생할 수 없는 영상이면 제목과 유튜브 링크만 남는다"
   expect((await songBox(page).innerText()).split(/\s*\n\s*/)).toEqual(["노래 A", "유튜브에서 듣기"]);
   await expect(songBox(page).getByRole("button")).toHaveCount(0);
   await expect(frame(page)).toBeHidden();
+  await expect(shell(page).locator(".vid")).toHaveCount(0);
   await scrollTo(page, 100_000);
   await expect(songBox(page)).not.toBeInViewport();
   await expect(miniBar(page)).toHaveCount(0);
@@ -716,16 +770,19 @@ test("위의 사진이나 창 크기가 바뀌어도 유튜브 화면은 제자�
   await expectInPlace(page);
 
   // 글 위쪽의 높이가 늦게 온 사진 때문에 바뀐다.
-  const before = (await frame(page).boundingBox())!.y;
+  const start = (await frame(page).boundingBox())!;
+  const before = start.y + start.height;
   await page.evaluate(async (src) => {
     const image = new Image();
     image.style.cssText = "display:block;width:100%;height:auto";
-    document.querySelector(".post-paper h1")!.before(image);
+    document.querySelector(".post .where")!.append(image);
     image.src = src;
     await image.decode();
   }, `/photos/${photoId}-view.webp`);
   await expectInPlace(page);
-  expect((await frame(page).boundingBox())!.y).toBeGreaterThan(before + 100);
+  // 폰에서는 영상이 아래로 밀리고, PC에서는 왼쪽 단이 길어진 만큼 커진다.
+  const after = (await frame(page).boundingBox())!;
+  expect(after.y + after.height).toBeGreaterThan(before + 60);
 
   for (const width of info.project.name === "pc" ? [1000, 780, 700, 360, 1280] : [320, 430, 844, 360]) {
     await page.setViewportSize({ width, height: 700 });

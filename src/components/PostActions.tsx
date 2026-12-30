@@ -48,7 +48,7 @@ export function PostActions({ id }: { id: string }) {
   }
 
   return (
-    <div className="post-actions">
+    <div className="own">
       {/* Link가 아니라서 글쓰기 화면이 새로 열린다. 보던 글의 노래와 화면이 남지 않고, 떠날 때 브라우저가 물을 수 있다. */}
       <a href={`/post/${id}/edit`}>수정</a>
       <button type="button" onClick={ask}>

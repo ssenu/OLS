@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { Fragment, memo } from "react";
-import { WeatherMark, WeatherNote } from "../components/WeatherMark";
+import { Frame } from "../components/Frame";
+import { WeatherNote } from "../components/WeatherMark";
 import { dateParts } from "../lib/dates";
-import { photoUrl } from "../lib/photo-url";
 import type { ShelfPost } from "../lib/types";
 import { byYear } from "./shelf";
 
@@ -46,18 +46,3 @@ const Item = memo(function Item({ post, current, soon }: { post: ShelfPost; curr
     </Link>
   );
 });
-
-/** 글의 대표 사진. 없으면 그날의 날씨 표시가 그림을 대신한다. */
-export function Frame({ post, soon = false }: { post: ShelfPost; soon?: boolean }) {
-  return (
-    <div className="frame">
-      {post.cover === null ? (
-        <div className="none">
-          <WeatherMark weather={post.weather} size="big" />
-        </div>
-      ) : (
-        <img src={photoUrl(post.cover, "thumb")} alt="" loading={soon ? "eager" : "lazy"} />
-      )}
-    </div>
-  );
-}

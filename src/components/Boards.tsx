@@ -4,11 +4,13 @@ import Link from "next/link";
 import { useEffect, useRef, type MouseEvent } from "react";
 import type { Board } from "../lib/types";
 import { LoginLink } from "./LoginLink";
+import { isPlainClick } from "./plain-click";
+import "./boards.css";
 
 type Props = {
   boards: Board[];
-  /** 고른 게시판의 slug. 전체면 null */
-  current: string | null;
+  /** 고른 게시판의 slug. 전체면 null, 고른 것이 없으면 undefined */
+  current: string | null | undefined;
   /** null이면 로그인, 글쓰기 쪽을 그리지 않는다. */
   loggedIn: boolean | null;
   /** 없으면 보통 링크다. */
@@ -27,8 +29,7 @@ export function Boards({ boards, current, loggedIn, onPick }: Props) {
   }, [current]);
 
   function pick(event: MouseEvent, slug: string | null) {
-    // 새 탭으로 여는 누름은 브라우저에 맡긴다.
-    if (!onPick || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (!onPick || !isPlainClick(event)) return;
     event.preventDefault();
     onPick(slug);
   }
